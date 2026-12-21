@@ -1,0 +1,251 @@
+{
+ "cube": {
+  "supports": false,
+  "brim": null,
+  "fits": true,
+  "spin": false,
+  "down": [
+   "-z",
+   "+z",
+   "-x",
+   "+x",
+   "-y",
+   "+y"
+  ],
+  "goal": "balanced",
+  "say": "Print this cube."
+ },
+ "mushroom": {
+  "supports": false,
+  "brim": null,
+  "fits": true,
+  "spin": false,
+  "down": [
+   "+z"
+  ],
+  "goal": "balanced",
+  "say": "Print this mushroom."
+ },
+ "l_bracket": {
+  "supports": false,
+  "brim": null,
+  "fits": true,
+  "spin": false,
+  "down": [
+   "-y",
+   "+y"
+  ],
+  "goal": "strong",
+  "say": "This bracket holds up a shelf. Make it strong, looks don't matter."
+ },
+ "t_beam": {
+  "supports": false,
+  "brim": null,
+  "fits": true,
+  "spin": false,
+  "down": [
+   "+z",
+   "-y",
+   "+y"
+  ],
+  "goal": "balanced",
+  "say": "Print this beam."
+ },
+ "cone": {
+  "supports": false,
+  "brim": null,
+  "fits": true,
+  "spin": false,
+  "down": [
+   "+z"
+  ],
+  "goal": "balanced",
+  "say": "Print this cone."
+ },
+ "cup": {
+  "supports": false,
+  "brim": null,
+  "fits": true,
+  "spin": false,
+  "down": [
+   "-z"
+  ],
+  "goal": "looks",
+  "say": "A pen cup for my desk. It should look nice."
+ },
+ "phone_stand": {
+  "supports": false,
+  "brim": null,
+  "fits": true,
+  "spin": false,
+  "down": [
+   "-y",
+   "+y"
+  ],
+  "goal": "balanced",
+  "say": "Print this phone stand."
+ },
+ "thin_vase": {
+  "supports": false,
+  "brim": null,
+  "fits": true,
+  "spin": false,
+  "down": [
+   "-z"
+  ],
+  "goal": "looks",
+  "say": "A vase, make it smooth."
+ },
+ "tall_tower": {
+  "supports": false,
+  "brim": null,
+  "fits": true,
+  "spin": false,
+  "down": [
+   "-z",
+   "-x",
+   "+x",
+   "-y",
+   "+y"
+  ],
+  "brim_if_up": true,
+  "goal": "balanced",
+  "say": "Print this tower."
+ },
+ "long_rod": {
+  "supports": false,
+  "brim": null,
+  "fits": true,
+  "spin": true,
+  "down": [
+   "-z",
+   "+z",
+   "-y",
+   "+y"
+  ],
+  "goal": "balanced",
+  "say": "Print this rod."
+ },
+ "too_big": {
+  "supports": null,
+  "brim": null,
+  "fits": false,
+  "spin": false,
+  "down": [],
+  "goal": "balanced",
+  "say": "Print this box."
+ },
+ "table": {
+  "supports": false,
+  "brim": null,
+  "fits": true,
+  "spin": false,
+  "down": [
+   "+z"
+  ],
+  "goal": "balanced",
+  "say": "Print this little table."
+ },
+ "arch": {
+  "supports": false,
+  "brim": null,
+  "fits": true,
+  "spin": false,
+  "down": [
+   "-z",
+   "+z",
+   "-y",
+   "+y"
+  ],
+  "goal": "fast",
+  "say": "Print this arch quickly."
+ },
+ "hook": {
+  "supports": false,
+  "brim": null,
+  "fits": true,
+  "spin": false,
+  "down": [
+   "-y",
+   "+y"
+  ],
+  "goal": "strong",
+  "say": "A hook for a heavy bag. Strong please."
+ },
+ "sphere": {
+  "supports": null,
+  "brim": true,
+  "fits": true,
+  "spin": false,
+  "down": [
+   "-z",
+   "+z",
+   "-x",
+   "+x",
+   "-y",
+   "+y",
+   "any"
+  ],
+  "goal": "balanced",
+  "say": "Print this ball."
+ },
+ "gear": {
+  "supports": false,
+  "brim": null,
+  "fits": true,
+  "spin": false,
+  "down": [
+   "-z",
+   "+z"
+  ],
+  "goal": "strong",
+  "say": "A gear for my machine, it has to be tough."
+ },
+ "tray": {
+  "supports": false,
+  "brim": null,
+  "fits": true,
+  "spin": false,
+  "down": [
+   "-z"
+  ],
+  "goal": "balanced",
+  "say": "Print this tray."
+ },
+ "sign": {
+  "supports": false,
+  "brim": null,
+  "fits": true,
+  "spin": false,
+  "down": [
+   "-z"
+  ],
+  "goal": "looks",
+  "say": "A name sign. The letters should look clean."
+ },
+ "figurine": {
+  "supports": true,
+  "brim": null,
+  "fits": true,
+  "spin": false,
+  "down": [
+   "-z",
+   "-y",
+   "+y"
+  ],
+  "goal": "looks",
+  "say": "A little figure for my shelf, it should look good."
+ },
+ "shelf_bracket": {
+  "supports": false,
+  "brim": null,
+  "fits": true,
+  "spin": false,
+  "down": [
+   "-y",
+   "+y"
+  ],
+  "goal": "strong",
+  "say": "A bracket under a shelf with books on it. Make it strong."
+ }
+}

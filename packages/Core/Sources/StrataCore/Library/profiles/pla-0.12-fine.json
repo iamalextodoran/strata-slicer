@@ -1,0 +1,33 @@
+{
+  "name": "PLA 0.12 Fine",
+  "note": "Smoother curves and small details. Takes about 1.6 times as long.",
+  "printer": "Ender-3 V2",
+  "material": "PLA",
+  "settings": {
+    "layerHeight": 0.12,
+    "firstLayerHeight": 0.2,
+    "walls": 3,
+    "topLayers": 7,
+    "bottomLayers": 6,
+    "infill": 15,
+    "infillPattern": "gyroid",
+    "innerWallSpeed": 50,
+    "infillSpeed": 50,
+    "solidInfillSpeed": 50,
+    "supportSpeed": 50,
+    "outerWallSpeed": 25,
+    "topSpeed": 25,
+    "skirtLoops": 2,
+    "skirtDistance": 3,
+    "adhesion": "skirt",
+    "firstLayerSpeed": 20,
+    "firstLayerInfillSpeed": 30,
+    "travelSpeed": 150,
+    "avoidCrossingWalls": true,
+    "supportGap": 0.2,
+    "acceleration": 800,
+    "outerWallAcceleration": 800,
+    "travelAcceleration": 800,
+    "firstLayerAcceleration": 800
+  }
+}

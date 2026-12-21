@@ -1,0 +1,307 @@
+@testable import EngineKit
+import Foundation
+import Testing
+
+/// What every engine must do. Nothing here may depend on how one engine works.
+@Suite("Engine contract", .serialized)
+struct ContractTests {
+    @Test("Says what it can do, in our names", arguments: TestEngine.all)
+    func capabilities(_ which: TestEngine) async throws {
+        let c = try await which.make().capabilities()
+        #expect(!c.name.isEmpty && !c.version.isEmpty)
+        #expect(c.settings.subtracting(Setting.all.map(\.id)) == [])
+        #expect(c.settings.isSuperset(of: ["layerHeight", "firstLayerHeight", "walls", "topLayers", "bottomLayers", "infill", "infillPattern"]))
+    }
+
+    @Test("Slices a cube into complete layers", arguments: TestEngine.all)
+    func cubeLayers(_ which: TestEngine) async throws {
+        var progress: [SliceProgress] = []
+        let r = try await which.make().result(of: job()) { progress.append($0) }
+        #expect(r.layers.count == 50)
+        #expect(abs(r.layers.last!.z - 10) < 0.001)
+        #expect(zip(r.layers, r.layers.dropFirst()).allSatisfy { $0.z < $1.z && $1.firstPoint == $0.firstPoint + $0.pointCount })
+        #expect(r.layers.first!.firstPoint == 0 && r.layers.last!.firstPoint + r.layers.last!.pointCount == r.path.count, "layers must cover the whole path")
+        #expect(r.layers.allSatisfy { $0.time > 0 && abs($0.height - 0.2) < 0.001 })
+        #expect(r.printTime > 10 && r.filamentLength > 50)
+        #expect(!progress.isEmpty && zip(progress, progress.dropFirst()).allSatisfy { $0.fraction <= $1.fraction })
+        #expect(progress.allSatisfy { (0...1).contains($0.fraction) })
+    }
+
+    @Test("Prints things where they were put", arguments: TestEngine.all)
+    func placement(_ which: TestEngine) async throws {
+        let engine = which.make()
+        let a = try await engine.result(of: job([cube(x: 20, y: 150)])).printed
+        expect(a.min, near: [20, 150, 0.2], by: 0.3, "front-left"); expect(a.max, near: [30, 160, 10], by: 0.3, "back-right")
+
+        // turned 90° around z, then twice as tall
+        let turned = PrintObject(name: "Bar", mesh: .box(40, 10, 5), placement: Placement(rows: [0, -1, 0, 60, 1, 0, 0, 70, 0, 0, 2, 0]))
+        let b = try await engine.result(of: job([turned])).printed
+        expect(b.min, near: [50, 70, 0.2], by: 0.3, "turned, front-left"); expect(b.max, near: [60, 110, 10], by: 0.3, "turned, back-right")
+
+        let c = try await engine.result(of: job([cube(x: 20, y: 20), cube(x: 180, y: 180)])).printed
+        expect(c.min, near: [20, 20, 0.2], by: 0.3, "two, front-left"); expect(c.max, near: [190, 190, 10], by: 0.3, "two, back-right")
+    }
+
+    @Test("Uses the printer's G-code and the material's temperatures", arguments: TestEngine.all)
+    func printerCode(_ which: TestEngine) async throws {
+        let r = try await which.make().result(of: job()), lines = try r.text.split(separator: "\n").map { $0.split(separator: ";").first.map { $0.trimmingCharacters(in: .whitespaces) } ?? "" }
+        let start = try #require(lines.firstIndex(of: "M117 START")), end = try #require(lines.firstIndex(of: "M117 END"))
+        let prints = lines.indices.filter { lines[$0].hasPrefix("G1") && lines[$0].contains("X") && lines[$0].contains(" E") }
+        #expect(start < prints.first! && prints.last! < end)
+        #expect(lines.contains("M109 S211") && lines.contains("M190 S65"))
+        #expect(try r.text.contains(";LAYER:1 of 50 at 0.2"))
+        #expect(try r.text.contains(";LAYER:50 of 50 at 10"))
+        #expect(lines[..<prints.first!].filter { $0.hasPrefix("G28") }.count == 1)
+    }
+
+    @Test("At the end, the nozzle lifts 10 mm, but never past the top of the printer", arguments: TestEngine.all)
+    func endLift(_ which: TestEngine) async throws {
+        for height in [180.0, 14] {
+            var j = job(); j.printer.height = height
+            let lines = try await which.make().result(of: j).text.split(separator: "\n")
+            let lift = try #require(lines.first { $0.hasSuffix("; LIFT") }), z = try #require(Double(lift.dropFirst(4).prefix { $0 != " " }))
+            #expect(abs(z - min(height, 20)) < 0.01, "\(height): \(lift)")
+        }
+    }
+
+    @Test("Nothing on the first layer goes faster than the first layer speeds", arguments: TestEngine.all)
+    func firstLayerSpeed(_ which: TestEngine) async throws {
+        let engine = which.make()
+        for adhesion in ["none", "skirt", "brim"] {
+            let r = try await engine.result(of: job(nil, ["adhesion": .choice(adhesion), "firstLayerSpeed": .number(15), "firstLayerInfillSpeed": .number(25)]))
+            let speeds = r.path.withPoints { p in p[..<r.layers[0].pointCount].filter { $0.extrudes && $0.feature != Feature.other.rawValue }.map { Double($0.speed) / 10 } }
+            #expect(speeds.max()! <= 25.1, "\(adhesion)")
+        }
+    }
+
+    @Test("The fan runs at the material's speed from the right layer on", arguments: TestEngine.all)
+    func fan(_ which: TestEngine) async throws {
+        var slow = job()
+        slow.material.fan = 80
+        slow.material.fanOffLayers = 2
+        // once with layers that are slow enough, and once where it has to slow down for cooling
+        for minTime in [0.0, 15] {
+            slow.material.minLayerTime = minTime
+            let r = try await which.make().result(of: slow)
+            for (n, layer) in r.layers.enumerated() where (3..<45).contains(n) || n < 2 {
+                r.path.withPoints { p in
+                    let fans = Set(p[layer.firstPoint..<layer.firstPoint + layer.pointCount].filter { $0.extrudes && [1, 2, 3].contains($0.feature) }.map(\.fan))
+                    #expect(fans == [n < 2 ? 0 : 80], "layer \(n + 1), shortest time \(minTime)")
+                }
+            }
+            if minTime > 0 { #expect(r.layers.dropFirst(3).prefix(40).allSatisfy { $0.time > 13 }) }
+        }
+    }
+
+    @Test("The preview shows exactly what's in the G-code", arguments: TestEngine.all)
+    func previewMatches(_ which: TestEngine) async throws {
+        let r = try await which.make().result(of: job(nil, ["infill": .number(20)]))
+        var x = 0.0, y = 0.0, sum = 0.0
+        for line in try r.text.split(separator: "\n") where line.hasPrefix("G1 ") || line.hasPrefix("G0 ") {
+            var nx = x, ny = y, e = 0.0
+            for word in line.split(separator: ";")[0].split(separator: " ").dropFirst() {
+                let v = Double(word.dropFirst()) ?? 0
+                switch word.first { case "X": nx = v; case "Y": ny = v; case "E": e = v; default: break }
+            }
+            if e > 0 { sum += hypot(nx - x, ny - y) }
+            x = nx; y = ny
+        }
+        #expect(abs(r.length() - sum) < sum * 0.001, "preview \(r.length()) mm, G-code \(sum) mm")
+    }
+
+    @Test("Same job, same G-code", arguments: TestEngine.all)
+    func repeatable(_ which: TestEngine) async throws {
+        let engine = which.make(), j = job()
+        let a = try await engine.result(of: j), b = try await engine.result(of: j), c = try await which.make().result(of: j)
+        #expect(try a.comparable == b.comparable)
+        #expect(try a.comparable == c.comparable)
+    }
+
+}
+
+/// The long ones. They don't measure time, so they can run side by side.
+@Suite("Engine contract, changes")
+struct ChangeTests {
+    @Test("Changing a job and slicing again equals slicing from scratch", arguments: TestEngine.all)
+    func quickReslice(_ which: TestEngine) async throws {
+        let engine = which.make(), object = table()
+        func compare(_ j: SliceJob, _ what: String) async throws {
+            let quick = try await engine.result(of: j), fresh = try await which.make().result(of: j)
+            #expect(try quick.comparable == fresh.comparable, "\(what)")
+        }
+        var moved = object
+        moved.placement = Placement(x: 20, y: 30)
+        var ranged = object
+        if try await engine.capabilities().features.contains(.layerRanges) { ranged.layerRanges = [LayerRange(from: 2, to: 5, settings: .init(["infill": .number(80)]))] }
+        _ = try await engine.result(of: job([object]))
+        try await compare(job([object], ["infill": .number(40)]), "more infill")
+        try await compare(job([object], ["layerHeight": .number(0.12)]), "thinner layers")
+        try await compare(job([object], ["supports": .toggle(true)]), "supports")
+        try await compare(job([moved]), "moved")
+        try await compare(job([moved, cube(x: 150, y: 150)]), "one more object")
+        try await compare(job([cube(x: 150, y: 150)]), "first object removed")
+        try await compare(job([ranged]), "a layer range")
+        try await compare(job([object]), "the layer range removed")
+    }
+
+    @Test("Every setting it supports changes the print", arguments: TestEngine.all)
+    func everySetting(_ which: TestEngine) async throws {
+        let supported = try await which.make().capabilities().settings
+        let cases = Setting.all.filter { supported.contains($0.id) }.flatMap { s in
+            Self.others(s, Self.needs[s.id]?[s.id] ?? Self.base[s.id] ?? s.standard).map { (s.id, $0) }
+        }
+        let lanes = 4
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for lane in 0..<lanes {
+                group.addTask {
+                    let engine = which.make(), object = workout()
+                    for (id, other) in cases.enumerated().filter({ $0.offset % lanes == lane }).map(\.element) {
+                        let before = Self.base.merging(Self.needs[id] ?? [:]) { $1 }
+                        let a = try await engine.result(of: job([object], before)).moves
+                        let b = try await engine.result(of: job([object], before.merging([id: other]) { $1 })).moves
+                        // the fake engine only lists most settings
+                        #expect(which == .real ? a != b : true, "\(id) = \(other) changes nothing")
+                    }
+                }
+            }
+            try await group.waitForAll()
+        }
+    }
+    static let base: [String: SettingValue] = ["supports": .toggle(true)]
+    /// What has to be set for a setting to matter.
+    static let needs: [String: [String: SettingValue]] = [
+        "brimWidth": ["adhesion": .choice("brim")], "brimGap": ["adhesion": .choice("brim")], "raftLayers": ["adhesion": .choice("raft")],
+        "supportSpacing": ["supportType": .choice("normal")],
+    ]
+    /// For choices, every other one: that catches a choice the engine doesn't know.
+    static func others(_ s: Setting, _ now: SettingValue) -> [SettingValue] {
+        switch (s.kind, now) {
+        case (.toggle, .toggle(let v)): return [.toggle(!v)]
+        case (.choice(let all), .choice(let v)): return all.filter { $0 != v }.map { .choice($0) }
+        case (.whole(let r), .number(let v)): return [.number(min(v + 1, r.upperBound))]
+        case (.number(let r, _), .number(let v)): return [.number(v == 0 ? min(0.45, r.upperBound) : s.id.hasSuffix("Height") ? 0.16 : min(v * 1.5, r.upperBound))]
+        default: return []
+        }
+    }
+
+}
+
+@Suite("Engine contract, cancel and more", .serialized)
+struct ControlTests {
+    @Test("Cancel stops the job, and the next one works", arguments: TestEngine.all)
+    func cancel(_ which: TestEngine) async throws {
+        let engine = which.make(slow: true), big = bigJob(), clock = ContinuousClock()
+        var stopped: Duration?
+        await #expect(throws: EngineError.canceled) {
+            for try await event in engine.slice(big) {
+                if case .progress(let p) = event, p.fraction > 0.05, stopped == nil {
+                    let t = clock.now
+                    await engine.cancel(big.id)
+                    stopped = clock.now - t
+                }
+            }
+        }
+        #expect(try #require(stopped) < .milliseconds(600))
+        #expect(try await engine.result(of: job()).layers.count == 50)
+    }
+
+    @Test("Cancel works at any moment, even right away", arguments: TestEngine.all)
+    func cancelEarly(_ which: TestEngine) async throws {
+        let engine = which.make(slow: true)
+        for wait in [0, 1, 20] {
+            let big = bigJob(), stream = engine.slice(big)
+            try await Task.sleep(for: .milliseconds(wait))
+            await engine.cancel(big.id)
+            await #expect(throws: EngineError.canceled) { for try await _ in stream {} }
+        }
+        await engine.cancel(UUID())        // nothing to cancel
+        #expect(try await engine.result(of: job()).layers.count == 50)
+    }
+
+    @Test("Canceling the task that waits for a slice stops the slice", arguments: TestEngine.all)
+    func cancelTask(_ which: TestEngine) async throws {
+        let engine = which.make(slow: true)
+        let work = Task { try await engine.result(of: bigJob()) }
+        try await Task.sleep(for: .milliseconds(300))
+        work.cancel()
+        await #expect(throws: EngineError.canceled) { try await work.value }
+        #expect(try await engine.result(of: job()).layers.count == 50)
+    }
+
+    @Test("Refuses jobs that can't work, before starting", arguments: TestEngine.all)
+    func refuses(_ which: TestEngine) async throws {
+        let engine = which.make()
+        var hot = job(); hot.material.temp = 290
+        var typo = job(); typo.printer.startGcode.append("M104 S{tmp}")
+        var floating = cube(); floating.placement = Placement(x: 10, y: 10, z: 5)
+        for (j, words) in [(job([]), "nothing on the bed"), (job([cube(x: 215)]), "off the bed"), (job([cube(200, x: 10, y: 10)]), "mm high"), (job([floating]), "floats"),
+                           (job(nil, ["layerHeight": .number(0.4)]), "at most 0.32"), (job(nil, ["wals": .number(3)]), "no setting called wals"),
+                           (job(nil, ["walls": .number(2.5)]), "whole number"), (job(nil, ["infillPattern": .choice("stars")]), "one of"), (hot, "260"), (typo, "{tmp}")] {
+            for check in [{ _ = try await engine.validate(j) }, { _ = try await engine.result(of: j) }] as [() async throws -> Void] {
+                do { try await check(); Issue.record("accepted: \(words)") } catch let EngineError.invalidJob(problems) {
+                    #expect(problems.joined().contains(words), "\(problems)")
+                }
+            }
+        }
+        #expect(try await engine.validate(job()) == [])
+    }
+
+    @Test("Jobs wait for each other", arguments: TestEngine.all)
+    func queue(_ which: TestEngine) async throws {
+        let engine = which.make()
+        async let a = engine.result(of: job(nil, ["walls": .number(1)])), b = engine.result(of: job(nil, ["walls": .number(2)])), c = engine.result(of: job([cube(5)]))
+        let (x, y, z) = try await (a, b, c)
+        #expect(x.layers.count == 50 && y.layers.count == 50 && z.layers.count == 25)
+    }
+
+    @Test("Pauses where asked", arguments: TestEngine.all)
+    func pauses(_ which: TestEngine) async throws {
+        let engine = which.make()
+        guard try await engine.capabilities().features.contains(.pauses) else { return }
+        let text = try await engine.result(of: job(pauses: [Pause(z: 5.1, message: "Put the nut in"), Pause(z: 8.1, kind: .filament, message: "Now blue")])).text
+        let lines = text.split(separator: "\n")
+        #expect(lines.filter { $0 == "M25" }.count == 1)
+        #expect(lines.filter { $0 == "M600" }.count == 1)
+        // after layer 25 (up to 5.0) and before layer 27
+        #expect(text.range(of: ";LAYER:25 ")!.lowerBound < text.range(of: "\nM25\n")!.lowerBound)
+        #expect(text.range(of: "\nM25\n")!.lowerBound < text.range(of: ";LAYER:27 ")!.lowerBound)
+        #expect(text.contains("M117 Now blue\nM600"))
+        #expect(text.contains("M117 Put the nut in\nM25"))
+        #expect(text.range(of: ";LAYER:40 ")!.lowerBound < text.range(of: "\nM600\n")!.lowerBound)
+        #expect(text.range(of: "\nM600\n")!.lowerBound < text.range(of: ";LAYER:42 ")!.lowerBound)
+    }
+
+    @Test("Supports hold up overhangs, except where blocked", arguments: TestEngine.all)
+    func supports(_ which: TestEngine) async throws {
+        let engine = which.make(), features = try await engine.capabilities().features
+        guard features.contains(.supports) else { return }
+        for type in ["tree", "normal"] {
+            let on: [String: SettingValue] = ["supports": .toggle(true), "supportType": .choice(type)]
+            let without = try await engine.result(of: job([table()])), with = try await engine.result(of: job([table()], on))
+            #expect(without.length(.support, .supportInterface) == 0)
+            #expect(with.length(.support, .supportInterface) > 500)
+            if features.contains(.supportBlockers) {
+                var blocked = table()
+                blocked.supportBlockers = [PlacedMesh(mesh: .box(40, 40, 14), placement: Placement(x: 85, y: 85))]
+                #expect(try await engine.result(of: job([blocked], on)).length(.support, .supportInterface) == 0)
+            }
+        }
+    }
+
+    @Test("Layer ranges change only their layers", arguments: TestEngine.all)
+    func layerRanges(_ which: TestEngine) async throws {
+        let engine = which.make()
+        guard try await engine.capabilities().features.contains(.layerRanges) else { return }
+        var part = cube(20)
+        part.layerRanges = [LayerRange(from: 6, to: 14, settings: .init(["infill": .number(60)]))]
+        let r = try await engine.result(of: job([part], ["infill": .number(10)]))
+        func infill(_ z: ClosedRange<Double>) -> Double {
+            r.path.withPoints { p in p.indices.dropFirst().reduce(0) { z.contains(Double(p[$1].z)) && p[$1].extrudes && p[$1].feature == Feature.infill.rawValue ? $0 + Double(hypotf(p[$1].x - p[$1 - 1].x, p[$1].y - p[$1 - 1].y)) : $0 } }
+        }
+        #expect(infill(7...13) > infill(1...5) * 3)
+
+        part.layerRanges = [LayerRange(from: 10, to: 20, settings: .init(["layerHeight": .number(0.1)]))]
+        let thin = try await engine.result(of: job([part]))
+        #expect((147...153).contains(thin.layers.count), "\(thin.layers.count) layers")
+    }
+}

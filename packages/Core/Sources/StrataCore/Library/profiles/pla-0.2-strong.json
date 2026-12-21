@@ -1,0 +1,38 @@
+{
+  "name": "PLA 0.2 Strong",
+  "note": "Parts that carry weight: 40 % infill, a little hotter, with a brim.",
+  "printer": "Ender-3 V2",
+  "material": "PLA",
+  "materialChanges": {
+    "temp": 210
+  },
+  "settings": {
+    "layerHeight": 0.2,
+    "firstLayerHeight": 0.2,
+    "walls": 3,
+    "topLayers": 4,
+    "bottomLayers": 4,
+    "infill": 40,
+    "infillPattern": "gyroid",
+    "adhesion": "brim",
+    "brimWidth": 5.2,
+    "zHop": 0.4,
+    "innerWallSpeed": 60,
+    "infillSpeed": 60,
+    "solidInfillSpeed": 60,
+    "supportSpeed": 60,
+    "outerWallSpeed": 30,
+    "topSpeed": 30,
+    "skirtLoops": 2,
+    "skirtDistance": 3,
+    "firstLayerSpeed": 20,
+    "firstLayerInfillSpeed": 30,
+    "travelSpeed": 150,
+    "avoidCrossingWalls": true,
+    "supportGap": 0.2,
+    "acceleration": 800,
+    "outerWallAcceleration": 800,
+    "travelAcceleration": 800,
+    "firstLayerAcceleration": 800
+  }
+}

@@ -1,0 +1,100 @@
+extension Setting {
+    private static func mm(_ id: String, _ label: String, _ group: Group, _ range: ClosedRange<Double>, _ standard: Double, _ help: String, simple: Bool = false, perLayer: Bool = false) -> Setting {
+        Setting(id: id, label: label, group: group, kind: .number(range, unit: "mm"), standard: .number(standard), help: help, simple: simple, perLayer: perLayer)
+    }
+    private static func percent(_ id: String, _ label: String, _ group: Group, _ range: ClosedRange<Double>, _ standard: Double, _ help: String, simple: Bool = false, perLayer: Bool = false) -> Setting {
+        Setting(id: id, label: label, group: group, kind: .number(range, unit: "%"), standard: .number(standard), help: help, simple: simple, perLayer: perLayer)
+    }
+    private static func degrees(_ id: String, _ label: String, _ group: Group, _ range: ClosedRange<Double>, _ standard: Double, _ help: String, perLayer: Bool = false) -> Setting {
+        Setting(id: id, label: label, group: group, kind: .number(range, unit: "°"), standard: .number(standard), help: help, perLayer: perLayer)
+    }
+    private static func speed(_ id: String, _ label: String, _ standard: Double, _ help: String, perLayer: Bool = true) -> Setting {
+        Setting(id: id, label: label, group: .speed, kind: .number(1...1000, unit: "mm/s"), standard: .number(standard), help: help, perLayer: perLayer)
+    }
+    private static func accel(_ id: String, _ label: String, _ standard: Double, _ help: String) -> Setting {
+        Setting(id: id, label: label, group: .acceleration, kind: .number(50...30000, unit: "mm/s²"), standard: .number(standard), help: help)
+    }
+    private static func count(_ id: String, _ label: String, _ group: Group, _ range: ClosedRange<Double>, _ standard: Double, _ help: String, simple: Bool = false, perLayer: Bool = false) -> Setting {
+        Setting(id: id, label: label, group: group, kind: .whole(range), standard: .number(standard), help: help, simple: simple, perLayer: perLayer)
+    }
+    private static func toggle(_ id: String, _ label: String, _ group: Group, _ standard: Bool, _ help: String, simple: Bool = false, perLayer: Bool = false) -> Setting {
+        Setting(id: id, label: label, group: group, kind: .toggle, standard: .toggle(standard), help: help, simple: simple, perLayer: perLayer)
+    }
+    private static func choice(_ id: String, _ label: String, _ group: Group, _ all: [String], _ standard: String, _ help: String, simple: Bool = false, perLayer: Bool = false) -> Setting {
+        Setting(id: id, label: label, group: group, kind: .choice(all), standard: .choice(standard), help: help, simple: simple, perLayer: perLayer)
+    }
+
+    public static let all: [Setting] = [
+        mm("layerHeight", "Layer height", .layers, 0.04...1.2, 0.2, "Thinner looks smoother and takes longer. At most 80 % of the nozzle size.", simple: true, perLayer: true),
+        mm("firstLayerHeight", "First layer height", .layers, 0.05...1.2, 0.2, "A thicker first layer forgives an uneven bed."),
+        mm("lineWidth", "Line width", .layers, 0...2, 0, "0 picks it from the nozzle size."),
+        mm("firstLayerLineWidth", "First layer line width", .layers, 0...2, 0, "0 picks it from the nozzle size."),
+
+        count("walls", "Walls", .walls, 0...50, 3, "Loops around the outside. The main thing that makes a part strong.", simple: true, perLayer: true),
+        choice("wallOrder", "Wall order", .walls, ["innerFirst", "outerFirst", "innerOuterInner"], "innerFirst", "innerFirst handles overhangs best. outerFirst gives more exact sizes."),
+        toggle("thinWalls", "Thin walls", .walls, false, "Changes the line width to fill thin walls and small details."),
+        choice("seam", "Seam", .walls, ["aligned", "nearest", "back", "random"], "aligned", "Where each wall loop starts and ends."),
+
+        count("topLayers", "Top layers", .walls, 0...100, 4, "Solid layers on top.", perLayer: true),
+        count("bottomLayers", "Bottom layers", .walls, 0...100, 4, "Solid layers at the bottom.", perLayer: true),
+        choice("topPattern", "Top pattern", .walls, ["monotonicLines", "monotonic", "lines", "concentric"], "monotonicLines", "How top surfaces are filled."),
+        choice("bottomPattern", "Bottom pattern", .walls, ["monotonic", "monotonicLines", "lines", "concentric"], "monotonic", "How bottom surfaces are filled."),
+
+        percent("infill", "Infill", .infill, 0...100, 15, "How full the inside is.", simple: true, perLayer: true),
+        choice("infillPattern", "Infill pattern", .infill,
+               ["gyroid", "grid", "lines", "triangles", "triHexagon", "cubic", "adaptiveCubic", "honeycomb", "crossHatch", "lightning", "concentric"],
+               "gyroid", "gyroid is equally strong in every direction. lightning uses the least plastic and only holds up the top.", simple: true, perLayer: true),
+        degrees("infillAngle", "Infill angle", .infill, 0...360, 45, "Turns the infill.", perLayer: true),
+        percent("infillOverlap", "Infill overlap", .infill, 0...100, 15, "How far infill reaches into the walls."),
+
+        toggle("supports", "Supports", .supports, false, "Holds up overhangs while printing. You remove it afterwards.", simple: true),
+        choice("supportType", "Support type", .supports, ["tree", "normal"], "tree", "tree uses less plastic and comes off easier. normal holds large flat overhangs better."),
+        toggle("supportsBuildPlateOnly", "From the build plate only", .supports, false, "Supports never stand on the model itself.", simple: true),
+        degrees("supportAngle", "Support angle", .supports, 1...89, 30, "Surfaces flatter than this get supports. 0 is level, 90 is straight up."),
+        mm("supportGap", "Gap on top", .supports, 0...2, 0.2, "Space between a support and the model above it. Bigger comes off easier and looks rougher."),
+        mm("supportGapBelow", "Gap below", .supports, 0...2, 0.2, "Space between a support and the model it stands on."),
+        mm("supportSideGap", "Gap at the sides", .supports, 0...5, 0.35, "Space between supports and walls."),
+        count("supportRoofLayers", "Roof layers", .supports, 0...20, 3, "Dense layers on top of supports, for a smoother underside."),
+        count("supportFloorLayers", "Floor layers", .supports, 0...20, 0, "Dense layers where supports stand on the model."),
+        mm("supportSpacing", "Support spacing", .supports, 0...20, 2.5, "Space between the lines inside supports."),
+
+        choice("adhesion", "Adhesion", .adhesion, ["none", "skirt", "brim", "raft"], "skirt", "A skirt primes the nozzle. A brim holds down corners and narrow parts. A raft is for a bad bed.", simple: true),
+        count("skirtLoops", "Skirt loops", .adhesion, 1...20, 2, "Lines around the print that don't touch it."),
+        mm("skirtDistance", "Skirt distance", .adhesion, 0...50, 3, "Space between the skirt and the print."),
+        mm("brimWidth", "Brim width", .adhesion, 0.4...50, 5, "How far the brim reaches out."),
+        mm("brimGap", "Brim gap", .adhesion, 0...2, 0, "Space between the brim and the model, so it comes off easier."),
+        count("raftLayers", "Raft layers", .adhesion, 1...20, 2, "Layers under the print."),
+
+        speed("outerWallSpeed", "Outer walls", 30, "The visible surface. Slower looks better."),
+        speed("innerWallSpeed", "Inner walls", 60, "Walls behind the outer one."),
+        speed("infillSpeed", "Infill", 60, "The inside."),
+        speed("solidInfillSpeed", "Solid infill", 60, "Solid layers inside."),
+        speed("topSpeed", "Top surface", 30, "The last visible layer."),
+        speed("bridgeSpeed", "Bridges", 25, "Lines across open air."),
+        speed("gapFillSpeed", "Gap fill", 30, "Narrow gaps between walls."),
+        speed("supportSpeed", "Supports", 60, "Supports.", perLayer: false),
+        speed("supportRoofSpeed", "Support roof", 40, "Dense support layers.", perLayer: false),
+        speed("firstLayerSpeed", "First layer walls", 20, "Slow helps it stick.", perLayer: false),
+        speed("firstLayerInfillSpeed", "First layer infill", 30, "Slow helps it stick.", perLayer: false),
+        speed("travelSpeed", "Travel", 150, "Moves without printing.", perLayer: false),
+        toggle("slowOverhangs", "Slow down on overhangs", .speed, true, "Prints steep wall parts slower, so they curl less."),
+
+        accel("acceleration", "Printing", 500, "How hard the printer speeds up. Too high shakes the print."),
+        accel("outerWallAcceleration", "Outer walls", 500, "Lower leaves fewer ripples."),
+        accel("travelAcceleration", "Travel", 1000, "Moves without printing."),
+        accel("firstLayerAcceleration", "First layer", 300, "Lower helps it stick."),
+
+        mm("zHop", "Lift on travel", .travel, 0...5, 0, "Lifts the nozzle so it doesn't hit the print. Can add strings."),
+        toggle("avoidCrossingWalls", "Avoid crossing walls", .travel, true, "Travels inside the part where it can, for fewer strings and marks."),
+        mm("maxDetour", "Longest detour", .travel, 0...1000, 0, "How far out of the way it may travel to avoid a wall. 0 is no limit."),
+        toggle("wipe", "Wipe", .travel, false, "Drags the nozzle back along the line while pulling filament back."),
+        toggle("retractOnLayerChange", "Retract on layer change", .travel, false, "Pulls filament back at every new layer."),
+
+        mm("elephantFoot", "Elephant foot", .fit, 0...2, 0, "Shrinks the first layer to make up for it being squashed wider."),
+        mm("holeSize", "Hole size", .fit, -2...2, 0, "Makes holes bigger (above 0) or smaller."),
+        mm("outlineSize", "Outline size", .fit, -2...2, 0, "Makes the outside bigger (above 0) or smaller."),
+
+        choice("ironing", "Ironing", .special, ["none", "topSurfaces", "highestSurface"], "none", "Goes over the top again to smooth it. Adds time."),
+        toggle("vase", "Vase mode", .special, false, "One wall that rises in a spiral, with no infill, top or seam."),
+    ]
+}

@@ -1,0 +1,240 @@
+#include "slicer.hpp"
+#include "settings.hpp"
+#include "libslic3r/CustomGCode.hpp"
+#include "libslic3r/GCode/GCodeProcessor.hpp"
+#include "libslic3r/TriangleMesh.hpp"
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+using nlohmann::json;
+using namespace Slic3r;
+
+namespace {
+
+struct Memory {
+    void  *data = MAP_FAILED;
+    size_t bytes;
+    Memory(const std::string &name, size_t bytes, bool create) : bytes(bytes) {
+        const int file = create ? shm_open(name.c_str(), O_CREAT | O_EXCL | O_RDWR, 0600) : shm_open(name.c_str(), O_RDWR, 0600);
+        struct stat info;
+        if (file >= 0 && (create ? ftruncate(file, off_t(bytes)) == 0 : fstat(file, &info) == 0 && size_t(info.st_size) >= bytes))
+            data = mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_SHARED, file, 0);
+        const int error = errno;
+        if (file >= 0) close(file);
+        if (data == MAP_FAILED) throw std::runtime_error(std::string("Couldn't open shared memory: ") + strerror(error));
+    }
+    ~Memory() { munmap(data, bytes); }
+    Memory(const Memory &) = delete;
+};
+
+TriangleMesh read_mesh(const json &ref) {
+    const size_t vertices = ref.at("vertices"), triangles = ref.at("triangles");
+    Memory memory(ref.at("memory"), vertices * 12 + triangles * 12, false);
+    static_assert(sizeof(stl_vertex) == 12 && sizeof(stl_triangle_vertex_indices) == 12);
+    auto v = static_cast<const stl_vertex *>(memory.data);
+    auto t = reinterpret_cast<const stl_triangle_vertex_indices *>(v + vertices);
+    indexed_triangle_set mesh;
+    mesh.vertices.assign(v, v + vertices);
+    mesh.indices.assign(t, t + triangles);
+    return TriangleMesh(std::move(mesh));
+}
+
+Transform3d read_placement(const json &rows) {
+    Transform3d out = Transform3d::Identity();
+    for (int r = 0; r < 3; r++)
+        for (int c = 0; c < 4; c++) out(r, c) = rows.at(r * 4 + c);
+    return out;
+}
+
+// the 24 bytes of Strata's PathPoint
+struct PathPoint { float x, y, z; uint16_t width, height; uint8_t feature, flags, tool, fan; uint16_t speed, flow; };
+static_assert(sizeof(PathPoint) == 24);
+enum Flag : uint8_t { extrudes = 1, retracts = 2, seam_start = 4, pauses = 8 };
+enum Feature : uint8_t { travel, outerWall, innerWall, infill, solidInfill, topSurface, bottomSurface, bridge, support, supportInterface, skirtBrim, overhangWall, ironing, gapFill, other };
+
+Feature feature(ExtrusionRole role) {
+    switch (role) {
+    case erExternalPerimeter: return outerWall;
+    case erPerimeter: return innerWall;
+    case erOverhangPerimeter: return overhangWall;
+    case erInternalInfill: return infill;
+    case erSolidInfill: return solidInfill;
+    case erTopSolidInfill: return topSurface;
+    case erBottomSurface: return bottomSurface;
+    case erIroning: return ironing;
+    case erBridgeInfill:
+    case erInternalBridgeInfill: return bridge;
+    case erGapFill: return gapFill;
+    case erSkirt:
+    case erBrim: return skirtBrim;
+    case erSupportMaterial:
+    case erSupportTransition: return support;
+    case erSupportMaterialInterface: return supportInterface;
+    default: return other;
+    }
+}
+
+uint16_t whole(double v) { return uint16_t(std::clamp(v, 0., 65535.) + 0.5); }
+
+} // namespace
+
+Slicer::Slicer() : m_print(std::make_unique<Print>()) {
+    m_print->is_BBL_printer() = false;
+    m_print->set_status_callback([this](const PrintBase::SlicingStatus &s) {
+        if (s.warning_step != -1) {
+            // The callback repeats a step's warnings whenever one is added.
+            if (!s.text.empty()) {
+                json warning = { { "message", s.text } };
+                for (auto *o : m_print->objects())
+                    if (o->id() == s.warning_object_id) warning["object"] = o->model_object()->module_name;
+                if (std::find(m_warnings.begin(), m_warnings.end(), warning) == m_warnings.end()) m_warnings.push_back(warning);
+            }
+        } else if (s.percent >= 0 && m_progress)
+            // 0–80 is slicing, the rest writing G-code
+            m_progress(s.percent < 80 ? "slicing" : "writing", std::min(s.percent, 99) / 100.);
+    });
+}
+
+/// Puts the job's objects in the model. Objects that only moved or got other layer ranges stay, so Orca can tell what changed.
+void Slicer::load(const json &job) {
+    std::string shape;
+    for (auto &o : job.at("objects")) {
+        shape += o.at("id").get<std::string>() + o.at("mesh").get<std::string>();
+        for (auto &b : o.at("supportBlockers")) shape += "|" + b.dump();
+        // blockers are placed on the bed but stored relative to the object, so they change when it moves
+        if (!o.at("supportBlockers").empty()) shape += o.at("placement").dump();
+        shape += ";";
+    }
+    if (shape != m_loaded) {
+        m_loaded.clear();
+        m_model.clear_objects();
+        std::map<std::string, const json *> refs;
+        for (auto &ref : job.at("meshes")) refs[ref.at("id")] = &ref;
+        for (auto &o : job.at("objects")) {
+            check_canceled();
+            ModelObject *object = m_model.add_object();
+            object->name = o.at("name");
+            object->module_name = o.at("id");
+            ModelVolume *volume = object->add_volume(read_mesh(*refs.at(o.at("mesh"))));
+            volume->name = object->name;
+            const Transform3d to_object = read_placement(o.at("placement")).inverse();
+            for (auto &b : o.at("supportBlockers")) {
+                ModelVolume *blocker = object->add_volume(read_mesh(*refs.at(b.at("mesh"))), ModelVolumeType::SUPPORT_BLOCKER);
+                // add_volume moves the mesh to its own center and keeps the way back as the volume's offset
+                blocker->set_transformation(Geometry::Transformation(Transform3d(to_object * read_placement(b.at("placement")) * blocker->get_matrix())));
+            }
+            object->add_instance();
+        }
+        m_loaded = shape;
+    }
+
+    size_t i = 0;
+    for (auto &o : job.at("objects")) {
+        ModelObject *object = m_model.objects[i++];
+        object->name = o.at("name");
+        object->instances.front()->set_transformation(Geometry::Transformation(read_placement(o.at("placement"))));
+        object->invalidate_bounding_box();
+        t_layer_config_ranges ranges;
+        for (auto &r : o.at("layerRanges"))
+            ranges[{ r.at("from"), r.at("to") }].assign_config(translate_range(r.at("settings"), job));
+        object->layer_config_ranges = std::move(ranges);
+    }
+
+    CustomGCode::Info stops;
+    stops.mode = CustomGCode::SingleExtruder;
+    for (auto &p : job.at("pauses")) {
+        stops.gcodes.push_back({ p.at("z"), CustomGCode::Custom, 1, "", pause_code(p, job) });
+    }
+    std::sort(stops.gcodes.begin(), stops.gcodes.end());
+    m_model.curr_plate_index = 0;
+    m_model.plates_custom_gcodes[0] = stops;
+}
+
+json Slicer::prepare(const json &job) {
+    m_warnings = json::array();
+    const DynamicPrintConfig config = translate(job);
+    load(job);
+    check_canceled();
+    for (ModelObject *object : m_model.objects) m_print->auto_assign_extruders(object);
+    m_print->apply(m_model, config);
+    check_canceled();
+    std::vector<StringObjectException> warnings;
+    const StringObjectException problem = m_print->validate(&warnings);
+    if (!problem.string.empty() && !problem.is_warning) throw Refused(problem.string);
+    if (problem.is_warning) warnings.push_back(problem);
+    for (auto &w : warnings) {
+        json out = { { "message", w.string } };
+        if (auto *object = dynamic_cast<const ModelObject *>(w.object)) out["object"] = object->module_name;
+        if (!w.string.empty()) m_warnings.push_back(out);
+    }
+    return m_warnings;
+}
+
+json Slicer::validate(const json &job) {
+    m_progress = nullptr;
+    return { { "warnings", prepare(job) } };
+}
+
+json Slicer::slice(const json &job, const Progress &progress) {
+    m_progress = progress;
+    progress("preparing", 0);
+    prepare(job);
+    m_print->process();
+    check_canceled();
+
+    GCodeProcessorResult result;
+    m_print->export_gcode(job.at("gcode"), &result, nullptr);
+    check_canceled();
+
+    const auto &moves = result.moves;
+    if (moves.empty()) throw Refused("There's nothing to print at these settings.");
+    Memory memory(job.at("path"), moves.size() * sizeof(PathPoint), true);
+    auto *points = static_cast<PathPoint *>(memory.data);
+    size_t count = 0;
+    json layers = json::array();
+    double time = 0, last_z = 0;
+    size_t first = 0;
+    double z = 0;      // of the layer being read, 0 until it prints something
+    unsigned layer = moves.front().layer_id;
+    auto end_layer = [&] {
+        // Start G-code runs before the first layer; it goes with it.
+        if (z <= 0) return;
+        // Not from the lines' own height: a bridge line is as thick as the nozzle.
+        layers.push_back({ { "z", z }, { "height", std::round((z - last_z) * 1e4) / 1e4 }, { "firstPoint", first }, { "pointCount", count - first }, { "time", time } });
+        first = count;
+        last_z = z;
+        z = time = 0;
+    };
+    for (const auto &m : moves) {
+        if (m.layer_id != layer) { end_layer(); layer = m.layer_id; }
+        time += m.time[0];
+        uint8_t mark = 0;
+        switch (m.type) {
+        case EMoveType::Retract: mark = retracts; break;
+        case EMoveType::Seam: mark = seam_start; break;
+        case EMoveType::Pause_Print:
+        case EMoveType::Custom_GCode: mark = pauses; break;      // pauses and filament changes come in as custom G-code
+        case EMoveType::Extrude:
+        case EMoveType::Travel:
+        case EMoveType::Wipe: break;
+        default: continue;
+        }
+        if (mark) { if (count) points[count - 1].flags |= mark; continue; }        // these happen in place, at the previous point
+        const bool on = m.type == EMoveType::Extrude;
+        const Feature what = on ? feature(m.extrusion_role) : travel;
+        points[count++] = { m.position.x(), m.position.y(), m.position.z(), whole(m.width * 1000), whole(m.height * 1000), what, uint8_t(on ? extrudes : 0),
+                            m.extruder_id, uint8_t(std::clamp(m.fan_speed, 0.f, 100.f)), whole(m.feedrate * 10), whole(on ? m.volumetric_rate() * 100 : 0) };
+        if (on && what != other) z = std::max(z, std::round(m.position.z() * 1e4) / 1e4);
+    }
+    end_layer();
+    if (layers.empty()) throw Refused("There's nothing to print at these settings.");
+    layers.back()["pointCount"] = count - layers.back()["firstPoint"].get<size_t>();     // what comes after the last layer
+
+    double volume = 0;
+    for (auto &[tool, v] : result.print_statistics.total_volumes_per_extruder) volume += v;
+    const double diameter = job.at("printer").at("filamentDiameter");
+    return { { "points", count }, { "layers", layers }, { "warnings", m_warnings },
+             { "printTime", result.print_statistics.modes[0].time }, { "filamentLength", volume / (M_PI * diameter * diameter / 4) } };
+}

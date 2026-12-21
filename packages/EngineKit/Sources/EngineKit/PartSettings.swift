@@ -1,0 +1,61 @@
+import Foundation
+
+// A material's and a printer's numbers, described the same way as the print settings, so the app and the AI tools can show and change
+// them without knowing each one.
+
+extension Material {
+    private static func item(_ id: String, _ label: String, _ group: Setting.Group, _ kind: Setting.Kind, _ standard: Double, _ help: String) -> Setting {
+        Setting(id: id, label: label, group: group, kind: kind, standard: .number(standard), help: help)
+    }
+    public static let settings: [Setting] = [
+        item("temp", "Nozzle", .material, .number(0...500, unit: "°C"), 205, "Temperature after the first layer."),
+        item("firstLayerTemp", "Nozzle, first layer", .material, .number(0...500, unit: "°C"), 210, "A little hotter helps it stick."),
+        item("bedTemp", "Bed", .material, .number(0...200, unit: "°C"), 60, "Temperature after the first layer."),
+        item("firstLayerBedTemp", "Bed, first layer", .material, .number(0...200, unit: "°C"), 65, "A little hotter helps it stick."),
+        item("flow", "Flow", .material, .number(0.1...3, unit: "×"), 1, "1 is exactly what's calculated. 0.97 pushes out 3 % less."),
+        item("maxFlow", "Most the hotend melts", .material, .number(0.1...200, unit: "mm³/s"), 10, "Printing slows down where it would need more than this."),
+        item("density", "Density", .material, .number(0.1...25, unit: "g/cm³"), 1.24, "For the weight and cost."),
+        item("fan", "Fan", .cooling, .number(0...100, unit: "%"), 100, "Cools what was just printed."),
+        item("bridgeFan", "Fan for bridges", .cooling, .number(0...100, unit: "%"), 100, "For lines across open air."),
+        item("fanOffLayers", "Layers without fan", .cooling, .whole(0...1000), 1, "The first layers stick better without it."),
+        item("minLayerTime", "Shortest layer time", .cooling, .number(0...1000, unit: "s"), 10, "Small layers print slower, so they have time to harden."),
+        item("minSpeed", "Slowest speed", .cooling, .number(0.1...500, unit: "mm/s"), 10, "Never slows down below this."),
+    ]
+    private static let paths: [String: WritableKeyPath<Material, Double> & Sendable] = [
+        "temp": \.temp, "firstLayerTemp": \.firstLayerTemp, "bedTemp": \.bedTemp, "firstLayerBedTemp": \.firstLayerBedTemp, "flow": \.flow, "maxFlow": \.maxFlow,
+        "density": \.density, "fan": \.fan, "bridgeFan": \.bridgeFan, "fanOffLayers": \.fanOffLayersNumber, "minLayerTime": \.minLayerTime, "minSpeed": \.minSpeed,
+    ]
+    private var fanOffLayersNumber: Double { get { Double(fanOffLayers) } set { fanOffLayers = Int(max(0, min(1000, newValue))) } }
+
+    /// nil for a name that doesn't exist.
+    public subscript(id: String) -> Double? {
+        get { Self.paths[id].map { self[keyPath: $0] } }
+        set { if let path = Self.paths[id], let newValue { self[keyPath: path] = newValue } }
+    }
+}
+
+extension Printer {
+    private static func mm(_ id: String, _ label: String, _ range: ClosedRange<Double>, _ standard: Double, _ help: String, unit: String = "mm") -> Setting {
+        Setting(id: id, label: label, group: .printer, kind: .number(range, unit: unit), standard: .number(standard), help: help)
+    }
+    public static let settings: [Setting] = [
+        mm("width", "Bed width", 10...2000, 220, "Left to right."),
+        mm("depth", "Bed depth", 10...2000, 220, "Front to back."),
+        mm("height", "Print height", 10...2000, 180, "The highest it can print."),
+        mm("nozzle", "Nozzle size", 0.1...2, 0.4, "The hole the plastic comes out of."),
+        mm("filamentDiameter", "Filament", 1...4, 1.75, "1.75 for nearly every printer."),
+        mm("maxNozzleTemp", "Hottest nozzle", 100...500, 260, "Strata never asks for more.", unit: "°C"),
+        mm("maxBedTemp", "Hottest bed", 0...200, 100, "Strata never asks for more.", unit: "°C"),
+        mm("retraction", "Retraction", 0...20, 5, "How much filament is pulled back before a travel."),
+        mm("retractionSpeed", "Retraction speed", 1...300, 45, "How fast.", unit: "mm/s"),
+        mm("retractionMinTravel", "Shortest travel to retract", 0...100, 2, "Shorter travels don't pull back."),
+    ]
+    private static let paths: [String: WritableKeyPath<Printer, Double> & Sendable] = [
+        "width": \.width, "depth": \.depth, "height": \.height, "nozzle": \.nozzle, "filamentDiameter": \.filamentDiameter, "maxNozzleTemp": \.maxNozzleTemp,
+        "maxBedTemp": \.maxBedTemp, "retraction": \.retraction, "retractionSpeed": \.retractionSpeed, "retractionMinTravel": \.retractionMinTravel,
+    ]
+    public subscript(id: String) -> Double? {
+        get { Self.paths[id].map { self[keyPath: $0] } }
+        set { if let path = Self.paths[id], let newValue { self[keyPath: path] = newValue } }
+    }
+}

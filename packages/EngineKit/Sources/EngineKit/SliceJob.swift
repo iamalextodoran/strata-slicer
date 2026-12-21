@@ -1,0 +1,161 @@
+import Foundation
+
+/// Everything an engine needs to make G-code.
+public struct SliceJob: Sendable, Identifiable {
+    public var id: UUID
+    public var objects: [PrintObject]
+    public var printer: Printer
+    public var material: Material
+    public var settings: PrintSettings
+    public var pauses: [Pause]
+
+    public init(id: UUID = UUID(), objects: [PrintObject], printer: Printer, material: Material, settings: PrintSettings = .init(), pauses: [Pause] = []) {
+        self.id = id; self.objects = objects; self.printer = printer; self.material = material
+        self.settings = settings; self.pauses = pauses
+    }
+}
+
+public struct PrintObject: Sendable, Identifiable {
+    public var id: UUID
+    public var name: String
+    public var mesh: Mesh
+    public var placement: Placement
+    /// No supports where these are.
+    public var supportBlockers: [PlacedMesh]
+    public var layerRanges: [LayerRange]
+
+    public init(id: UUID = UUID(), name: String, mesh: Mesh, placement: Placement = .init(), supportBlockers: [PlacedMesh] = [], layerRanges: [LayerRange] = []) {
+        self.id = id; self.name = name; self.mesh = mesh; self.placement = placement
+        self.supportBlockers = supportBlockers; self.layerRanges = layerRanges
+    }
+}
+
+public struct PlacedMesh: Sendable {
+    public var mesh: Mesh
+    /// On the bed, not relative to the object.
+    public var placement: Placement
+    public init(mesh: Mesh, placement: Placement) { self.mesh = mesh; self.placement = placement }
+}
+
+/// Different settings between two heights.
+public struct LayerRange: Sendable, Equatable, Codable {
+    public var from: Double
+    public var to: Double
+    public var settings: PrintSettings
+    public init(from: Double, to: Double, settings: PrintSettings) { self.from = from; self.to = to; self.settings = settings }
+}
+
+/// Stops the print before the first layer that reaches above this height, with the printer's pause or filament G-code.
+public struct Pause: Sendable, Equatable, Codable {
+    public enum Kind: String, Sendable, Codable, CaseIterable {
+        /// Waits, to drop in a nut or a magnet.
+        case pause
+        /// Waits for other filament, for another color.
+        case filament
+    }
+    public var z: Double
+    public var kind: Kind
+    /// Shown on the printer's screen, with M117.
+    public var message: String
+    public init(z: Double, kind: Kind = .pause, message: String = "") { self.z = z; self.kind = kind; self.message = message }
+
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        z = try c.decode(Double.self, forKey: .z)
+        kind = try c.decodeIfPresent(Kind.self, forKey: .kind) ?? .pause
+        message = try c.decodeIfPresent(String.self, forKey: .message) ?? ""
+    }
+}
+
+public struct Printer: Sendable, Equatable, Codable {
+    public var name: String
+    public var width: Double
+    public var depth: Double
+    public var height: Double
+    public var nozzle: Double
+    public var filamentDiameter: Double
+    public var maxNozzleTemp: Double
+    public var maxBedTemp: Double
+    public var retraction: Double
+    public var retractionSpeed: Double
+    /// Travels shorter than this don't retract.
+    public var retractionMinTravel: Double
+    public var limits: MotionLimits
+    /// Blocks of G-code. May use `{temp}`, `{bed_temp}`, `{first_layer_temp}`, `{first_layer_bed_temp}`, and between layers
+    /// also `{layer}`, `{layers}` and `{z}`. The end may use `{end_z}`: 10 mm above the print, or as high as the printer goes.
+    public var startGcode: [String]
+    public var endGcode: [String]
+    public var layerGcode: [String]
+    public var pauseGcode: [String]
+    /// For a filament change.
+    public var filamentGcode: [String]
+
+    /// What the printer's firmware allows. Used to work out the print time.
+    public struct MotionLimits: Sendable, Equatable, Codable {
+        /// x, y, z, filament
+        public var speed: [Double]
+        public var acceleration: [Double]
+        public var jerk: [Double]
+        public init(speed: [Double], acceleration: [Double], jerk: [Double]) { self.speed = speed; self.acceleration = acceleration; self.jerk = jerk }
+    }
+
+    public init(name: String, width: Double, depth: Double, height: Double, nozzle: Double, filamentDiameter: Double, maxNozzleTemp: Double, maxBedTemp: Double,
+                retraction: Double, retractionSpeed: Double, retractionMinTravel: Double, limits: MotionLimits,
+                startGcode: [String], endGcode: [String], layerGcode: [String] = [], pauseGcode: [String], filamentGcode: [String] = ["M600"]) {
+        self.name = name; self.width = width; self.depth = depth; self.height = height; self.nozzle = nozzle
+        self.filamentDiameter = filamentDiameter; self.maxNozzleTemp = maxNozzleTemp; self.maxBedTemp = maxBedTemp
+        self.retraction = retraction; self.retractionSpeed = retractionSpeed; self.retractionMinTravel = retractionMinTravel; self.limits = limits
+        self.startGcode = startGcode; self.endGcode = endGcode; self.layerGcode = layerGcode; self.pauseGcode = pauseGcode; self.filamentGcode = filamentGcode
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case name, width, depth, height, nozzle, filamentDiameter, maxNozzleTemp, maxBedTemp, retraction, retractionSpeed, retractionMinTravel, limits
+        case startGcode, endGcode, layerGcode, pauseGcode, filamentGcode
+    }
+    /// Printers saved before there was a filament change get M600.
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        func n(_ k: CodingKeys) throws -> Double { try c.decode(Double.self, forKey: k) }
+        self.init(name: try c.decode(String.self, forKey: .name), width: try n(.width), depth: try n(.depth), height: try n(.height), nozzle: try n(.nozzle),
+                  filamentDiameter: try n(.filamentDiameter), maxNozzleTemp: try n(.maxNozzleTemp), maxBedTemp: try n(.maxBedTemp), retraction: try n(.retraction),
+                  retractionSpeed: try n(.retractionSpeed), retractionMinTravel: try n(.retractionMinTravel), limits: try c.decode(MotionLimits.self, forKey: .limits),
+                  startGcode: try c.decode([String].self, forKey: .startGcode), endGcode: try c.decode([String].self, forKey: .endGcode),
+                  layerGcode: try c.decodeIfPresent([String].self, forKey: .layerGcode) ?? [], pauseGcode: try c.decode([String].self, forKey: .pauseGcode),
+                  filamentGcode: try c.decodeIfPresent([String].self, forKey: .filamentGcode) ?? ["M600"])
+    }
+}
+
+public struct Material: Sendable, Equatable, Codable {
+    public var name: String
+    /// PLA, PETG, TPU …
+    public var type: String
+    public var temp: Double
+    public var firstLayerTemp: Double
+    public var bedTemp: Double
+    public var firstLayerBedTemp: Double
+    /// Percent.
+    public var fan: Double
+    public var bridgeFan: Double
+    /// The fan stays off for this many layers.
+    public var fanOffLayers: Int
+    /// Slows down so a layer takes at least this many seconds.
+    public var minLayerTime: Double
+    /// … but never below this speed.
+    public var minSpeed: Double
+    /// 1 is exactly what the engine calculates.
+    public var flow: Double
+    /// The most plastic the hotend can melt, mm³/s.
+    public var maxFlow: Double
+    /// g/cm³
+    public var density: Double
+
+    public init(name: String, type: String, temp: Double, firstLayerTemp: Double, bedTemp: Double, firstLayerBedTemp: Double, fan: Double = 100, bridgeFan: Double = 100,
+                fanOffLayers: Int = 1, minLayerTime: Double = 10, minSpeed: Double = 10, flow: Double = 1, maxFlow: Double = 10, density: Double = 1.24) {
+        self.name = name; self.type = type; self.temp = temp; self.firstLayerTemp = firstLayerTemp; self.bedTemp = bedTemp
+        self.firstLayerBedTemp = firstLayerBedTemp; self.fan = fan; self.bridgeFan = bridgeFan; self.fanOffLayers = fanOffLayers
+        self.minLayerTime = minLayerTime; self.minSpeed = minSpeed; self.flow = flow; self.maxFlow = maxFlow; self.density = density
+    }
+
+    /// Grams in this much filament.
+    public func weight(ofLength mm: Double, diameter: Double) -> Double { mm * .pi * diameter * diameter / 4 / 1000 * density }
+}

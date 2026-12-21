@@ -1,0 +1,16 @@
+{
+  "name": "TPU",
+  "type": "TPU",
+  "temp": 225,
+  "firstLayerTemp": 230,
+  "bedTemp": 50,
+  "firstLayerBedTemp": 55,
+  "fan": 60,
+  "bridgeFan": 100,
+  "fanOffLayers": 2,
+  "minLayerTime": 12,
+  "minSpeed": 10,
+  "flow": 1,
+  "maxFlow": 3,
+  "density": 1.21
+}

@@ -1,0 +1,628 @@
+import EngineKit
+import Foundation
+import simd
+
+public struct LookRequest: Sendable, Equatable {
+    /// nil when turn and tilt say it.
+    public var view: String?
+    public var turn: Double?, tilt: Double?
+    /// Fill the picture with these. Empty means everything.
+    public var models: [Int] = []
+    public var zoom = 1.0
+    /// The printed lines instead of the models, up to this layer (from 1, nil for all).
+    public var sliced = false, layer: Int?, color = PathColor.type
+}
+public struct Snapshot: Sendable {
+    public var png: Data, turn: Double, tilt: Double
+    public init(png: Data, turn: Double, tilt: Double) { self.png = png; self.turn = turn; self.tilt = tilt }
+}
+
+public enum ToolContent: Sendable, Equatable { case text(String), png(Data) }
+
+/// What only the app itself can do for an AI.
+@MainActor public protocol AppSide: AnyObject {
+    func snapshot(_ r: LookRequest) throws -> Snapshot
+    /// For the printer's screen, as a JPEG from `ScreenPicture`.
+    func screenPicture(_ s: Sliced) -> Data?
+    /// Asks the user in Strata's own window. false when they say no, or nothing for a while.
+    func ask(_ question: String, yes: String) async -> Bool
+    var prices: Prices { get }
+}
+
+/// Does what the AI asks for, with the same actions the buttons use.
+@MainActor
+public final class ToolRunner {
+    public let workspace: Workspace
+    public let slicing: Slicing
+    /// The suggested setups, shared with the cards in the window.
+    public let setups: Setups
+    /// Recent files and the bed from last time.
+    public let kept: Kept
+    /// Set right after the app has been put together, because each needs the other.
+    public weak var app: (any AppSide)!
+    /// How long `slice` waits. Some AI apps give up on a tool after 30 or 60 seconds.
+    private let patience: Duration
+
+    public init(_ workspace: Workspace, _ slicing: Slicing, app: (any AppSide)? = nil, patience: Duration = .seconds(20), kept: Kept = Kept()) {
+        self.workspace = workspace; self.slicing = slicing; self.app = app; self.patience = patience; self.kept = kept; setups = Setups(workspace, slicing)
+    }
+
+    public func run(_ name: String, _ values: [String: JSON]) async throws -> [ToolContent] {
+        guard let tool = ToolSpec.all.first(where: { $0.name == name }) else { throw Refusal("There's no tool \(name). There is: \(ToolSpec.all.map(\.name).joined(separator: ", ")).") }
+        let a = try Arguments(tool, values)
+        switch name {
+        case "get_workspace": return [.text(describe())]
+        case "look": return try look(a)
+        case "add_models": return [.text(try await add(a))]
+        case "edit_models": return [.text(try await edit(a))]
+        case "layer_changes": return [.text(try layerChanges(a))]
+        case "recent_files": return [.text(try await recent(a))]
+        case "analyze_models": return [.text(try await analyze(a))]
+        case "suggest_setups": return [.text(try await suggest(a))]
+        case "compare_setups": return [.text(try await compare(a))]
+        case "apply_setup": return [.text(try applySetup(a))]
+        case "check_print": return [.text(await workspace.preFlight(sliced: slicing.last, current: slicing.isCurrent).text)]
+        case "find_settings": return [.text(try find(a))]
+        case "change_settings": return [.text(try change(a))]
+        case "manage_profiles": return [.text(try await profiles(a))]
+        case "manage_printers": return [.text(try await printers(a))]
+        case "slice": return [.text(try await slice())]
+        case "cancel_slice":
+            guard slicing.isRunning else { throw Refusal("Nothing is being sliced.") }
+            slicing.cancel()
+            return [.text("Stopped.")]
+        case "save_gcode": return [.text(try await save(a))]
+        default: return [.text(try undo(a))]
+        }
+    }
+
+    // MARK: the tools
+
+    private func look(_ a: Arguments) throws -> [ToolContent] {
+        var r = LookRequest(view: try a.choice("view"), turn: try a.number("turn_degrees"), tilt: try a.number("tilt_degrees"), models: try a.wholes("models") ?? [])
+        for id in r.models where workspace.scene[id] == nil { throw Refusal("There's no model \(id). Use get_workspace for the numbers.") }
+        if let z = try a.number("zoom") {
+            guard 0.1...50 ~= z else { throw Refusal("zoom has to be between 0.1 and 50.") }
+            r.zoom = z
+        }
+        if r.turn != nil || r.tilt != nil {
+            if let t = r.tilt, abs(t) > 90 { throw Refusal("tilt_degrees has to be between -90 and 90.") }
+            r.view = nil; r.turn = r.turn ?? 0; r.tilt = r.tilt ?? 30
+        } else if r.view == nil { r.view = "home" }
+        r.sliced = try a.yesNo("sliced") ?? (a.has("layer") || a.has("color_by"))
+        if r.sliced {
+            guard let s = slicing.last else { throw Refusal("Nothing is sliced yet. Use slice first.") }
+            r.layer = try a.whole("layer")
+            if let l = r.layer, !(1...s.layers.count ~= l) { throw Refusal("layer has to be between 1 and \(s.layers.count).") }
+            r.color = try a.choice("color_by").flatMap(PathColor.init(rawValue:)) ?? .type
+            let shot = try app.snapshot(r)
+            return [.png(shot.png), .text("The sliced print, seen \(Self.direction(shot.turn, shot.tilt)). \(r.layer.map { "Up to layer \($0) of \(s.layers.count), z \(short(s.layers[$0 - 1].z)) mm. " } ?? "")\(Self.legend(r.color))\n\(sliceState())")]
+        }
+        let shot = try app.snapshot(r)
+        return [.png(shot.png), .text("Seen \(Self.direction(shot.turn, shot.tilt)). Selected models are orange, others gray, and anything the printer can't reach has red stripes.\n\(describe())")]
+    }
+
+    /// "from the front left, 32° from above", and which way the bed runs in the picture.
+    static func direction(_ turn: Double, _ tilt: Double) -> String {
+        let t = (turn.truncatingRemainder(dividingBy: 360) + 360).truncatingRemainder(dividingBy: 360)
+        let side = ["the front", "the front right", "the right", "the back right", "the back", "the back left", "the left", "the front left"][Int((t / 45).rounded()) % 8]
+        let right = ["plus x", "plus x and plus y", "plus y", "plus y and minus x", "minus x", "minus x and minus y", "minus y", "plus x and minus y"][Int((t / 45).rounded()) % 8]
+        if tilt > 85 { return "straight from above, with \(side) at the bottom. To the right in the picture is \(right)" }
+        if tilt < -85 { return "straight from below. To the right in the picture is \(right)" }
+        let height = abs(tilt) < 3 ? "level with the bed" : "\(short(abs(tilt), digits: 0))° from \(tilt > 0 ? "above" : "below")"
+        return "from \(side), \(height). To the right in the picture is \(right), and up is plus z"
+    }
+
+    private func add(_ a: Arguments) async throws -> String {
+        let paths = try a.texts("files") ?? []
+        guard !paths.isEmpty, paths.count <= 50 else { throw Refusal("Give between 1 and 50 files.") }
+        let files = try paths.map { p -> URL in
+            let full = (p as NSString).expandingTildeInPath
+            guard full.hasPrefix("/") else { throw Refusal("\"\(p)\" isn't a full path. Give one like /Users/me/Downloads/bracket.stl.") }
+            return URL(filePath: full).standardizedFileURL
+        }
+        let each = try await Self.readEach(files)
+        try Task.checkCancellation()
+        let models = each.flatMap(\.models)
+        let ids = try workspace.add(models)
+        for (f, m) in each { kept.remember(f, m) }
+        return "Added \(models.count == 1 ? "1 model" : "\(models.count) models").\n" + lines(ids)
+    }
+
+    /// Reads files next to each other, away from the window.
+    public nonisolated static func read(_ files: [URL]) async throws -> [(name: String, mesh: Mesh)] { try await readEach(files).flatMap(\.models) }
+
+    /// The same, file by file.
+    public nonisolated static func readEach(_ files: [URL]) async throws -> [(file: URL, models: [(name: String, mesh: Mesh)])] {
+        try await withThrowingTaskGroup(of: (Int, [ModelFile.Content]).self) { group in
+            var next = 0, all = [[ModelFile.Content]](repeating: [], count: files.count)
+            func start() { if next < files.count { let i = next; next += 1; group.addTask { (i, try ModelFile.read(files[i])) } } }
+            for _ in 0..<4 { start() }
+            while let (i, content) = try await group.next() { all[i] = content; start() }
+            return zip(files, all).map { ($0, $1.map { ($0.name, $0.mesh) }) }
+        }
+    }
+
+    private func file(_ p: String) throws -> URL {
+        let full = (p as NSString).expandingTildeInPath
+        guard full.hasPrefix("/") else { throw Refusal("\"\(p)\" isn't a full path. Give one like /Users/me/Downloads/bracket.stl.") }
+        return URL(filePath: full).standardizedFileURL
+    }
+
+    /// merge, split, replace, simplify and block_supports.
+    private func reshape(_ name: String, _ a: Arguments, _ ids: [Int]?) async throws -> String {
+        let uses = ["merge": [String](), "split": [], "replace": ["file"], "simplify": ["triangles"], "block_supports": ["boxes"]][name]!
+        for i in a.tool.inputs where a.has(i.name) && !(uses + ["action", "models"]).contains(i.name) {
+            throw Refusal("\(name) doesn't use \(i.name). \(uses.isEmpty ? "It needs nothing else." : "It uses: \(uses.joined(separator: ", ")).")")
+        }
+        let list = ids ?? (workspace.scene.selection.isEmpty ? workspace.scene.models.map(\.id) : workspace.scene.selection.sorted())
+        for id in list where workspace.scene[id] == nil { throw Refusal("There's no model \(id). Use get_workspace for the numbers.") }
+        if name == "merge" {
+            let id = try workspace.merge(list)
+            return "Merged into one model. undo takes it apart again.\n" + lines([id])
+        }
+        guard list.count == 1 else { throw Refusal("\(name) works on one model at a time. Say which in models.") }
+        let id = list[0]
+        switch name {
+        case "split":
+            let new = try workspace.split(id)
+            return "Split into \(new.count) models.\n" + lines(new)
+        case "replace":
+            guard let path = try a.text("file") else { throw Refusal("replace needs file.") }
+            let f = try file(path), read = try await Self.readEach([f])[0].models
+            guard read.count == 1 else { throw Refusal("\(f.lastPathComponent) has \(read.count) models. replace needs a file with one.") }
+            try workspace.replace(id, with: read[0].mesh, name: read[0].name)
+            kept.remember(f, read)
+            return "Replaced. undo brings the old one back.\n" + lines([id])
+        case "simplify":
+            guard let n = try a.whole("triangles") else { throw Refusal("simplify needs triangles.") }
+            let before = workspace.scene[id]!.mesh.triangleCount
+            try await workspace.simplify(id, to: n)
+            return "Simplified from \(before) to \(workspace.scene[id]!.mesh.triangleCount) triangles.\n" + lines([id])
+        default:
+            guard let boxes = try a.boxes("boxes") else { throw Refusal("block_supports needs boxes. [] removes them all.") }
+            try workspace.setBlockers(boxes, on: id)
+            let note = workspace.isOn("supports") ? "" : " Supports are off, so they do nothing until supports are on."
+            return (boxes.isEmpty ? "No support blockers on it now." : "\(boxes.count) support blocker\(boxes.count == 1 ? "" : "s") on it now.") + note + "\n" + lines([id])
+        }
+    }
+
+    private func layerChanges(_ a: Arguments) throws -> String {
+        let action = try a.choice("action")!, w = workspace
+        let uses = ["list": [String](), "add_pause": ["kind", "z_mm", "before_layer"], "remove_pause": ["z_mm", "before_layer"], "set_range": ["from_mm", "to_mm", "changes"], "remove_range": ["from_mm", "to_mm"]][action]!
+        for i in a.tool.inputs where a.has(i.name) && !(uses + ["action"]).contains(i.name) {
+            throw Refusal("\(action) doesn't use \(i.name).\(uses.isEmpty ? "" : " It uses: \(uses.joined(separator: ", ")).")")
+        }
+        func height() throws -> Double {
+            if let z = try a.number("z_mm") { return z }
+            guard let n = try a.whole("before_layer") else { throw Refusal("\(action) needs z_mm or before_layer.") }
+            guard let s = slicing.last, slicing.isCurrent else { throw Refusal("before_layer needs a slice that's up to date. Slice first, or give z_mm.") }
+            return try Workspace.z(beforeLayer: n, in: s.layers)
+        }
+        func range() throws -> (Double, Double) {
+            guard let from = try a.number("from_mm"), let to = try a.number("to_mm") else { throw Refusal("\(action) needs from_mm and to_mm.") }
+            return (from, to)
+        }
+        switch action {
+        case "add_pause": try w.addPause(z: try height(), kind: try a.choice("kind") == "filament" ? .filament : .pause)
+        case "remove_pause": try w.removePause(near: try height())
+        case "set_range":
+            let (from, to) = try range(), changes = try a.changes("changes")
+            guard !changes.isEmpty else { throw Refusal("set_range needs changes, like [\"infill=40\"].") }
+            let values = try parse(changes, Workspace.settings)
+            if let no = values.keys.sorted().first(where: { id in !usable.contains { $0.id == id } }) { throw Refusal("This engine doesn't have \(no).") }
+            try w.setRange(from: from, to: to, values: values)
+        case "remove_range": let (from, to) = try range(); try w.setRange(from: from, to: to, values: [:])
+        default: break
+        }
+        var t = w.layerText
+        if let s = slicing.last, slicing.isCurrent, !w.scene.pauses.isEmpty {
+            t += "\nIn the slice: " + w.scene.pauses.compactMap { p in Workspace.layer(of: p, in: s.layers).map { "\(p.kind == .pause ? "pause" : "filament change") before layer \($0)" } }.joined(separator: ", ") + "."
+        }
+        return (action == "list" ? "" : "Done. ") + t + (action == "list" ? "" : "\n" + sliceState())
+    }
+
+    private func recent(_ a: Arguments) async throws -> String {
+        let action = try a.choice("action")!, list = kept.recents
+        if action == "list" {
+            guard !list.isEmpty else { return "No recent files." }
+            return list.map { "\($0.name): \($0.parts.count == 1 ? "1 model" : "\($0.parts.count) models"), \($0.triangles) triangles, opened \($0.opened.formatted(date: .abbreviated, time: .shortened)), from \($0.path)" }.joined(separator: "\n")
+        }
+        guard let name = try a.text("name") else { throw Refusal("\(action) needs name, from list.") }
+        guard let r = list.first(where: { $0.name == name }) ?? list.first(where: { $0.name.lowercased() == name.lowercased() }) else {
+            throw Refusal("There's no recent file \"\(name)\". There is: \(list.map(\.name).joined(separator: ", ")).")
+        }
+        switch action {
+        case "open":
+            let ids = try workspace.add(try kept.open(r))
+            return "Opened \(r.name).\n" + lines(ids)
+        case "rename":
+            guard let new = try a.text("new_name") else { throw Refusal("rename needs new_name.") }
+            try kept.rename(r.path, to: new)
+            return "Renamed to \(new)."
+        default:
+            try await agreed("Forget the recent file “\(r.name)”? Strata's copy of it is deleted. The file itself stays.", yes: "Forget")
+            kept.forget(r.path)
+            return "Forgot \(r.name)."
+        }
+    }
+
+    private func edit(_ a: Arguments) async throws -> String {
+        let ids = try a.wholes("models"), name = try a.choice("action")!
+        if ["merge", "split", "replace", "simplify", "block_supports"].contains(name) {
+            if let ids, ids.isEmpty { throw Refusal("models is empty. Give model numbers, or leave it out.") }
+            return try await reshape(name, a, ids)
+        }
+        if name == "select" {
+            let ids = ids ?? []
+            for id in ids where workspace.scene[id] == nil { throw Refusal("There's no model \(id). Use get_workspace for the numbers.") }
+            workspace.select(Set(ids))
+            return ids.isEmpty ? "Nothing is selected now." : "Selected.\n" + lines(ids)
+        }
+        if let ids, ids.isEmpty { throw Refusal("models is empty. Give model numbers, or leave it out.") }
+        let action = try Self.action(Action.Kind(rawValue: name)!, a, workspace, ids)
+        let before = Set(workspace.scene.models.map(\.id)), wasSelected = workspace.scene.selection
+        try workspace.perform(action, on: ids)
+        let all = workspace.scene.models.map(\.id), new = all.filter { !before.contains($0) }
+        switch action {
+        case .remove: return "Removed. undo brings it back.\n" + describe()
+        case .duplicate: return "Added \(new.count == 1 ? "1 copy" : "\(new.count) copies").\n" + lines(new)
+        case .arrange where ids == nil: return "Arranged.\n" + lines(all)
+        default: return "Done.\n" + lines(ids ?? (wasSelected.isEmpty ? all : wasSelected.sorted()))
+        }
+    }
+
+    /// Only the inputs an action uses may be there, so a mix-up never passes silently.
+    static func action(_ kind: Action.Kind, _ a: Arguments, _ w: Workspace, _ ids: [Int]?) throws -> Action {
+        func only(_ names: String...) throws {
+            for i in a.tool.inputs where a.has(i.name) && !(names + ["action", "models"]).contains(i.name) {
+                throw Refusal("\(kind.rawValue) doesn't use \(i.name). \(names.isEmpty ? "It needs nothing else." : "It uses: \(names.joined(separator: ", ")).")")
+            }
+        }
+        func need<T>(_ v: T?, _ name: String) throws -> T { guard let v else { throw Refusal("\(kind.rawValue) needs \(name).") }; return v }
+        func axis() throws -> Axis? { try a.choice("axis").flatMap { Axis($0) } }
+        func xyz() throws -> (x: Double?, y: Double?, z: Double?) {
+            let v = (x: try a.number("x_mm"), y: try a.number("y_mm"), z: try a.number("z_mm"))
+            if v.x == nil && v.y == nil && v.z == nil { throw Refusal("\(kind.rawValue) needs x_mm, y_mm or z_mm.") }
+            return v
+        }
+        switch kind {
+        case .move: try only("x_mm", "y_mm", "z_mm"); let v = try xyz(); return .move(x: v.x, y: v.y, z: v.z)
+        case .moveBy: try only("x_mm", "y_mm", "z_mm"); let v = try xyz(); return .moveBy(x: v.x ?? 0, y: v.y ?? 0, z: v.z ?? 0)
+        case .turn: try only("axis", "degrees"); return .turn(try need(axis(), "axis: x, y or z"), degrees: try need(a.number("degrees"), "degrees"))
+        case .layFlat:
+            try only("side")
+            let side = try need(a.choice("side"), "side: front, back, left, right, top or bottom")
+            let facing: SIMD3<Double> = switch side { case "front": [0, -1, 0]; case "back": [0, 1, 0]; case "left": [-1, 0, 0]; case "right": [1, 0, 0]; case "top": [0, 0, 1]; default: [0, 0, -1] }
+            let list = ids ?? (w.scene.selection.isEmpty ? w.scene.models.map(\.id) : w.scene.selection.sorted())
+            guard list.count == 1 else { throw Refusal("lay_flat works on one model at a time. Say which in models.") }
+            guard let m = w.scene[list[0]] else { throw Refusal("There's no model \(list[0]). Use get_workspace for the numbers.") }
+            guard let flat = m.flatSide(facing: facing) else { throw Refusal("\(m.name) has no flat area on its \(side). Use turn instead, then look.") }
+            return .layFlat(facing: flat)
+        case .scale:
+            try only("percent", "axis")
+            let f = try need(a.number("percent"), "percent") / 100, i = try axis()
+            return .scale(x: i == nil || i == .x ? f : nil, y: i == nil || i == .y ? f : nil, z: i == nil || i == .z ? f : nil)
+        case .resize: try only("x_mm", "y_mm", "z_mm", "keep_proportions"); let v = try xyz(); return .resize(x: v.x, y: v.y, z: v.z, proportional: try a.yesNo("keep_proportions") ?? true)
+        case .mirror: try only("axis"); return .mirror(try need(axis(), "axis: x, y or z"))
+        case .duplicate: try only("count"); return .duplicate(count: try a.whole("count") ?? 1)
+        case .resetRotation: try only(); return .resetRotation
+        case .resetScale: try only(); return .resetScale
+        case .center: try only(); return .center
+        case .dropToBed: try only(); return .dropToBed
+        case .arrange: try only(); return .arrange
+        case .remove: try only(); return .remove
+        }
+    }
+
+    // MARK: settings
+
+    private func words(_ s: Setting) -> String {
+        let v = workspace.value(s.id)!, saved = workspace.savedValue(s.id)
+        let (allowed, unit): (String, String) = switch s.kind {
+        case .number(let r, let u): ("\(SettingValue.number(r.lowerBound)) to \(SettingValue.number(r.upperBound))", u.isEmpty ? "" : " " + u)
+        case .whole(let r): ("\(SettingValue.number(r.lowerBound)) to \(SettingValue.number(r.upperBound)), whole", "")
+        case .toggle: ("true or false", "")
+        case .choice(let all): (all.joined(separator: ", "), "")
+        }
+        return "\(s.id) = \(v)\(unit)\(saved != nil && saved != v ? " (the profile says \(saved!))" : "") · allowed: \(allowed) · \(s.label), \(s.group.rawValue): \(s.help)"
+    }
+    private var usable: [Setting] { Workspace.settings.filter { $0.group == .material || $0.group == .cooling || slicing.supported?.contains($0.id) ?? true } }
+
+    /// Finds one whatever the capitals and with _ or spaces in it.
+    private func named(_ name: String, _ all: [Setting]) throws -> Setting {
+        func plain(_ s: String) -> String { s.lowercased().filter { $0.isLetter || $0.isNumber } }
+        if let s = all.first(where: { plain($0.id) == plain(name) }) ?? all.first(where: { plain($0.label) == plain(name) }) { return s }
+        let close = all.filter { plain($0.id).contains(plain(name)) || plain($0.label).contains(plain(name)) }.prefix(8).map(\.id)
+        throw Refusal("There's no setting called \(name).\(close.isEmpty ? " Use find_settings to look for it." : " Did you mean \(close.joined(separator: ", "))?")")
+    }
+    private func parse(_ changes: [(name: String, value: String)], _ all: [Setting]) throws -> [String: SettingValue] {
+        var out: [String: SettingValue] = [:]
+        for c in changes {
+            let s = try named(c.name, all)
+            // "20 %", "0.2 mm": the unit may be there
+            var text = c.value
+            if case .number(_, let unit) = s.kind, !unit.isEmpty, text.lowercased().hasSuffix(unit.lowercased()) { text = text.dropLast(unit.count).trimmingCharacters(in: .whitespaces) }
+            guard let v = s.parse(text) else { throw Refusal(s.problem(with: .choice(c.value)) ?? "\(s.label) can't be \(c.value).") }
+            out[s.id] = v
+        }
+        return out
+    }
+
+    private func find(_ a: Arguments) throws -> String {
+        let every = try a.yesNo("all") ?? false, text = try a.text("words") ?? ""
+        let material = "material = \(workspace.profile.material) · allowed: \(workspace.library.materials.map(\.name).joined(separator: ", ")) · What's printed with. Sets the temperatures and the fan."
+        if every { return ([material] + usable.map(words)).joined(separator: "\n") }
+        let parts = text.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
+        if parts.isEmpty { return ([material] + usable.filter { $0.simple || ["temp", "bedTemp"].contains($0.id) }.map(words)).joined(separator: "\n") + "\nThere are \(usable.count) settings. Say words to find others." }
+        func points(_ s: Setting) -> Int {
+            let name = "\(s.id) \(s.label) \(s.group.rawValue)".lowercased(), help = s.help.lowercased()
+            return parts.reduce(0) { let w = $1.count > 3 && $1.hasSuffix("s") ? String($1.dropLast()) : $1; return $0 + (name.contains(w) ? 3 : help.contains(w) ? 1 : w.hasPrefix("temp") && s.id.lowercased().contains("temp") ? 3 : 0) }
+        }
+        let found = usable.map { ($0, points($0)) }.filter { $0.1 > 0 }.sorted { $0.1 > $1.1 }.prefix(20).map { words($0.0) }
+        let all = (parts.contains { "material filament plastic".contains($0) } ? [material] : []) + found
+        guard !all.isEmpty else { throw Refusal("No setting matches \"\(text)\". Try another word, or all: true.") }
+        return all.joined(separator: "\n")
+    }
+
+    /// Nothing an AI does may ask for more heat than this, whatever the printer's own limit is.
+    private func notTooHot(_ values: [String: SettingValue]) throws {
+        for (ids, most) in [(["temp", "firstLayerTemp", "maxNozzleTemp"], GCodeCheck.hottestNozzle), (["bedTemp", "firstLayerBedTemp", "maxBedTemp"], GCodeCheck.hottestBed)] {
+            for id in ids { if case .number(let v)? = values[id], v > most { throw Refusal("\(id) can't be \(short(v)) °C. An AI can set at most \(short(most)) °C.") } }
+        }
+    }
+
+    private func change(_ a: Arguments) throws -> String {
+        var changes = try a.changes("changes"), resets = try a.texts("reset") ?? []
+        guard !changes.isEmpty || !resets.isEmpty else { throw Refusal("Say what to change, like changes: [\"infill=20\"].") }
+        let material = changes.last { $0.name.lowercased() == "material" }?.value
+        changes.removeAll { $0.name.lowercased() == "material" }
+        var values = try parse(changes, Workspace.settings)
+        if resets.map({ $0.lowercased() }) == ["all"] { resets = workspace.changedSettings.map(\.id) }
+        for r in resets { let s = try named(r, Workspace.settings); if values[s.id] == nil { values[s.id] = workspace.savedValue(s.id) } }
+        if let no = values.keys.sorted().first(where: { id in !usable.contains { $0.id == id } }) { throw Refusal("This engine doesn't have \(no).") }
+        try notTooHot(values)
+        try workspace.change(values, material: material)
+        return "Done. " + (workspace.changedSettings.isEmpty ? "All settings are as in the profile." : "Different from the profile now: \(changed()).") + "\n" + sliceState()
+    }
+    // MARK: setups
+
+    private func ids(_ a: Arguments) throws -> [Int]? {
+        guard let ids = try a.wholes("models"), !ids.isEmpty else { return nil }
+        for id in ids where workspace.scene[id] == nil { throw Refusal("There's no model \(id). On the bed: \(workspace.scene.models.map { "\($0.id) (\($0.name))" }.joined(separator: ", ")).") }
+        return ids
+    }
+    private func analyze(_ a: Arguments) async throws -> String {
+        guard !workspace.scene.models.isEmpty else { throw Refusal("The bed is empty. Add a model first.") }
+        let analyses = await workspace.analyze(try ids(a))
+        return analyses.sorted { $0.key < $1.key }.map { id, x in
+            func way(_ o: Analysis.Option, _ name: String) -> String {
+                var t = "\(name): \(short(o.size.x, digits: 0)) × \(short(o.size.y, digits: 0)) × \(short(o.size.z, digits: 0)) mm, "
+                t += o.supportVolume < 30 ? "nothing hangs in the air" : "\(short(o.overhangArea, digits: 0)) mm² hangs in the air, about \(short(max(0.1, o.supportGrams), digits: 1)) g of supports"
+                if o.supportOnModel > 20 { t += " (\(short(o.supportOnModel, digits: 0)) mm² of them stand on the model)" }
+                t += ", \(short(o.contactArea, digits: 0)) mm² on the bed, " + (o.stable ? "steady" : "leans past what it stands on")
+                if o.size.z / max(o.baseWidth, 1) > 4 { t += ", tall on a narrow base" }
+                if !o.fits { t += ", DOESN'T FIT" } else if o.spin != 0 { t += ", fits when turned \(short(o.spin, digits: 0))° on the bed" }
+                return t
+            }
+            let others = x.options.filter { $0.down != x.now.down }.sorted { Suggestion.cost($0, x, .balanced) < Suggestion.cost($1, x, .balanced) }.prefix(4)
+            var lines = ["\(id) \"\(x.name)\": \(short(x.volume / 1000, digits: 1)) cm³, about \(short(x.volume / 1000 * 1.24, digits: 0)) g solid.",
+                         "- " + way(x.now, "As it lies now")]
+            lines += others.map { "- " + way($0, Suggestion.describe($0.down).title) }
+            if x.thinArea > x.area * 0.02 { lines.append("- Has walls thinner than two lines (\(short(2 * workspace.lineWidth)) mm), \(short(x.thinArea / x.area * 100, digits: 0)) % of its surface.") }
+            return lines.joined(separator: "\n")
+        }.joined(separator: "\n") + "\nUse suggest_setups with the user's goal to get complete setups."
+    }
+    private func suggest(_ a: Arguments) async throws -> String {
+        let goal = Goal(rawValue: try a.choice("goal") ?? "balanced") ?? .balanced
+        let list = try await setups.suggest(goal: goal, try ids(a))
+        return "Setups for \(goal.rawValue), best first. The user sees them as cards in Strata's window.\n" + list.map(card).joined(separator: "\n")
+            + "\nUse apply_setup with a letter, or compare_setups for real print times first."
+    }
+    private func card(_ s: Suggestion) -> String {
+        var t = ["\(s.id). \(s.title)"]
+        let support = s.options.values.reduce(0) { $0 + $1.supportVolume }, grams = s.options.values.reduce(0) { $0 + $1.supportGrams }
+        t.append("   Settings: " + (s.settings.isEmpty ? "no changes" : s.settings.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: ", ")) + (support > 30 ? ". Supports about \(short(max(0.1, grams), digits: 1)) g (a guess; compare_setups slices it for the real number)." : "."))
+        t += s.reasons.map { "   Why: \($0)" }
+        t += s.warnings.map { "   Watch out: \($0)" }
+        if let x = setups.trials[s.id] { t.append("   Sliced: " + trial(x)) }
+        return t.joined(separator: "\n")
+    }
+    private func trial(_ x: Trial) -> String {
+        let p = app.prices, c = p.cost(grams: x.grams, seconds: x.printTime)
+        return "\(duration(x.printTime)), \(short(x.grams, digits: 1)) g of filament\(x.supportGrams >= 0.1 ? " (\(short(x.supportGrams, digits: 1)) g of it supports)" : ""), \(p.text(c.total)), \(x.layers) layers"
+            + (x.warnings.isEmpty ? "" : ". Warnings: " + x.warnings.joined(separator: " "))
+    }
+    private func compare(_ a: Arguments) async throws -> String {
+        var ids = try a.texts("setups") ?? setups.list.map(\.id)
+        ids = ids.map { $0.trimmingCharacters(in: .whitespaces).uppercased() }
+        guard !ids.isEmpty, ids.count <= 4 else { throw Refusal(ids.isEmpty ? "There are no setups yet. Use suggest_setups first." : "At most 4 setups at a time.") }
+        let found = try await setups.compare(ids)
+        return "Sliced on the side; the bed didn't change.\n" + found.map { "\($0.id). \(setups[$0.id]?.title ?? ""): " + trial($0) }.joined(separator: "\n") + "\nUse apply_setup with the letter you pick."
+    }
+    private func applySetup(_ a: Arguments) throws -> String {
+        let id = (try a.text("setup") ?? "").trimmingCharacters(in: .whitespaces).uppercased()
+        let extra = try parse(try a.changes("changes"), Workspace.settings)
+        if let no = extra.keys.sorted().first(where: { id in !usable.contains { $0.id == id } }) { throw Refusal("This engine doesn't have \(no).") }
+        try notTooHot(extra)
+        try setups.apply(id, extra: extra)
+        return "Using setup \(id). One undo takes it all back.\n" + describe() + "\nUse check_print, then slice."
+    }
+
+    private func changed() -> String { workspace.changedSettings.map { "\($0.id) \(workspace.value($0.id)!) (was \(workspace.savedValue($0.id)!))" }.joined(separator: ", ") }
+
+    private func profiles(_ a: Arguments) async throws -> String {
+        let w = workspace, name = try a.text("name")
+        func need() throws -> String { guard let name else { throw Refusal("Say the profile's name. There is: \(w.library.profiles.map(\.name).joined(separator: ", ")).") }; return name }
+        switch try a.choice("action")! {
+        case "use":
+            try w.use(profile: try need())
+            return "Now using \(w.profile.name)." + "\n" + sliceState()
+        case "save_new":
+            let n = try need()
+            if let p = try? w.library.profile(n) { throw Refusal("There's already a profile called \(p.name). Pick another name.") }
+            try w.saveProfile(as: n)
+            return "Saved as \(w.profile.name)."
+        case "save":
+            if let name, name.localizedCaseInsensitiveCompare(w.profile.name) != .orderedSame { throw Refusal("save puts the settings in the current profile, \(w.profile.name). Use save_new for another one.") }
+            guard w.profileIsChanged else { return "Nothing to save: \(w.profile.name) already has these settings." }
+            try await agreed("Change the profile “\(w.profile.name)”? New values: \(changed()).", yes: "Change it")
+            try w.saveProfile()
+            return "Saved in \(w.profile.name)."
+        case "delete":
+            let p = try w.library.profile(try need())
+            let restore = w.library.origin(profile: p.name) == .changed
+            if w.library.origin(profile: p.name) == .builtIn { throw Refusal("\(p.name) comes with Strata, so it can't be deleted.") }
+            try await agreed(restore ? "Put the profile “\(p.name)” back to how it came with Strata?" : "Delete the profile “\(p.name)”? This can't be undone.", yes: restore ? "Put it back" : "Delete")
+            try w.deleteProfile(p.name)
+            return restore ? "\(p.name) is as it came with Strata again." : "Deleted \(p.name)."
+        default:
+            return w.library.profiles.map { p in
+                let s = p.settings
+                return "\(p.name)\(p.name == w.profile.name ? " (in use\(w.profileIsChanged ? ", with changes" : ""))" : ""): \(p.material), \(s["layerHeight"]!) mm layers, \(s["walls"]!) walls, \(s["infill"]!) % \(s["infillPattern"]!)\(p.note.map { ". \($0)" } ?? "")"
+            }.joined(separator: "\n")
+        }
+    }
+
+    private func printers(_ a: Arguments) async throws -> String {
+        let w = workspace, p = try w.library.printer(try a.text("name") ?? w.printer.name)
+        func describe(_ p: Printer) -> String {
+            var t = ["\(p.name)\(p.name == w.printer.name ? " (in use)" : "")"] + Printer.settings.map { s in
+                var unit = ""; if case .number(_, let u) = s.kind { unit = " " + u }
+                return "\(s.id) = \(SettingValue.number(p[s.id]!))\(unit) · \(s.label): \(s.help)"
+            }
+            t += ["start_gcode:"] + p.startGcode + ["end_gcode:"] + p.endGcode
+            return t.joined(separator: "\n")
+        }
+        switch try a.choice("action")! {
+        case "show": return describe(p)
+        case "use": try w.use(printer: p.name); return "Now using \(p.name).\n" + self.describe()
+        case "copy":
+            guard let n = try a.text("new_name") else { throw Refusal("copy needs new_name.") }
+            if let q = try? w.library.printer(n) { throw Refusal("There's already a printer called \(q.name). Pick another name.") }
+            var new = p; new.name = n
+            try w.savePrinter(new)
+            return "Made \(n), a copy of \(p.name). It's not in use yet."
+        case "change":
+            var new = p
+            let values = try parse(try a.changes("changes"), Printer.settings)
+            for (id, v) in values { if let s = Printer.settings.first(where: { $0.id == id }), let no = s.problem(with: v) { throw Refusal(no) }; if case .number(let n) = v { new[id] = n } }
+            try notTooHot(values)
+            if let g = try a.texts("start_gcode") { new.startGcode = g }
+            if let g = try a.texts("end_gcode") { new.endGcode = g }
+            guard new != p else { throw Refusal("That changes nothing.") }
+            var what = values.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value) (was \(SettingValue.number(p[$0.key]!)))" }
+            if new.startGcode != p.startGcode { what.append("new start G-code: \(new.startGcode.joined(separator: " ↵ "))") }
+            if new.endGcode != p.endGcode { what.append("new end G-code: \(new.endGcode.joined(separator: " ↵ "))") }
+            try await agreed("Change the printer “\(p.name)”? \(what.joined(separator: ", ")).", yes: "Change it")
+            try w.savePrinter(new)
+            return "Changed.\n" + describe(new)
+        case "delete":
+            let restore = w.library.origin(printer: p.name) == .changed
+            if w.library.origin(printer: p.name) == .builtIn { throw Refusal("\(p.name) comes with Strata, so it can't be deleted.") }
+            try await agreed(restore ? "Put the printer “\(p.name)” back to how it came with Strata?" : "Delete the printer “\(p.name)”? This can't be undone.", yes: restore ? "Put it back" : "Delete")
+            try w.deletePrinter(p.name)
+            return restore ? "\(p.name) is as it came with Strata again." : "Deleted \(p.name)."
+        default:
+            return w.library.printers.map { "\($0.name)\($0.name == w.printer.name ? " (in use)" : ""): \(short($0.width)) × \(short($0.depth)) × \(short($0.height)) mm, \(short($0.nozzle)) mm nozzle" }.joined(separator: "\n")
+        }
+    }
+
+    private func agreed(_ question: String, yes: String) async throws {
+        let ok = await app.ask(question, yes: yes)
+        try Task.checkCancellation()
+        guard ok else { throw Refusal("The user didn't agree in Strata's window, so nothing was changed. Ask them what they'd like.") }
+    }
+
+    // MARK: slicing
+
+    private func slice() async throws -> String {
+        if !slicing.isRunning && !slicing.isCurrent { _ = try workspace.job(); slicing.start() }
+        do { try await slicing.wait(patience) } catch { slicing.cancel(); throw error }
+        if slicing.isRunning { return "Still slicing, \(Int((slicing.progress?.fraction ?? 0) * 100)) % so far. Use get_workspace in a moment to see if it's done." }
+        if let f = slicing.failure { throw Refusal("It couldn't be sliced: \(f)") }
+        guard slicing.last != nil, slicing.isCurrent else { throw Refusal("Slicing was stopped in Strata's window, or the bed changed meanwhile.") }
+        return sliceState() + "\nUse look with sliced to check it, then save_gcode."
+    }
+
+    private func save(_ a: Arguments) async throws -> String {
+        guard !slicing.isRunning else { throw Refusal("It's still slicing. Use get_workspace to see when it's done.") }
+        guard let s = slicing.last else { throw Refusal("Nothing is sliced yet. Use slice first.") }
+        guard slicing.isCurrent else { throw Refusal("Something changed since the last slice, so that G-code is out of date. Use slice first.") }
+        var file = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Downloads").appending(path: s.fileName)
+        if let path = try a.text("file") {
+            let full = (path as NSString).expandingTildeInPath
+            guard full.hasPrefix("/") else { throw Refusal("\"\(path)\" isn't a full path. Give one like /Users/me/Downloads/part.gcode, or leave it out.") }
+            file = URL(filePath: full).standardizedFileURL
+            var isFolder: ObjCBool = false
+            if FileManager.default.fileExists(atPath: file.path, isDirectory: &isFolder), isFolder.boolValue { file.append(path: s.fileName) }
+            else if file.pathExtension.lowercased() != "gcode" { file.appendPathExtension("gcode") }
+        }
+        let there = FileManager.default.fileExists(atPath: file.path)
+        if there { try await agreed("Replace the file “\(file.lastPathComponent)” in \(file.deletingLastPathComponent().path)?", yes: "Replace") }
+        try await Export.save(s, picture: app.screenPicture(s), to: file, replace: there)
+        return "Saved \(file.path)\n" + sliceState()
+    }
+
+    static func legend(_ c: PathColor) -> String {
+        switch c {
+        case .type: "Colors: " + Feature.allCases.filter { ![.travel, .other].contains($0) }.map { "\($0.title.lowercased()) \($0.color.name)" }.joined(separator: ", ") + "."
+        case .speed: "Colors: blue is slow, red is fast."
+        case .flow: "Colors: blue is little plastic per second, red is a lot."
+        case .fan: "Colors: blue is no fan, red is full."
+        case .layerTime: "Colors: blue layers are quick, red ones take long."
+        }
+    }
+
+    /// Whether there's G-code for what's on the bed, and what it says.
+    func sliceState() -> String {
+        if slicing.isRunning { return "Slicing: \(Int((slicing.progress?.fraction ?? 0) * 100)) % so far." }
+        if let f = slicing.failure { return "The last try to slice failed: \(f)" }
+        guard let s = slicing.last else { return "Not sliced yet." }
+        guard slicing.isCurrent else { return "The last slice is out of date, because something changed since. Use slice again." }
+        let p = app.prices, c = p.cost(grams: s.grams, seconds: s.printTime)
+        return "Sliced, up to date: \(duration(s.printTime)) to print, \(short(s.meters)) m of filament (\(short(s.grams, digits: 1)) g), \(p.text(c.total)) with electricity, \(s.layers.count) layers. "
+            + (s.warnings.isEmpty ? "No warnings." : "Warnings:\n" + s.warnings.map { "- " + $0 }.joined(separator: "\n"))
+    }
+
+    private func undo(_ a: Arguments) throws -> String {
+        let again = try a.yesNo("redo") ?? false, steps = try a.whole("steps") ?? 1
+        guard 1...100 ~= steps else { throw Refusal("steps has to be between 1 and 100.") }
+        var did: [String] = []
+        for _ in 0..<steps { guard let t = again ? workspace.redo() : workspace.undo() else { break }; did.append(t) }
+        guard !did.isEmpty else { throw Refusal("There's nothing to \(again ? "redo" : "undo").") }
+        return "\(again ? "Did again" : "Took back"): \(did.joined(separator: ", ")).\n" + describe()
+    }
+
+    // MARK: words
+
+    func line(_ m: Model) -> String {
+        let s = m.size, p = m.position, r = m.rotation, k = m.scale
+        var t = "\(m.id) \"\(m.name)\": \(short(s.x)) × \(short(s.y)) × \(short(s.z)) mm (x × y × z), middle at x \(short(p.x)) y \(short(p.y)), \(abs(p.z) < 0.005 ? "on the bed" : "lowest point at z \(short(p.z))")"
+        if simd_reduce_max(abs(r)) > 0.01 { t += ", turned x \(short(r.x, digits: 1))° y \(short(r.y, digits: 1))° z \(short(r.z, digits: 1))°" }
+        if simd_reduce_max(abs(k - 1)) > 0.0005 { t += k.max() - k.min() < 0.0005 ? ", scaled to \(short(k.x * 100, digits: 1)) %" : ", scaled to \(short(k.x * 100, digits: 1)) × \(short(k.y * 100, digits: 1)) × \(short(k.z * 100, digits: 1)) %" }
+        if m.isMirrored { t += ", mirrored" }
+        if !m.blockers.isEmpty { t += ", support blockers: " + m.blockerBounds.map { b in "x \(short(b.center.x)) y \(short(b.center.y)) z \(short(b.min.z)), \(short(b.size.x)) × \(short(b.size.y)) × \(short(b.size.z)) mm" }.joined(separator: "; ") }
+        if workspace.scene.selection.contains(m.id) { t += ", selected" }
+        return t
+    }
+    private func lines(_ ids: [Int]) -> String { (ids.compactMap { workspace.scene[$0] }.map(line) + [problems()]).joined(separator: "\n") }
+    private func problems() -> String {
+        let p = workspace.problems
+        return p.isEmpty ? "No problems." : "Problems:\n" + p.map { "- " + $0.text }.joined(separator: "\n")
+    }
+    public func describe() -> String {
+        let p = workspace.printer, models = workspace.scene.models
+        var t = ["Printer: \(p.name). Print area \(short(p.width)) × \(short(p.depth)) mm, \(short(p.height)) mm high.",
+                 "Profile: \(workspace.profile.name) with \(workspace.setup.material.name), \(short(workspace.setup.material.temp)) °C nozzle, \(short(workspace.setup.material.bedTemp)) °C bed.\(workspace.changedSettings.isEmpty ? "" : " Changed: \(changed()).")"]
+        if models.isEmpty { t.append("The bed is empty.") } else {
+            t.append(models.count == 1 ? "1 model:" : "\(models.count) models:")
+            t += models.map(line)
+            t.append(problems())
+            if !workspace.scene.pauses.isEmpty || !workspace.scene.ranges.isEmpty { t.append(workspace.layerText) }
+            t.append(sliceState())
+        }
+        if let u = workspace.undoTitle { t.append("undo takes back: \(u).") }
+        return t.joined(separator: "\n")
+    }
+}

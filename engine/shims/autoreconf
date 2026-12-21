@@ -1,0 +1,4 @@
+#!/bin/sh
+# Used only while building MPFR: Orca's recipe regenerates MPFR's configure script, which needs GNU libtool.
+# The release archive already has that script, so there's nothing to do.
+exit 0

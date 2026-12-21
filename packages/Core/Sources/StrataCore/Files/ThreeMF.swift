@@ -1,0 +1,184 @@
+import EngineKit
+import Foundation
+import simd
+
+/// Reads the models in a 3MF file: shapes, parts and where they sit. Settings from other programs are left alone.
+public enum ThreeMF {
+    public static func read(_ data: Data, name: String) throws -> [(name: String, mesh: Mesh)] {
+        guard let zip = Zip(data) else { throw Refusal("\(name) isn't a 3MF file, or it's cut short.") }
+        let main = zip.file("_rels/.rels").flatMap(Self.startPart) ?? "3D/3dmodel.model"
+        var parts: [String: Part] = [:]
+        func part(_ path: String) throws -> Part {
+            let key = path.hasPrefix("/") ? String(path.dropFirst()) : path
+            if let p = parts[key] { return p }
+            guard let xml = zip.file(key) else { throw Refusal("\(name) is damaged: \(key) is missing.") }
+            let p = try Part(xml, file: name)
+            parts[key] = p
+            return p
+        }
+
+        let root = try part(main)
+        var vertices: [Float] = [], indices: [UInt32] = []
+        /// Parts can be made of other parts. Puts all triangles in one list.
+        func collect(_ id: Int, _ path: String, _ m: simd_double4x4, depth: Int) throws {
+            guard depth < 32 else { throw Refusal("\(name) is damaged: a part contains itself.") }
+            let p = try part(path)
+            guard let o = p.objects[id] else { throw Refusal("\(name) is damaged: part \(id) is missing.") }
+            // blockers, enforcers and modifiers from other slicers aren't part of the print
+            if o.type != "model" && o.type != "" && o.type != "solidsupport" { return }
+            let first = UInt32(vertices.count / 3), turned = m.upperLeft.determinant < 0
+            guard vertices.count + o.vertices.count < 300_000_000, indices.count + o.triangles.count < 600_000_000 else { throw Refusal("\(name) is too big.") }
+            vertices.reserveCapacity(vertices.count + o.vertices.count)
+            for i in stride(from: 0, to: o.vertices.count, by: 3) {
+                let v = m * SIMD4(o.vertices[i], o.vertices[i + 1], o.vertices[i + 2], 1)
+                vertices.append(Float(v.x)); vertices.append(Float(v.y)); vertices.append(Float(v.z))
+            }
+            indices.reserveCapacity(indices.count + o.triangles.count)
+            for i in stride(from: 0, to: o.triangles.count, by: 3) {
+                indices.append(first + o.triangles[i])
+                indices.append(first + o.triangles[turned ? i + 2 : i + 1]); indices.append(first + o.triangles[turned ? i + 1 : i + 2])
+            }
+            for c in o.components { try collect(c.object, c.path ?? path, m * c.transform, depth: depth + 1) }
+        }
+
+        let unit = simd_double4x4(diagonal: SIMD4(root.millimeters, root.millimeters, root.millimeters, 1))
+        var found: [(name: String, mesh: Mesh)] = []
+        for item in root.items where item.printable {
+            vertices = []; indices = []
+            let path = item.path ?? main
+            try collect(item.object, path, unit * item.transform, depth: 0)
+            if indices.isEmpty { continue }
+            guard vertices.allSatisfy(\.isFinite) else { throw Refusal("\(name) has broken coordinates.") }
+            found.append((try part(path).objects[item.object]?.name ?? "", Mesh(vertices: vertices, indices: indices)))
+        }
+        guard !found.isEmpty else { throw Refusal("\(name) has no models in it.") }
+        return found
+    }
+
+    private static func startPart(_ rels: Data) -> String? {
+        var target: String?
+        XML.walk(rels) { tag, a in if tag == "Relationship", a["Type"]?.hasSuffix("/3dmodel") == true { target = a["Target"] }; return true }
+        return target
+    }
+
+    struct Component { var object: Int, path: String?, transform: simd_double4x4 }
+    struct Item { var object: Int, path: String?, transform: simd_double4x4, printable: Bool }
+    struct Object { var name = "", type = "model", vertices: [Double] = [], triangles: [UInt32] = [], components: [Component] = [] }
+
+    /// One .model file inside the 3MF.
+    final class Part {
+        var millimeters = 1.0, objects: [Int: Object] = [:], items: [Item] = []
+
+        init(_ xml: Data, file: String) throws {
+            var current: (id: Int, object: Object)?, bad: String?
+            func close() { if let c = current { objects[c.id] = c.object }; current = nil }
+            XML.walk(xml, fast: ["vertex": ["x", "y", "z"], "triangle": ["v1", "v2", "v3"]]) { tag, numbers in
+                if tag == "vertex" { current?.object.vertices += numbers } else {
+                    guard let count = current.map({ $0.object.vertices.count / 3 }) else { return true }
+                    guard numbers.allSatisfy({ $0 >= 0 && $0 < Double(count) }) else { bad = "a triangle uses a corner that isn't there"; return false }
+                    current?.object.triangles += numbers.map { UInt32($0) }
+                }
+                return true
+            } tag: { tag, a in
+                switch tag {
+                case "model":
+                    self.millimeters = ["micron": 0.001, "millimeter": 1, "centimeter": 10, "inch": 25.4, "foot": 304.8, "meter": 1000][a["unit"] ?? "millimeter"] ?? 1
+                case "object":
+                    close()
+                    current = (Int(a["id"] ?? "") ?? -1, Object(name: a["name"] ?? "", type: a["type"] ?? "model"))
+                case "component":
+                    guard let id = Int(a["objectid"] ?? ""), let t = Self.transform(a["transform"]) else { bad = "a part has no number or a broken position"; return false }
+                    current?.object.components.append(Component(object: id, path: a["path"], transform: t))
+                case "item":
+                    close()
+                    guard let id = Int(a["objectid"] ?? ""), let t = Self.transform(a["transform"]) else { bad = "a model has no number or a broken position"; return false }
+                    self.items.append(Item(object: id, path: a["path"], transform: t, printable: a["printable"] != "0" && a["printable"] != "false"))
+                default: break
+                }
+                return true
+            }
+            close()
+            if let bad { throw Refusal("\(file) is damaged: \(bad).") }
+        }
+
+        /// Twelve numbers: three for each axis, then the position.
+        static func transform(_ text: String?) -> simd_double4x4? {
+            guard let text else { return matrix_identity_double4x4 }
+            let n = text.split(whereSeparator: \.isWhitespace).compactMap { Double($0) }
+            guard n.count == 12, n.allSatisfy(\.isFinite) else { return nil }
+            return simd_double4x4(columns: (SIMD4(n[0], n[1], n[2], 0), SIMD4(n[3], n[4], n[5], 0), SIMD4(n[6], n[7], n[8], 0), SIMD4(n[9], n[10], n[11], 1)))
+        }
+    }
+}
+
+private extension simd_double4x4 {
+    var upperLeft: simd_double3x3 {
+        func top(_ c: SIMD4<Double>) -> SIMD3<Double> { SIMD3(c.x, c.y, c.z) }
+        return simd_double3x3(columns: (top(columns.0), top(columns.1), top(columns.2)))
+    }
+}
+
+/// Just enough XML: start tags and their attributes, without prefixes. Much faster than the system's reader, and it never loads anything from outside.
+enum XML {
+    static func walk(_ data: Data, tag: (String, [String: String]) -> Bool) { walk(data, fast: [:], numbers: { _, _ in true }, tag: tag) }
+
+    /// Tags in `fast` only give the named numbers, in order.
+    static func walk(_ data: Data, fast: [String: [String]], numbers: (String, [Double]) -> Bool, tag: (String, [String: String]) -> Bool) {
+        let quick = fast.map { (name: $0.key, bytes: Array($0.key.utf8), wanted: $0.value.map { Array($0.utf8) }) }
+        data.withUnsafeBytes { raw in
+            var s = ByteScanner(raw.bindMemory(to: UInt8.self))
+            let b = s.bytes
+            func matches(_ word: [UInt8], _ from: Int, _ to: Int) -> Bool {
+                guard to - from == word.count else { return false }
+                for i in 0..<word.count where b[from + i] != word[i] { return false }
+                return true
+            }
+            func afterPrefix(_ from: Int, _ to: Int) -> Int { var k = from; for i in from..<to where b[i] == 58 { k = i + 1 }; return k }
+            while !s.done {
+                while !s.done && s.here != 60 { s.at += 1 }
+                s.at += 1
+                if s.here == 33 {                                              // <!-- … --> can hold tags
+                    if s.at + 2 < b.count && b[s.at + 1] == 45 && b[s.at + 2] == 45 {
+                        s.at += 3
+                        while s.at + 2 < b.count && !(b[s.at] == 45 && b[s.at + 1] == 45 && b[s.at + 2] == 62) { s.at += 1 }
+                    }
+                    continue
+                }
+                if s.here == 47 || s.here == 63 || s.done { continue }
+                let start = s.at
+                while !s.done && s.here > 32 && s.here != 62 && s.here != 47 { s.at += 1 }
+                let name = afterPrefix(start, s.at), end = s.at
+                let q = quick.first { matches($0.bytes, name, end) }
+                var attributes: [String: String] = [:], values = [Double](repeating: .nan, count: q?.wanted.count ?? 0)
+                while !s.done && s.here != 62 {
+                    if s.here <= 32 || s.here == 47 { s.at += 1; continue }
+                    let k = s.at
+                    while !s.done && s.here != 61 && s.here != 62 && s.here > 32 { s.at += 1 }
+                    let key = afterPrefix(k, s.at), keyEnd = s.at
+                    while !s.done && s.here != 34 && s.here != 39 && s.here != 62 { s.at += 1 }
+                    guard !s.done, s.here != 62 else { break }
+                    let quote = s.here
+                    s.at += 1
+                    let v = s.at
+                    if let q, let i = q.wanted.firstIndex(where: { matches($0, key, keyEnd) }) {
+                        while s.here <= 32 && !s.done { s.at += 1 }
+                        values[i] = s.number() ?? .nan
+                    }
+                    while !s.done && s.here != quote { s.at += 1 }
+                    if q == nil, s.at <= b.count { attributes[text(b, key, keyEnd)] = unescape(text(b, v, s.at)) }
+                    s.at += 1
+                }
+                if let q {
+                    if values.contains(where: \.isNaN) { values = values.map { $0.isNaN ? -1e300 : $0 } }
+                    if !numbers(q.name, values) { return }
+                } else if !tag(text(b, name, end), attributes) { return }
+            }
+        }
+    }
+
+    private static func text(_ b: UnsafeBufferPointer<UInt8>, _ from: Int, _ to: Int) -> String { String(decoding: UnsafeBufferPointer(rebasing: b[from..<max(from, to)]), as: UTF8.self) }
+    private static func unescape(_ s: String) -> String {
+        guard s.contains("&") else { return s }
+        return s.replacingOccurrences(of: "&lt;", with: "<").replacingOccurrences(of: "&gt;", with: ">").replacingOccurrences(of: "&quot;", with: "\"").replacingOccurrences(of: "&apos;", with: "'").replacingOccurrences(of: "&amp;", with: "&")
+    }
+}

@@ -1,0 +1,190 @@
+import EngineKit
+import Foundation
+import simd
+
+/// Copies of models that Strata keeps itself: for the recent files, which open without the original, and for the bed as it was when
+/// Strata last closed. Each mesh is kept once, under its id, in a plain binary file that loads in milliseconds.
+public final class Kept: @unchecked Sendable {
+    public struct Recent: Codable, Sendable, Equatable, Identifiable {
+        public var name: String
+        /// Where it was opened from. May be gone by now.
+        public var path: String
+        public var opened: Date
+        public var parts: [Part]
+        public var id: String { path }
+        public struct Part: Codable, Sendable, Equatable { public var name: String, mesh: UUID, triangles: Int }
+        public var triangles: Int { parts.reduce(0) { $0 + $1.triangles } }
+    }
+
+    /// The bed as it was.
+    public struct Bed: Codable, Sendable, Equatable {
+        public struct Item: Codable, Sendable, Equatable {
+            var name: String, mesh: UUID
+            /// The model's turn and stretch, column by column, then its middle.
+            var shape: [Double], middle: [Double]
+            var blockers: [Placement]
+        }
+        var models: [Item] = []
+        var pauses: [Pause] = []
+        var ranges: [LayerRange] = []
+    }
+
+    public static let mostRecents = 20
+    private let folder: URL
+    private let queue = DispatchQueue(label: "Strata kept files", qos: .utility)
+    private let lock = NSLock()
+    private var recentList: [Recent]
+
+    public init(folder: URL = Home.folder) {
+        self.folder = folder
+        recentList = (try? JSONDecoder.dated.decode([Recent].self, from: Data(contentsOf: folder.appending(path: "recent.json")))) ?? []
+    }
+
+    private var meshes: URL { folder.appending(path: "models") }
+    private func file(_ id: UUID) -> URL { meshes.appending(path: id.uuidString + ".mesh") }
+
+    // MARK: recent files
+
+    public var recents: [Recent] { lock.withLock { recentList } }
+
+    /// Puts a file at the top of the list. Its copy is written in the background.
+    public func remember(_ url: URL, _ parts: [(name: String, mesh: Mesh)]) {
+        guard !parts.isEmpty else { return }
+        let r = Recent(name: url.lastPathComponent, path: url.path, opened: Date(), parts: parts.map { Recent.Part(name: $0.name, mesh: $0.mesh.id, triangles: $0.mesh.triangleCount) })
+        lock.withLock {
+            recentList.removeAll { $0.path == r.path }
+            recentList.insert(r, at: 0)
+            if recentList.count > Self.mostRecents { recentList.removeLast(recentList.count - Self.mostRecents) }
+        }
+        let list = recents, meshes = parts.map(\.mesh)
+        queue.async { [self] in
+            for m in meshes { write(m) }
+            save(list, "recent.json")
+            sweep()
+        }
+    }
+
+    /// The models of a recent file, from Strata's own copy.
+    public func open(_ r: Recent) throws -> [(name: String, mesh: Mesh)] {
+        queue.sync {}                      // a copy that's still being written
+        return try r.parts.map { p in
+            guard let m = read(p.mesh) else { throw Refusal("Strata's copy of \(r.name) is gone. Open the file itself.") }
+            return (p.name, m)
+        }
+    }
+
+    public func forget(_ path: String) {
+        lock.withLock { recentList.removeAll { $0.path == path } }
+        let list = recents
+        queue.async { [self] in save(list, "recent.json"); sweep() }
+    }
+
+    public func rename(_ path: String, to name: String) throws {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, name.count <= 200 else { throw Refusal("A name needs 1 to 200 letters.") }
+        try lock.withLock {
+            guard let i = recentList.firstIndex(where: { $0.path == path }) else { throw Refusal("That isn't in the recent files.") }
+            recentList[i].name = name
+        }
+        let list = recents
+        queue.async { [self] in save(list, "recent.json") }
+    }
+
+    // MARK: the bed
+
+    private var bedFile: URL { folder.appending(path: "bed.json") }
+    private var lastBed: Bed?
+
+    /// Remembers the bed, in the background. Nothing is written if it didn't change.
+    public func keep(_ scene: Scene) {
+        let bed = Bed(models: scene.models.map { m in
+            let c = m.shape.columns
+            return Bed.Item(name: m.name, mesh: m.mesh.id, shape: [c.0, c.1, c.2].flatMap { [$0.x, $0.y, $0.z] }, middle: [m.middle.x, m.middle.y, m.middle.z], blockers: m.blockers.map(\.inModel))
+        }, pauses: scene.pauses, ranges: scene.ranges)
+        let meshes = scene.models.map(\.mesh)
+        queue.async { [self] in
+            guard bed != lastBed else { return }
+            for m in meshes { write(m) }
+            save(bed, "bed.json")
+            lastBed = bed
+            sweep()
+        }
+    }
+
+    /// The bed as it was, with the models whose copies are still there.
+    public func bed() -> (models: [(name: String, mesh: Mesh, shape: simd_double3x3, middle: SIMD3<Double>, blockers: [Blocker])], pauses: [Pause], ranges: [LayerRange])? {
+        guard let bed = try? JSONDecoder().decode(Bed.self, from: Data(contentsOf: bedFile)) else { return nil }
+        queue.sync { lastBed = bed }
+        let models = bed.models.compactMap { item -> (String, Mesh, simd_double3x3, SIMD3<Double>, [Blocker])? in
+            guard item.shape.count == 9, item.middle.count == 3, let mesh = read(item.mesh) else { return nil }
+            let s = item.shape
+            return (item.name, mesh, simd_double3x3(columns: (SIMD3(s[0], s[1], s[2]), SIMD3(s[3], s[4], s[5]), SIMD3(s[6], s[7], s[8]))),
+                    SIMD3(item.middle[0], item.middle[1], item.middle[2]), item.blockers.map(Blocker.init))
+        }
+        return (models.map { (name: $0.0, mesh: $0.1, shape: $0.2, middle: $0.3, blockers: $0.4) }, bed.pauses, bed.ranges)
+    }
+
+    /// Waits until everything is written. For tests and quitting.
+    public func flush() { queue.sync {} }
+
+    // MARK: files
+
+    private func save(_ value: some Encodable, _ name: String) {
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let e = JSONEncoder(); e.dateEncodingStrategy = .iso8601; e.outputFormatting = [.sortedKeys]
+        try? e.encode(value).write(to: folder.appending(path: name), options: .atomic)
+    }
+
+    /// "STRM", the number of corners and of triangle corners, then the corners as floats and the triangles as whole numbers.
+    private func write(_ m: Mesh) {
+        let url = file(m.id)
+        if FileManager.default.fileExists(atPath: url.path) { return }
+        try? FileManager.default.createDirectory(at: meshes, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        var data = Data("STRM".utf8)
+        withUnsafeBytes(of: UInt32(m.vertices.count).littleEndian) { data.append(contentsOf: $0) }
+        withUnsafeBytes(of: UInt32(m.indices.count).littleEndian) { data.append(contentsOf: $0) }
+        m.vertices.withUnsafeBytes { data.append(contentsOf: $0) }
+        m.indices.withUnsafeBytes { data.append(contentsOf: $0) }
+        try? data.write(to: url, options: .atomic)
+    }
+
+    private func read(_ id: UUID) -> Mesh? {
+        guard let data = try? Data(contentsOf: file(id), options: .alwaysMapped), data.count >= 12, data.prefix(4) == Data("STRM".utf8) else { return nil }
+        let nv = Int(data.subdata(in: 4..<8).withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) }), ni = Int(data.subdata(in: 8..<12).withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) })
+        guard nv % 3 == 0, ni % 3 == 0, data.count == 12 + nv * 4 + ni * 4 else { return nil }
+        var vertices = [Float](repeating: 0, count: nv), indices = [UInt32](repeating: 0, count: ni)
+        _ = vertices.withUnsafeMutableBytes { data.copyBytes(to: $0, from: 12..<12 + nv * 4) }
+        _ = indices.withUnsafeMutableBytes { data.copyBytes(to: $0, from: 12 + nv * 4..<data.count) }
+        guard indices.allSatisfy({ Int($0) < nv / 3 }) else { return nil }
+        return Mesh(id: id, vertices: vertices, indices: indices)
+    }
+
+    /// Deletes copies that neither the recent files nor the bed use.
+    private func sweep() {
+        var used = Set(recents.flatMap { $0.parts.map(\.mesh) })
+        used.formUnion(lastBed?.models.map(\.mesh) ?? [])
+        if lastBed == nil, let bed = try? JSONDecoder().decode(Bed.self, from: Data(contentsOf: bedFile)) { used.formUnion(bed.models.map(\.mesh)) }
+        guard let files = try? FileManager.default.contentsOfDirectory(at: meshes, includingPropertiesForKeys: nil) else { return }
+        for f in files where f.pathExtension == "mesh" {
+            if let id = UUID(uuidString: f.deletingPathExtension().lastPathComponent), !used.contains(id) { try? FileManager.default.removeItem(at: f) }
+        }
+    }
+}
+
+extension JSONDecoder {
+    static var dated: JSONDecoder { let d = JSONDecoder(); d.dateDecodingStrategy = .iso8601; return d }
+}
+
+extension Workspace {
+    /// Puts back the bed from last time. Nothing to undo.
+    public func restore(_ kept: Kept) {
+        guard let bed = kept.bed(), !bed.models.isEmpty || !bed.pauses.isEmpty || !bed.ranges.isEmpty else { return }
+        var scene = self.scene
+        scene.models = bed.models.prefix(Self.mostModels).map { item in
+            defer { nextID += 1 }
+            return Model(id: nextID, name: item.name, mesh: item.mesh, shape: item.shape, middle: item.middle, blockers: item.blockers)
+        }
+        scene.pauses = bed.pauses; scene.ranges = bed.ranges
+        replaceWithoutUndo(scene)
+    }
+}

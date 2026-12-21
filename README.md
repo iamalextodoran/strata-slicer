@@ -1,0 +1,133 @@
+# Strata Slicer
+
+The AI-driven 3D-print slicer for Mac. Drop in a model and say what it's for: Strata works out the orientation, supports,
+placement and settings, shows you why, and you approve the print. Every setting is still there when you want it. Your AI app
+(Claude, Codex, or any app that speaks MCP) can drive it too, with limits you control.
+
+Free and open source, under the AGPL 3.0. Made by Alex Todoran.
+
+## Install
+
+You need a Mac with Apple silicon and macOS 26.
+
+1. Download `Strata-Slicer-<version>.dmg` from the [releases](https://github.com/iamalextodoran/strata-slicer-releases/releases/latest).
+2. Open it and drag **Strata Slicer** to **Applications**.
+3. Strata isn't notarized by Apple yet, so the first time, paste this in Terminal:
+
+   ```bash
+   xattr -dr com.apple.quarantine "/Applications/Strata Slicer.app"
+   ```
+
+4. Open Strata Slicer.
+
+It updates itself: it checks GitHub once a day, downloads a new version in the background, checks it, and puts it in when you
+quit, or right away with **Restart to update**. Never during a slice. **Strata Slicer > Check for Updates…** checks now.
+
+## Your first print
+
+1. **Print > Printer…**: it starts as an Ender-3 V2 (220 × 220 × 180 mm, Marlin). Change the size, nozzle and start G-code to
+   match yours, or **Duplicate** it as a new printer.
+2. Drop an STL, 3MF or OBJ on the window.
+3. **Suggest** (⌘K) shows three ways to print it for a goal (balanced, strong, looks or fast), with real times and grams. **Use this** sets
+   everything in one step, and ⌘Z takes it back.
+4. **Slice** (⌘R), look through the layers, then **Export G-code** (⌘E) and put it on the printer's card.
+
+## Let an AI drive it
+
+Click **AI** at the top right, switch on AI control and pick your app: Claude Code, the Claude app, Codex, or Other for any app
+that can use local MCP servers. Copy what it shows, then **Test**. Then ask your AI to open a model and get it ready to print.
+
+While an AI works, the window has an orange frame and a Stop button (⌘.). It can't set the nozzle over 300 °C or the bed over
+120 °C, can't replace your files, profiles or printers, and can't save an outdated slice unless you say yes in Strata's window.
+It never sends anything to a printer. AI control stays off until you switch it on.
+
+## Keys
+
+| | |
+|---|---|
+| Turn, slide, zoom the view | drag, right-drag, scroll or pinch |
+| Move a model | drag it, or the arrow keys |
+| Move, rotate, scale, lay flat | T, R, S, F |
+| Support blockers: click to add, click one to remove | B |
+| Merge, split into parts | ⌘G, ⇧⌘G |
+| Arrange, mirror, duplicate, delete | A, M, ⌘D, ⌫ |
+| Suggest setups | ⌘K |
+| Slice, stop, export | ⌘R, Stop, ⌘E |
+| Prepare or preview | Tab |
+| Move through layers | ↑ ↓ (⇧ for ten), ← → through the top one |
+| Pause or change filament before a layer | the buttons under the layer bar |
+| Search the settings | / |
+| Show or hide the settings | ⌘\\ |
+| Save the profile | ⌘S, or ⇧⌘S for a new one |
+| Stop the AI | ⌘. |
+
+## Something wrong?
+
+**Help > Report a Bug…** opens a new GitHub issue with what Strata knows about itself filled in: its version, your Mac, the
+printer, settings and models on the bed. No files and no paths, and you see it all before it goes anywhere.
+
+Your settings, profiles, recent files and the bed are in `~/Library/Application Support/Strata Slicer`. To remove Strata, move
+the app and that folder to the Bin.
+
+## License
+
+Strata Slicer is free software under the [GNU Affero General Public License 3.0](LICENSE). The slicing engine is
+[OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer)'s, behind an adapter. **Help > Licenses and Source Code** lists everything
+inside the app and links to the exact source of your version.
+
+## Building it yourself
+
+```bash
+tools/build-app.sh
+```
+
+```bash
+open "build/Strata Slicer.app"
+```
+
+Build the engine first ([engine/README.md](engine/README.md)): it goes inside the app. The plan, with what's done and measured,
+is in [PLAN.md](PLAN.md).
+
+### The command line
+
+Build the engine first ([engine/README.md](engine/README.md)), then:
+
+```bash
+swift build -c release --package-path packages/Core --product strata
+```
+
+```bash
+packages/Core/.build/release/strata slice model.stl --profile "PLA 0.2"
+```
+
+What Suggest would do, without the app. Add `--compare` to slice each option:
+
+```bash
+packages/Core/.build/release/strata setup model.stl strong
+```
+
+### Checks
+
+Every check. With `--app`, a window shows up for about a minute and uses itself:
+
+```bash
+tools/test.sh --app
+```
+
+Updating a copy of the app from a server on this Mac, the way it would from GitHub (about 30 s):
+
+```bash
+tools/check-update.py
+```
+
+### Releasing
+
+`tools/release.sh -n` shows what's missing and what it would publish. Without `-n` it runs every check, builds
+`Strata-Slicer-<version>.dmg`, tags the source and creates the release, then checks that GitHub lists the right SHA-256, since the
+app installs nothing else.
+
+The 20 test models for setups, and how Suggest scores on them without any AI (build the command line first):
+
+```bash
+tests/setups/score.py packages/Core/.build/release/strata
+```

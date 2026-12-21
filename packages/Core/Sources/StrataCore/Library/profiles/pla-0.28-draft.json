@@ -1,0 +1,33 @@
+{
+  "name": "PLA 0.28 Draft",
+  "note": "Quick test prints.",
+  "printer": "Ender-3 V2",
+  "material": "PLA",
+  "settings": {
+    "layerHeight": 0.28,
+    "firstLayerHeight": 0.28,
+    "walls": 2,
+    "topLayers": 3,
+    "bottomLayers": 3,
+    "infill": 12,
+    "infillPattern": "grid",
+    "innerWallSpeed": 70,
+    "infillSpeed": 70,
+    "solidInfillSpeed": 70,
+    "supportSpeed": 70,
+    "outerWallSpeed": 35,
+    "topSpeed": 35,
+    "skirtLoops": 2,
+    "skirtDistance": 3,
+    "adhesion": "skirt",
+    "firstLayerSpeed": 20,
+    "firstLayerInfillSpeed": 30,
+    "travelSpeed": 150,
+    "avoidCrossingWalls": true,
+    "supportGap": 0.2,
+    "acceleration": 800,
+    "outerWallAcceleration": 800,
+    "travelAcceleration": 800,
+    "firstLayerAcceleration": 800
+  }
+}

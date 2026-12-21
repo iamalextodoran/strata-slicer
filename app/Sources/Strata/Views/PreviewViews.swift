@@ -1,0 +1,202 @@
+import EngineKit
+import Render
+import StrataCore
+import SwiftUI
+
+/// Slice, then what came out: time, filament, cost, and the file.
+struct SliceCard: View {
+    let model: AppModel
+    var body: some View {
+        let s = model.slicing, empty = model.workspace.scene.models.isEmpty, current = model.sliceIsCurrent
+        Card {
+            VStack(alignment: .leading, spacing: 10) {
+                if let p = s.progress {
+                    HStack { Text(p.stage == .preparing ? "Preparing" : p.stage == .slicing ? "Slicing" : "Writing G-code").font(.system(size: 13, weight: .semibold)); Spacer(); Text("\(Int(p.fraction * 100)) %").monospacedDigit().foregroundStyle(Color.muted) }
+                    GeometryReader { g in ZStack(alignment: .leading) { Capsule().fill(Color.surface3); Capsule().fill(Color.accent).frame(width: max(5, g.size.width * p.fraction)) } }.frame(height: 5).animation(.linear(duration: 0.1), value: p.fraction)
+                    StrataButton("Stop", icon: .stop, height: 32) { s.cancel() }.wide()
+                } else {
+                    if let f = s.failure {
+                        HStack(alignment: .top, spacing: 8) { IconView(.warning, size: 14).foregroundStyle(Color.danger); Text(f).font(.system(size: 12)).lineLimit(8).fixedSize(horizontal: false, vertical: true).textSelection(.enabled) }
+                    } else if let r = s.last {
+                        Numbers(r: r, prices: model.prices).opacity(current ? 1 : 0.45)
+                        if !current { Text("Out of date: something changed since.").font(.system(size: 11)).foregroundStyle(Color.muted) }
+                        else { ForEach(r.warnings, id: \.self) { w in HStack(alignment: .top, spacing: 7) { IconView(.warning, size: 13).foregroundStyle(Color.accentText); Text(w).font(.system(size: 11)).lineLimit(5).fixedSize(horizontal: false, vertical: true) }.help(w) } }
+                    }
+                    if current {
+                        HStack(spacing: 8) {
+                            if model.mode == .prepare { StrataButton("Preview", icon: .eye, height: 34) { model.mode = .preview }.wide() }
+                            StrataButton("Export", icon: .export, kind: .primary, height: 34, help: "Export G-code  ⌘E") { model.showExport() }.wide()
+                        }
+                    } else {
+                        StrataButton(s.last == nil ? "Slice" : "Slice again", icon: .slice, kind: .primary, height: 34, help: "Slice  ⌘R") { model.slice() }.wide().disabled(empty)
+                    }
+                }
+            }
+            .padding(12)
+        }
+    }
+    struct Numbers: View {
+        let r: Sliced, prices: Prices
+        var body: some View {
+            let c = prices.cost(grams: r.grams, seconds: r.printTime)
+            VStack(spacing: 7) {
+                row(.time, "Time", duration(r.printTime), big: true)
+                row(.weight, "Filament", "\(short(r.grams, digits: 1)) g · \(short(r.meters, digits: 1)) m")
+                row(.cost, "Cost", prices.text(c.total)).help("Filament \(prices.text(c.filament)), electricity \(prices.text(c.electricity))")
+                row(.layers, "Layers", "\(r.layers.count)")
+            }
+        }
+        private func row(_ i: Icon, _ title: String, _ value: String, big: Bool = false) -> some View {
+            HStack(spacing: 8) { IconView(i, size: 14).foregroundStyle(Color.muted); Text(title).foregroundStyle(Color.muted); Spacer(); Text(value).fontWeight(big ? .semibold : .medium).monospacedDigit() }.font(.system(size: big ? 13 : 12))
+        }
+    }
+}
+
+extension StrataButton {
+    /// As wide as there's room for.
+    func wide() -> some View { frame(maxWidth: .infinity).environment(\.wideButton, true) }
+}
+extension EnvironmentValues { @Entry var wideButton = false }
+
+/// What the colors mean. Click a kind of line to hide it.
+struct Legend: View {
+    let model: AppModel
+    var body: some View {
+        if let d = model.drawing {
+            Card {
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: 8) {
+                        Text("Colors").font(.system(size: 12)).foregroundStyle(Color.muted)
+                        Dropdown(label: "Colors", height: 26, items: { PathColor.allCases.enumerated().map { i, c in .init(id: i, title: c.title, icon: nil, picked: c == model.pathColor) { model.pathColor = c } } }) { Text(model.pathColor.title).fontWeight(.medium) }
+                    }
+                    .padding(8).overlay(alignment: .bottom) { Color.line.frame(height: 1) }
+                    if model.pathColor == .type {
+                        let total = max(1e-9, d.shares.reduce(0) { $0 + $1.seconds })
+                        VStack(spacing: 0) {
+                            ForEach(d.shares, id: \.feature) { s in
+                                Kind(color: Color(hex: s.feature.color.hex), title: s.feature.title, value: percent(s.seconds / total), on: !model.hiddenKinds.contains(s.feature)) { if model.hiddenKinds.remove(s.feature) == nil { model.hiddenKinds.insert(s.feature) } }
+                                    .help("\(percent(s.seconds / total)) of the printing time. Click to \(model.hiddenKinds.contains(s.feature) ? "show" : "hide")")
+                            }
+                            Kind(color: Color(hex: Feature.travel.color.hex), title: "Travel", value: "", on: model.showsTravel) { model.showsTravel.toggle() }.help("Moves without printing")
+                        }
+                        .padding(4)
+                    } else if let r = d.ranges[model.pathColor] {
+                        VStack(spacing: 5) {
+                            LinearGradient(colors: PathView.scale.map { Color(hex: $0) }, startPoint: .leading, endPoint: .trailing).frame(height: 10).clipShape(Capsule())
+                            HStack { ForEach(0..<3) { i in if i > 0 { Spacer() }; Text(model.pathColor.text(r.lowerBound + (r.upperBound - r.lowerBound) * Double(i) / 2)).monospacedDigit() } }.font(.system(size: 11)).foregroundStyle(Color.muted)
+                        }
+                        .padding(12)
+                    }
+                }
+            }
+        }
+    }
+    private func percent(_ t: Double) -> String { t < 0.005 ? "< 1 %" : "\(Int((t * 100).rounded())) %" }
+    private struct Kind: View {
+        var color: Color, title: String, value: String, on: Bool, toggle: () -> Void
+        @State private var over = false
+        var body: some View {
+            Button(action: toggle) {
+                HStack(spacing: 8) {
+                    RoundedRectangle(cornerRadius: 3).fill(color).frame(width: 11, height: 11).opacity(on ? 1 : 0.3)
+                    Text(title).foregroundStyle(on ? Color.fg : .muted).lineLimit(1)
+                    Spacer()
+                    if on || over { Text(over ? "" : value).foregroundStyle(Color.muted).monospacedDigit() }
+                    if over || !on { IconView(on ? .eye : .eyeOff, size: 13).foregroundStyle(Color.muted) }
+                }
+                .font(.system(size: 12)).padding(.horizontal, 8).frame(height: 25)
+                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(over ? Color.surface2 : .clear)).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).focusable(false).onHover { over = $0 }.accessibilityAddTraits(on ? .isSelected : [])
+        }
+    }
+}
+
+extension Color { init(hex: UInt32) { self.init(.sRGB, red: Double(hex >> 16 & 255) / 255, green: Double(hex >> 8 & 255) / 255, blue: Double(hex & 255) / 255) } }
+extension PathColor {
+    var title: String { switch self { case .type: "Kind of line"; case .speed: "Speed"; case .flow: "Flow"; case .fan: "Fan"; case .layerTime: "Layer time" } }
+    func text(_ v: Double) -> String {
+        switch self { case .type: ""; case .speed: "\(short(v, digits: 0)) mm/s"; case .flow: "\(short(v, digits: 1)) mm³/s"; case .fan: "\(short(v, digits: 0)) %"; case .layerTime: duration(v) }
+    }
+}
+
+/// Which layers are shown. The lower handle stays small until you raise it.
+struct LayerBar: View {
+    let model: AppModel
+    @State private var grabbed: Int?
+    var body: some View {
+        if let d = model.drawing {
+            let last = d.layers.count - 1, lo = min(model.layers.lowerBound, last), hi = min(model.layers.upperBound, last), single = lo == hi && last > 0
+            Card {
+                VStack(spacing: 4) {
+                    LayerNumber(value: hi + 1) { model.layers = min(lo, max(0, min(last, $0 - 1)))...max(0, min(last, $0 - 1)) }
+                    Text("\(short(d.layers[hi].z, digits: 1)) mm").font(.system(size: 10)).monospacedDigit().lineLimit(1).fixedSize().foregroundStyle(Color.muted)
+                    GeometryReader { g in
+                        let h = g.size.height - 14, y = { (l: Int) -> Double in 7 + h * (1 - Double(l) / Double(max(1, last))) }
+                        ZStack(alignment: .top) {
+                            Capsule().fill(Color.surface3).frame(width: 4).frame(maxHeight: .infinity)
+                            Capsule().fill(Color.accent).frame(width: 4, height: max(4, y(lo) - y(hi))).offset(y: y(hi))
+                            // pauses and filament changes, at the layer they come before
+                            ForEach(model.workspace.scene.pauses, id: \.z) { p in
+                                if let l = model.slicing.last.flatMap({ Workspace.layer(of: p, in: $0.layers) }) {
+                                    Capsule().fill(p.kind == .pause ? Color.accent : Color.good).frame(width: 18, height: 3).offset(y: y(l - 1) - 1.5)
+                                        .help("\(p.kind == .pause ? "Pause" : "Filament change") before layer \(l)")
+                                }
+                            }
+                            thumb(lo == 0 && grabbed != 0 ? 8 : 14, y(lo))
+                            thumb(14, y(hi))
+                        }
+                        .frame(maxWidth: .infinity)
+                        .overlay {
+                            DragArea { at, phase in
+                                let l = max(0, min(last, Int(((1 - (at.y - 7) / max(1, h)) * Double(last)).rounded())))
+                                if phase == .began { let a = abs(at.y - y(lo)); grabbed = single ? 2 : a < 9 && a < abs(at.y - y(hi)) ? 0 : 1 }
+                                let new = grabbed == 2 ? l...l : grabbed == 0 ? min(l, hi)...hi : min(lo, l)...l
+                                if new != model.layers { model.layers = new }
+                                if phase == .ended { grabbed = nil }
+                            }
+                        }
+                    }
+                    .accessibilityElement().accessibilityLabel("Shown layers").accessibilityValue("\(lo + 1) to \(hi + 1) of \(last + 1)").accessibilityAdjustableAction { model.step(layers: $0 == .increment ? 1 : -1) }
+                    if lo > 0 && !single { LayerNumber(value: lo + 1) { model.layers = max(0, min(hi, $0 - 1))...hi } }
+                    StrataButton(icon: .layer, kind: .ghost, height: 26, on: single, help: single ? "Show all layers below" : "Only this layer") { model.layers = single ? 0...hi : hi...hi }
+                    let here = model.pause(before: hi + 1)
+                    StrataButton(icon: .pause, kind: .ghost, height: 26, on: here?.kind == .pause, help: here?.kind == .pause ? "Take away the pause before layer \(hi + 1)" : "Pause before layer \(hi + 1), to drop something in") { model.pause(.pause) }
+                        .disabled(hi == 0 || !model.sliceIsCurrent || here?.kind == .filament)
+                    StrataButton(icon: .filament, kind: .ghost, height: 26, on: here?.kind == .filament, help: here?.kind == .filament ? "Take away the filament change before layer \(hi + 1)" : "Change filament before layer \(hi + 1)") { model.pause(.filament) }
+                        .disabled(hi == 0 || !model.sliceIsCurrent || here?.kind == .pause)
+                }
+                .padding(.vertical, 8).padding(.horizontal, 5)
+            }
+            .frame(width: 56).frame(maxHeight: 460).help("↑ and ↓ move one layer, with ⇧ ten")
+        }
+    }
+    private func thumb(_ size: Double, _ y: Double) -> some View { Circle().fill(.white).overlay(Circle().strokeBorder(Color.accent, lineWidth: 2)).shadow(color: .black.opacity(0.15), radius: 1, y: 1).frame(width: size, height: size).offset(y: y - size / 2) }
+    private struct LayerNumber: View {
+        var value: Int, change: (Int) -> Void
+        @State private var editing = false
+        var body: some View {
+            LineInput(label: "Layer", text: "\(value)", alignment: .center, editing: $editing) { if let v = Int($0) { change(v) } }.frame(width: 44, height: 22)
+                .background(RoundedRectangle(cornerRadius: 5).fill(editing ? Color.surface : .surface2)).overlay { if editing { RoundedRectangle(cornerRadius: 5).strokeBorder(Color.accent) } }
+        }
+    }
+}
+
+/// Follows the nozzle through the top layer.
+struct MoveBar: View {
+    let model: AppModel
+    var body: some View {
+        if let d = model.drawing {
+            let count = d.layers[min(model.layers.upperBound, d.layers.count - 1)].pointCount, n = model.points ?? count
+            Card(radius: 10) {
+                HStack(spacing: 10) {
+                    IconView(.travel, size: 14).foregroundStyle(Color.muted)
+                    StrataSlider(label: "Position in the layer", value: Double(n), range: 1...Double(max(2, count)), step: 1) { v, _ in model.points = Int(v) >= count ? nil : Int(v) }
+                    Text(model.points == nil ? "Whole layer" : "\(n) of \(count)").font(.system(size: 11)).monospacedDigit().foregroundStyle(Color.muted).frame(width: 92, alignment: .trailing)
+                }
+                .padding(.horizontal, 12).frame(height: 36)
+            }
+            .frame(maxWidth: 420).help("← and → move one line, with ⇧ ten")
+        }
+    }
+}

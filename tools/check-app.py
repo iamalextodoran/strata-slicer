@@ -1,0 +1,251 @@
+#!/usr/bin/env python3
+"""Uses the real app like a person and like an AI do, and checks what happened. Takes about a minute.
+
+  tools/build-app.sh --checks && tools/check-app.py [folder for pictures]
+
+The app gets its own empty settings folder, so it never touches yours. A window shows up while this runs.
+"""
+import base64, json, math, os, re, select, shutil, struct, subprocess, sys, tempfile, threading, time
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PROGRAMS = ROOT + '/build/test/Strata Slicer.app/Contents/MacOS/'
+TMP = tempfile.mkdtemp(prefix='strata-check-')
+PICTURES = sys.argv[1] if len(sys.argv) > 1 else None
+failed = []
+
+
+def check(name, ok, why=''):
+    print(('✓ ' if ok else '✗ ') + name + ('' if ok else f'\n    {why}'))
+    if not ok: failed.append(name)
+
+
+def mushroom(path):
+    """A wide cap on a thin stem: 100 × 100 × 70 mm."""
+    t = []
+    for r, a, b in [(12, 0, 41), (50, 40, 70)]:
+        for i in range(64):
+            p, q = [(r * math.cos(k * math.pi / 32), r * math.sin(k * math.pi / 32)) for k in (i, (i + 1) % 64)]
+            t += [((0, 0, a), (*q, a), (*p, a)), ((0, 0, b), (*p, b), (*q, b)), ((*p, a), (*q, a), (*q, b)), ((*p, a), (*q, b), (*p, b))]
+    with open(path, 'wb') as f:
+        f.write(b' ' * 80 + struct.pack('<I', len(t)))
+        for tri in t: f.write(struct.pack('<12fH', 0, 0, 0, *[v for p in tri for v in p], 0))
+
+
+def ball(path, n=720):
+    """A ball 60 mm across with 2·n·n triangles, too many to slice quickly."""
+    def at(i, j):
+        a, b = math.pi * i / n, 2 * math.pi * j / n
+        return (30 * math.sin(a) * math.cos(b) + 100, 30 * math.sin(a) * math.sin(b) + 100, 30 - 30 * math.cos(a))
+    rows = [[at(i, j) for j in range(n)] for i in range(n + 1)]
+    pack = struct.Struct('<12fH').pack
+    with open(path, 'wb') as f:
+        f.write(b' ' * 80 + struct.pack('<I', 2 * n * n))
+        for i in range(n):
+            for j in range(n):
+                p, q, r, t = rows[i][j], rows[i][(j + 1) % n], rows[i + 1][j], rows[i + 1][(j + 1) % n]
+                f.write(pack(0, 0, 0, *p, *r, *q, 0)); f.write(pack(0, 0, 0, *q, *r, *t, 0))
+
+
+def stop_ours():
+    """Stops the copies these checks started (their settings folder is in TMP), never one you opened yourself."""
+    for pid in subprocess.run(['pgrep', '-f', '^' + re.escape(PROGRAMS)], capture_output=True, text=True).stdout.split():
+        env = subprocess.run(['ps', 'eww', '-o', 'command=', '-p', pid], capture_output=True, text=True).stdout
+        if 'STRATA_HOME=' + TMP in env: subprocess.run(['kill', pid])
+
+
+def gcode(path):
+    """Moves with plastic, the highest z, and the commands at the start."""
+    lines = open(path).read().split('\n'); z = [float(m[1]) for l in lines if (m := re.match(r'G1 .*Z([\d.]+)', l))]
+    return lines, max(z), sum(bool(re.match(r'G1 X\S+ Y\S+ E\.?\d', l)) for l in lines)
+
+
+class App:
+    def __init__(self, home=None, **preferences):
+        self.home = home or tempfile.mkdtemp(dir=TMP)
+        if not home: json.dump(preferences, open(self.home + '/preferences.json', 'w'))
+        self.p = subprocess.Popen([PROGRAMS + 'Strata'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env={**os.environ, 'STRATA_HOME': self.home}, bufsize=1)
+        self.ready = int(self.line().split()[1])
+
+    def line(self):
+        if not select.select([self.p.stdout], [], [], 12)[0]: self.p.kill(); sys.exit('The app is stuck.')
+        return self.p.stdout.readline().strip()
+
+    def __call__(self, *commands):
+        for c in commands:
+            self.p.stdin.write(c + '\n'); self.p.stdin.flush(); r = self.line()
+            if not r: sys.exit(f'The app ended at "{c}" ({self.p.wait()}).')
+        return r
+
+    def picture(self, name):
+        if PICTURES: os.makedirs(PICTURES, exist_ok=True); self('wait 150', f'shot {os.path.abspath(PICTURES)}/{name}.png')
+
+    state = property(lambda self: self('state'))
+    camera = property(lambda self: re.search(r'turn (\S+) tilt (\S+)', self.state).groups())
+
+    def quit(self): self.p.stdin.write('quit\n'); self.p.stdin.flush(); self.p.wait(5)
+
+
+class AI:
+    """An AI app that speaks the given version of the protocol."""
+    def __init__(self, home, version='2025-06-18', name='Test AI'):
+        self.p = subprocess.Popen([PROGRAMS + 'strata-mcp'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env={**os.environ, 'STRATA_HOME': home}); self.n = 0
+        self.hello = self.ask('initialize', protocolVersion=version, capabilities={}, clientInfo={'name': name, 'version': '1'})
+        self.send({'jsonrpc': '2.0', 'method': 'notifications/initialized'})
+
+    def send(self, m): self.p.stdin.write(json.dumps(m) + '\n'); self.p.stdin.flush()
+
+    def ask(self, method, **params):
+        self.n += 1; self.send({'jsonrpc': '2.0', 'id': self.n, 'method': method, 'params': params})
+        while True:
+            if not select.select([self.p.stdout], [], [], 12)[0]: self.p.kill(); sys.exit('strata-mcp is stuck.')
+            m = json.loads(self.p.stdout.readline())
+            if m.get('id') == self.n: return m.get('result') or m
+
+    def tool(self, name, **a): r = self.ask('tools/call', name=name, arguments=a); return r, ' '.join(c.get('text', '') for c in r['content'])
+    def quit(self): self.p.stdin.close(); return self.p.wait(5)
+
+
+model = TMP + '/mushroom.stl'
+mushroom(model)
+try:
+    print('By hand')
+    a = App(theme='light', showsSettings=False)
+    a('size 1280 820'); a.picture('empty')
+    check('opens in under 1.5 s', a.ready < 1500, f'{a.ready} ms')           # the very first start also builds the shaders
+    a(f'open {model}'); check('opens a file', 'mushroom' in a.state, a.state)
+    a('drag 640 340 760 340'); s = a.state; check('dragging a model moves it', 'middle at x 110 y 110' not in s, s)
+    a('menu z'); check('⌘Z', 'middle at x 110 y 110' in a.state, a.state)
+    a('menu shift+z'); check('⇧⌘Z', '1 model' in a.state and 'middle at x 110 y 110' not in a.state, a.state); a('menu z')
+    before = a.camera; a('drag 200 700 300 650'); turned = a.camera; check('dragging next to it turns the view', before != turned, turned)
+    a('right 200 700 300 650'); check('dragging with the right button slides the view', turned == a.camera, a.camera)
+    a('menu 0', 'wait 400', 'click 200 700'); check('a click on nothing lets go', 'on the bed, selected' not in a.state, a.state)
+    a('click 640 340'); check('a click picks', 'on the bed, selected' in a.state, a.state)
+    a('click 34 357'); check('tool buttons', 'tool move' in a.state, a.state); a.picture('move')
+    a('key esc'); check('Esc closes the tool', 'tool none' in a.state, a.state)
+    a('key r', 'drag 728 436 700 380'); check('the rotate handle', 'turned' in a.state, a.state); a('menu z')
+    a('key s', 'click 1110 242', 'type 50', 'key return'); check('typing a size', '50 × 50 × 35' in a.state, a.state); a.picture('scale')
+    a('menu z'); check('undo after typing', '100 × 100 × 70' in a.state, a.state)
+    a('click 1110 242', 'type 7', 'key esc'); check('Esc takes typing back', '100 × 100 × 70' in a.state, a.state)
+    a('key f', 'over 640 340'); a.picture('lay-flat'); a('click 640 340'); check('lay flat', 'turned x 180°' in a.state and 'tool none' in a.state, a.state)
+    a('menu d'); check('⌘D', '2 models' in a.state, a.state)
+    a('key a'); check('arrange makes everything fit', 'No problems' in a.state, a.state)
+    a('key delete'); check('⌫', '1 model:' in a.state, a.state); a('menu z'); check('undo delete', '2 models' in a.state, a.state)
+    a('theme dark'); a.picture('dark')
+    a('theme light', 'size 1040 640', 'click 966 21', 'key t'); check('nothing happens behind the Connect screen', 'tool none' in a.state, a.state)
+    a('key esc', 'key t'); check('Esc closes the Connect screen', 'tool move' in a.state, a.state)
+    r = a('report'); check('a bug report says the version, the Mac and the bed, and no paths', re.match(r'Strata Slicer \d+\.\d+\.\d+ ', r) and 'macOS' in r and 'mushroom' in r and '/Users/' not in r, r)
+    a('dialog bug'); a.picture('bug'); a('dialog licenses'); a.picture('licenses'); check('the licenses window', 'dialog licenses' in a.state, a.state); a('dialog none')
+    a.quit()
+
+    print('Printing by hand')
+    a = App(theme='light'); a('size 1280 820', f'open {model}'); out = TMP + '/out.gcode'
+    a('click 34 216'); check('layer height', "Changed: layerHeight 0.12" in a.state, a.state)
+    a('click 259 484'); check('supports switch', "'supports'" in a.state.replace('"', "'"), a.state)
+    a('drag 46 372 100 372'); check('the infill slider is one step', re.search(r'infill [3-5]\d \(was 15\)', a.state), a.state)
+    a('menu z', 'menu z', 'menu z'); check('undo takes settings back', 'changed []' in a.state, a.state)
+    a('menu r')
+    r = a('sliced'); check('slices, and the preview is there within 0.2 s', r.startswith('350 layers') and int(r.split()[-3]) < 200, r); s = a.state
+    check('opens the preview', 'mode preview layers 1-350' in s and 'Sliced, up to date' in s, s); a.picture('preview')
+    a('key down', 'key shift+down'); check('arrow keys move through layers', 'layers 1-339' in a.state, a.state)
+    a('key left'); check('and through the lines of one', 'points all' not in a.state, a.state); a.picture('layers')
+    a('drag 985 278 985 450'); check('the layer bar', re.search(r'layers 1-(1|2)\d\d ', a.state), a.state)
+    a('click 1140 161'); check('a click hides a kind of line', 'Infill' in a.state.split('hidden ')[1].split(' travel')[0], a.state); a.picture('no-infill'); a('click 1140 161')
+    a('click 1140 73', 'click 1140 128'); check('colors by speed', 'color speed' in a.state, a.state)
+    a('menu e'); check('the export window', 'dialog export' in a.state, a.state); a.picture('export')
+    r = a(f'export {out}'); lines, top, moves = gcode(out)
+    check('saves G-code the printer understands', 'Saved' in r and lines[0] == ';FLAVOR:Marlin' and 'thumbnail begin 200x200' in '\n'.join(lines[:20]) and 70 < top <= 80.1 and moves > 100000, f'{r} {lines[:3]} {top} {moves}')
+    a('key tab', 'click 34 216'); check('a change makes it outdated', 'mode prepare' in a.state and 'up to date' not in a.state, a.state)
+    a('menu shift+s', 'type Mine', 'key return'); check('saves a profile', 'Profile: Mine' in a.state and 'changed []' in a.state, a.state)
+    home = a.home; a.quit()
+    a = App(home=home); a('size 1280 820'); check('remembers the profile and the bed after a restart', 'Profile: Mine' in a.state and '1 model:' in a.state, a.state)
+    a('menu r', 'wait 60'); r = a('stop'); t = a.state
+    check('Stop stops it in under 0.2 s', int(r.split()[2]) < 200 and 'Not sliced' in t, r + t)
+    a('key /', 'type seam'); check('/ searches', a('focus') != 'SceneView', a('focus')); a.picture('search'); a('key esc')
+    a.quit()
+
+    print('Everything the fork does')
+    a = App(theme='light', showsSettings=False); a('size 1280 820', f'open {model}')
+    a('key b'); check('B is the support blocker tool', 'tool block' in a.state, a.state)
+    a('click 640 340'); s = a.state; check('a click puts a blocker on the model', 'support blockers: x' in s and 'undo takes back: Block Supports' in s, s); a.picture('blocker')
+    a('click 640 340'); s = a.state; check('a click on it takes it away', 'support blockers' not in s, s); a('menu z', 'key esc', 'click 640 340')
+    a('menu shift+g'); s = a.state; check('splits the cap from the stem', '2 models' in s and 'mushroom 1' in s and 'mushroom 2' in s and 'undo takes back: Split' in s, s)
+    a('menu g'); s = a.state; check('merges them again', '1 model:' in s and 'undo takes back: Merge' in s and 'support blockers: x' in s, s)
+    a('menu r'); a('sliced'); a('key shift+down', 'key shift+down', 'key shift+down', 'key shift+down', 'key shift+down')
+    a('click 986 609'); a('sliced'); s = a.state
+    check('a pause before the layer shown, sliced again', 'Pause at ' in s and 'layers 1-300' in s and 'Sliced, up to date' in s, s); a.picture('pause')
+    a('key shift+down', 'key shift+down', 'key shift+down', 'key shift+down', 'key shift+down', 'click 986 639'); a('sliced'); s = a.state
+    check('and a filament change lower down', 'Filament change at ' in s and 'Pause at ' in s, s)
+    out = TMP + '/pauses.gcode'; a(f'export {out}'); text = open(out).read()
+    check('the G-code parks and pauses, and asks for new filament', text.count('\nM125') == 1 and text.count('\nM600') == 1 and 'M117 Change filament at ' in text and text.index('M600') < text.index('M125'), [l for l in text.split('\n') if l.startswith(('M125', 'M600', 'M117'))])
+    a('click 986 639'); a('sliced'); check('a second click takes it away', 'Filament change' not in a.state and 'Pause at' in a.state, a.state)
+    home = a.home; a.quit()
+    a = App(home=home); a('size 1280 820'); s = a.state
+    check('the bed is there again after a restart', '1 model:' in s and 'support blockers: x' in s and 'Pause at ' in s and 'undo takes back' not in s, s)
+    a.quit()
+    big = TMP + '/ball.stl'; ball(big)
+    a = App(theme='light', showsSettings=False); a('size 1280 820', f'open {big}'); a('wait 300'); q = a('answer yes')
+    check('offers to simplify a file with over a million triangles', 'ball has 1036800 triangles' in re.sub(r'(?<=\d)[.,\u202f\u00a0 ](?=\d)', '', q), q); a.picture('simplify')
+    for _ in range(40):
+        if 'Simplify ball' in a.state: break
+        a('wait 250')
+    check('and simplifies it, as one step', 'undo takes back: Simplify ball' in a.state and '60 × 60 × 60' in a.state, a.state)
+    a.quit()
+
+    print('Setups')
+    a = App(theme='light', showsSettings=False); a('size 1280 820', f'open {model}')
+    start = time.time(); a('menu k'); r = a('setups'); took = time.time() - start
+    check('Suggest ranks three setups and slices each on the side', r.startswith('A Upside down') and r.count(' g') == 3 and 'failed' not in r, r)
+    check('the bed stays as it was meanwhile', 'undo takes back: Add mushroom' in a.state and 'Not sliced' in a.state, a.state)
+    check('with numbers in under 30 s', took < 30, f'{took:.1f} s'); a.picture('setups')
+    a('menu k'); r = a('setups'); check('asking again gets numbers again', r.count(' g') == 3, r)
+    a('wait 400', 'click 1082 280'); s = a.state; check('Use this turns it and changes the settings, as one step', 'undo takes back: Use Setup A' in s and 'turned' in s, s)
+    a('menu z'); check('one ⌘Z takes it all back', 'undo takes back: Add mushroom' in a.state and 'changed []' in a.state, a.state)
+    a.quit()
+
+    print('By an AI')
+    a = App(theme='dark'); a('size 1280 820'); c = AI(a.home)
+    r, t = c.tool('add_models', files=[model]); check('nothing works while AI control is off', r.get('isError') and 'Only the user' in t and 'empty' in a.state, t)
+    c.quit(); a.quit()
+    a = App(theme='dark', aiControl=True); a('size 1280 820')
+    for v in ['2024-11-05', '2025-03-26', '2025-06-18', '2025-11-25']:
+        c = AI(a.home, v); ok = c.hello['protocolVersion'] == v and len(c.ask('tools/list')['tools']) == 19 and 'bed is empty' in c.tool('get_workspace')[1]
+        check(f'protocol {v}', ok and c.quit() == 0, c.hello)
+    c = AI(a.home)
+    r, t = c.tool('add_models', files=[model]); check('opens a model', '100 × 100 × 70' in t and 'mushroom' in a.state, t)
+    r, t = c.tool('edit_models', action='lay_flat', side='top'); check('turns it', 'turned' in t and 'worker Test AI' in a.state, t); a.picture('ai-working')
+    start = time.time(); r, t = c.tool('look'); png = base64.b64decode(r['content'][0]['data'])
+    check('looks at it', png[:4] == b'\x89PNG' and 'front left' in t and time.time() - start < 1, t)
+    if PICTURES: open(PICTURES + '/what-the-ai-sees.png', 'wb').write(png)
+    a('menu z'); check('you can undo what it did', 'turned' not in a.state, a.state)
+    r, t = c.tool('change_settings', changes={'temp': 310}); check('refuses 310 °C', r.get('isError') and '205 °C' in a.state, t)
+    r, t = c.tool('find_settings', words='top layers'); check('finds settings', 'topLayers' in t, t[:200])
+    r, t = c.tool('change_settings', changes={'supports': True, 'infill': 10}); check('changes settings', 'infill 10' in t and 'changed ["infill", "supports"]' in a.state, t)
+    r, t = c.tool('analyze_models'); check('measures it', 'hangs in the air' in t and 'Upside down' in t, t[:300])
+    r, t = c.tool('suggest_setups', goal='strong'); check('suggests setups for a goal', 'A. Upside down' in t and 'walls=5' in t, t[:300])
+    before = a.state; r, t = c.tool('compare_setups', setups=['A', 'B']); check('compares them without touching the bed', t.count('g of filament') == 2 and a.state == before, t)
+    r, t = c.tool('apply_setup', setup='A'); check('uses one, as one step', 'Using setup A' in t and 'undo takes back: Use Setup A' in a.state, t[:200])
+    r, t = c.tool('layer_changes', action='set_range', from_mm=0, to_mm=20, changes=['infill=40']); check('sets other infill for the stem', 'From 0 to 20 mm: infill=40' in t, t)
+    r, t = c.tool('layer_changes', action='add_pause', kind='filament', z_mm=45); check('adds a filament change', 'Filament change at 45 mm' in t, t)
+    r, t = c.tool('recent_files', action='list'); check('lists recent files', 'mushroom.stl' in t, t)
+    r, t = c.tool('check_print'); check('checks before printing', "isn't sliced yet" in t, t)
+    r, t = c.tool('slice'); check('slices', 'layers' in t and not r.get('isError'), t); a('sliced')
+    r, t = c.tool('look', sliced=True, layer=50); check('looks at layer 50', r['content'][0]['type'] == 'image' and 'layer 50 of' in t, t)
+    if PICTURES: open(PICTURES + '/what-the-ai-sees-sliced.png', 'wb').write(base64.b64decode(r['content'][0]['data']))
+    out = a.home + '/ai.gcode'; r, t = c.tool('save_gcode', file=out); check('saves a file', os.path.exists(out) and 'Saved' in t, t)
+    for yes in ['no', 'yes']:
+        before = os.stat(out).st_mtime_ns; got = []; th = threading.Thread(target=lambda: got.append(c.tool('save_gcode', file=out))); th.start(); time.sleep(0.4)
+        if yes == 'no': a.picture('ai-asks')
+        q = a('answer ' + yes); th.join(); check(f'asks before replacing a file: {yes}', 'Replace' in q and (os.stat(out).st_mtime_ns != before) == (yes == 'yes'), q + got[0][1])
+    a('menu z'); r, t = c.tool('save_gcode', file=a.home + '/old.gcode'); check("won't save an outdated slice", r.get('isError') and not os.path.exists(a.home + '/old.gcode'), t)
+    a('ai stop'); r, t = c.tool('edit_models', action='remove'); check('Stop stops it', r.get('isError') and 'pressed Stop' in t and '1 model:' in a.state, t); a.picture('ai-stopped')
+    a.quit(); r, t = c.tool('get_workspace'); check('opens Strata by itself when it was closed, with the bed as it was', not r.get('isError') and 'mushroom' in t and 'From 0 to 20 mm: infill=40' in t, t); c.quit()
+
+    print('Through macOS')
+    stop_ours(); time.sleep(0.5)                                                                     # the one that the AI opened
+    part = TMP + '/part [v2].stl'; shutil.copy(model, part)
+    subprocess.run(['open', '-g', '-n', '--env', 'STRATA_HOME=' + a.home, '-a', PROGRAMS.split('/Contents')[0], part], check=True); time.sleep(1.5)
+    c = AI(a.home); r, t = c.tool('get_workspace'); check('opens a file from Finder', 'part [v2]' in t, t); c.quit()
+finally:
+    stop_ours()
+    shutil.rmtree(TMP, ignore_errors=True)
+print(f'\n{len(failed)} failed: {", ".join(failed)}' if failed else '\nAll good.')
+sys.exit(bool(failed))

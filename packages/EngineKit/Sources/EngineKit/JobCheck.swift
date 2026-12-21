@@ -1,0 +1,80 @@
+import Foundation
+
+extension SliceJob {
+    /// Mistakes that no engine could slice. Every engine checks this first, so they all refuse the same things.
+    public var problems: [String] {
+        var out = settings.problems
+        let p = printer, m = material
+
+        for (name, value, range) in [("Bed width", p.width, 10...2000), ("Bed depth", p.depth, 10...2000), ("Print height", p.height, 10...2000),
+                                     ("Nozzle size", p.nozzle, 0.1...2), ("Filament diameter", p.filamentDiameter, 1...4),
+                                     ("Retraction", p.retraction, 0...20), ("Retraction speed", p.retractionSpeed, 1...300), ("Shortest travel to retract", p.retractionMinTravel, 0...100),
+                                     ("Fan", m.fan, 0...100), ("Bridge fan", m.bridgeFan, 0...100), ("Shortest layer time", m.minLayerTime, 0...1000),
+                                     ("Slowest speed", m.minSpeed, 0.1...500), ("Flow", m.flow, 0.1...3), ("Hotend flow", m.maxFlow, 0.1...200),
+                                     ("Density", m.density, 0.1...25), ("Fan-off layers", Double(m.fanOffLayers), 0...1000)] as [(String, Double, ClosedRange<Double>)]
+        where !range.contains(value) {
+            out.append("\(name) can't be \(SettingValue.number(value)). It must be \(SettingValue.number(range.lowerBound)) to \(SettingValue.number(range.upperBound)).")
+        }
+        if [p.limits.speed, p.limits.acceleration, p.limits.jerk].contains(where: { $0.count != 4 || !$0.allSatisfy { $0 > 0 && $0.isFinite } }) {
+            out.append("The printer's motion limits need four numbers above 0 each: x, y, z and filament.")
+        }
+        for (name, temp, limit) in [("Nozzle temperature", m.temp, p.maxNozzleTemp), ("First layer nozzle temperature", m.firstLayerTemp, p.maxNozzleTemp),
+                                    ("Bed temperature", m.bedTemp, p.maxBedTemp), ("First layer bed temperature", m.firstLayerBedTemp, p.maxBedTemp)]
+        where !(temp >= 0 && temp <= limit) {
+            out.append("\(name) can't be \(SettingValue.number(temp)) °C. \(p.name) allows 0 to \(SettingValue.number(limit)) °C.")
+        }
+        for (name, code, names) in [("start", p.startGcode, Self.placeholders), ("end", p.endGcode, Self.placeholders + Self.endPlaceholders), ("pause", p.pauseGcode, Self.placeholders),
+                                    ("filament change", p.filamentGcode, Self.placeholders), ("layer", p.layerGcode, Self.placeholders + Self.layerPlaceholders)] {
+            for line in code {
+                if line.contains("\n") { out.append("Each line of the \(name) G-code must be its own entry."); break }
+                if line.contains("[") || line.contains("]") { out.append("The \(name) G-code can't contain square brackets: \(line)") }
+                for piece in line.matches(of: /\{([^{}]*)\}?|\}/) where !names.contains(String(piece.output.1 ?? "")) || !piece.output.0.hasSuffix("}") {
+                    out.append("The \(name) G-code uses \(piece.output.0), which doesn't exist. Use \(names.map { "{\($0)}" }.joined(separator: ", ")).")
+                }
+            }
+        }
+        if pauses.contains(where: { $0.kind == .pause }) && p.pauseGcode.allSatisfy({ $0.allSatisfy(\.isWhitespace) }) { out.append("\(p.name) has no pause G-code, so it can't pause.") }
+        if pauses.contains(where: { $0.kind == .filament }) && p.filamentGcode.allSatisfy({ $0.allSatisfy(\.isWhitespace) }) { out.append("\(p.name) has no filament change G-code, so it can't change filament.") }
+        if pauses.contains(where: { !($0.z > 0) }) { out.append("A pause must be above the bed.") }
+        if pauses.contains(where: { $0.message.contains(where: \.isNewline) }) { out.append("A pause message must fit on one line.") }
+        if !out.isEmpty { return out }         // the checks below need sane numbers
+
+        func tooThick(_ height: Double) -> Bool { height > p.nozzle * 0.8 + 1e-9 }
+        let limit = SettingValue.number((p.nozzle * 800).rounded() / 1000)
+        if tooThick(settings.number("layerHeight")) { out.append("Layer height can be at most \(limit) mm with a \(SettingValue.number(p.nozzle)) mm nozzle.") }
+        if tooThick(settings.number("firstLayerHeight")) { out.append("First layer height can be at most \(limit) mm with a \(SettingValue.number(p.nozzle)) mm nozzle.") }
+
+        if objects.isEmpty { out.append("There's nothing on the bed.") }
+        if Set(objects.map(\.id)).count != objects.count { out.append("Two objects have the same id.") }
+        for o in objects {
+            let b = o.placement.bounds(of: o.mesh), slack = 0.01
+            if o.mesh.triangleCount == 0 || b.isEmpty { out.append("\(o.name) is empty."); continue }
+            if !(b.size.x.isFinite && b.size.y.isFinite && b.size.z.isFinite) { out.append("\(o.name) has broken coordinates."); continue }
+            if o.mesh.indices.contains(where: { Int($0) >= o.mesh.vertexCount }) { out.append("\(o.name) is damaged: a triangle points at a corner that isn't there."); continue }
+            if b.min.x < -slack || b.min.y < -slack || b.max.x > p.width + slack || b.max.y > p.depth + slack {
+                out.append("\(o.name) is off the bed (\(Self.size(p.width)) × \(Self.size(p.depth)) mm).")
+            }
+            if b.max.z > p.height + slack { out.append("\(o.name) reaches \(Self.size(b.max.z)) mm high. \(p.name) can print \(Self.size(p.height)) mm.") }
+            if b.min.z > 0.05 { out.append("\(o.name) floats \(Self.size(b.min.z)) mm above the bed.") }
+            if b.max.z <= 0 { out.append("\(o.name) is under the bed.") }
+
+            var last = 0.0
+            for r in o.layerRanges.sorted(by: { $0.from < $1.from }) {
+                if !(r.from >= 0 && r.to > r.from && r.to.isFinite) { out.append("A layer range in \(o.name) must end above where it starts.") }
+                else if r.from < last - 1e-9 { out.append("Two layer ranges in \(o.name) overlap.") }
+                last = max(last, r.to)
+                out += r.settings.problems
+                out += r.settings.changed.keys.sorted().compactMap { Setting.byID[$0].flatMap { $0.perLayer ? nil : "\($0.label) can't change partway up." } }
+                if case .number(let h)? = r.settings.changed["layerHeight"], tooThick(h) { out.append("Layer height can be at most \(limit) mm with a \(SettingValue.number(p.nozzle)) mm nozzle.") }
+            }
+        }
+        return out
+    }
+
+    public static let placeholders = ["temp", "bed_temp", "first_layer_temp", "first_layer_bed_temp"]
+    /// 10 mm above the print, or as high as the printer goes.
+    public static let endPlaceholders = ["end_z"]
+    public static let layerPlaceholders = ["layer", "layers", "z"]
+
+    private static func size(_ v: Double) -> String { SettingValue.number((v * 10).rounded() / 10).description }
+}

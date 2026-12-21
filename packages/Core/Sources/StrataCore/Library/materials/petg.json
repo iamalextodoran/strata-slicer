@@ -1,0 +1,16 @@
+{
+  "name": "PETG",
+  "type": "PETG",
+  "temp": 235,
+  "firstLayerTemp": 240,
+  "bedTemp": 75,
+  "firstLayerBedTemp": 80,
+  "fan": 40,
+  "bridgeFan": 80,
+  "fanOffLayers": 3,
+  "minLayerTime": 12,
+  "minSpeed": 10,
+  "flow": 0.97,
+  "maxFlow": 8,
+  "density": 1.27
+}

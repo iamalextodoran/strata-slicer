@@ -1,0 +1,138 @@
+import EngineKit
+import Foundation
+
+/// Printer, material and settings: part of the workspace, so changing them can be undone like everything else.
+extension Workspace {
+    /// Everything that can be changed for a print: the material's numbers and the print settings.
+    public nonisolated static let settings: [Setting] = Setting.all + Material.settings
+    public nonisolated static func setting(_ id: String) -> Setting? { byID[id] }
+    private nonisolated static let byID = Dictionary(uniqueKeysWithValues: settings.map { ($0.id, $0) })
+
+    public var profile: Profile { scene.profile }
+    public var setup: Library.Setup { Self.setup(scene.profile, library) }
+    public var printer: Printer { (try? library.printer(scene.profile.printer)) ?? library.printers[0] }
+
+    nonisolated static func setup(_ p: Profile, _ library: Library) -> Library.Setup {
+        // a printer or material that was deleted since doesn't leave anything broken behind
+        var p = p
+        if (try? library.printer(p.printer)) == nil { p.printer = library.printers[0].name }
+        if (try? library.material(p.material)) == nil { p.material = library.materials[0].name; p.materialChanges = nil }
+        p.materialChanges = p.materialChanges?.filter { key, _ in Material.settings.contains { $0.id == key } }
+        return try! library.setup(for: p)
+    }
+
+    public func value(_ id: String) -> SettingValue? { Self.value(id, scene.profile, library) }
+    /// What it was when the profile was picked.
+    public func savedValue(_ id: String) -> SettingValue? { (try? library.profile(scene.profile.name)).flatMap { Self.value(id, $0, library) } }
+    nonisolated private static func value(_ id: String, _ p: Profile, _ library: Library) -> SettingValue? { p.settings[id] ?? setup(p, library).material[id].map { .number($0) } }
+
+    /// The settings that aren't as the profile has them.
+    public var changedSettings: [Setting] {
+        guard let saved = try? library.profile(scene.profile.name) else { return [] }
+        let a = Self.setup(scene.profile, library), b = Self.setup(saved, library)
+        return Self.settings.filter { a.settings[$0.id] != b.settings[$0.id] || a.material[$0.id] != b.material[$0.id] }
+    }
+    public var profileIsChanged: Bool { !changedSettings.isEmpty || (try? library.profile(scene.profile.name))?.material != scene.profile.material }
+
+    // MARK: changing
+
+    /// Changes settings as one undo step, or none of them if one is wrong.
+    public func change(_ values: [String: SettingValue], material name: String? = nil) throws {
+        let (p, title) = try changed(values, material: name)
+        step(title) { $0.profile = p }
+    }
+    /// The profile with these changes, and what to call the step. Throws if one is wrong.
+    func changed(_ values: [String: SettingValue], material name: String? = nil) throws -> (Profile, String) {
+        var p = scene.profile, wrong: [String] = []
+        if let name { p = try switched(to: name) }
+        let base = try library.material(p.material)
+        for (id, value) in values.sorted(by: { $0.key < $1.key }) {
+            guard let s = Self.setting(id) else { throw Refusal("There's no setting called \(id).") }
+            if let problem = s.problem(with: value) { wrong.append(problem); continue }
+            if base[id] != nil, case .number(let v) = value {
+                var m = p.materialChanges ?? [:]
+                m[id] = v == base[id] ? nil : v
+                p.materialChanges = m.isEmpty ? nil : m
+            } else { p.settings[id] = value }
+        }
+        // what doesn't go together, like a layer that's too thick for the nozzle
+        if wrong.isEmpty { let before = Set(Self.conflicts(scene.profile, library)); wrong = Self.conflicts(p, library).filter { !before.contains($0) } }
+        guard wrong.isEmpty else { throw Refusal(wrong.joined(separator: "\n")) }
+        let names = values.keys.compactMap { Self.setting($0)?.label }
+        return (p, names.isEmpty ? "Use \(p.material)" : names.count == 1 && name == nil ? "Change \(names[0])" : "Change \(names.count) Settings")
+    }
+    /// Back to what the profile says.
+    public func reset(_ ids: [String]) throws { try change(Dictionary(uniqueKeysWithValues: ids.compactMap { id in savedValue(id).map { (id, $0) } })) }
+
+    nonisolated private static func conflicts(_ p: Profile, _ library: Library) -> [String] {
+        let s = setup(p, library)
+        let middle = Placement(x: s.printer.width / 2, y: s.printer.depth / 2, z: 0)
+        return SliceJob(objects: [PrintObject(name: "Test", mesh: .box(1, 1, 1), placement: middle)], printer: s.printer, material: s.material, settings: s.settings).problems
+    }
+
+    /// Profiles never switch the printer.
+    public func use(profile name: String) throws {
+        var p = try library.profile(name)
+        p.printer = scene.profile.printer
+        step("Use \(p.name)") { $0.profile = p }
+    }
+    public func use(material name: String) throws { try change([:], material: name) }
+    private func switched(to name: String) throws -> Profile {
+        let m = try library.material(name)
+        var p = scene.profile
+        guard m.name != p.material else { return p }
+        p.material = m.name
+        // the profile's own changes belong to its material
+        p.materialChanges = (try? library.profile(p.name)).flatMap { $0.material == m.name ? $0.materialChanges : nil }
+        return p
+    }
+    public func use(printer name: String) throws {
+        let new = try library.printer(name)
+        step("Use \(new.name)") { $0.profile.printer = new.name }
+    }
+
+    // MARK: saving. This writes files, so undo doesn't take it back.
+
+    /// Keeps the settings as they are now under this name, or in the current profile.
+    public func saveProfile(as name: String? = nil) throws {
+        var p = scene.profile
+        p.name = try Library.cleanName(name ?? p.name)
+        if let same = try? library.profile(p.name) { p.name = same.name; p.note = same.note } else { p.note = nil }
+        try library.save(p)
+        rename(profile: p.name)
+    }
+    public func deleteProfile(_ name: String) throws {
+        let had = try library.profile(name).name
+        try library.remove(profile: had)
+        if (try? library.profile(had)) == nil, scene.profile.name == had { rename(profile: library.profiles[0].name) }
+    }
+    public func savePrinter(_ p: Printer) throws {
+        var p = p
+        p.name = try Library.cleanName(p.name)
+        let s = setup, middle = Placement(x: p.width / 2, y: p.depth / 2, z: 0)
+        let test = SliceJob(objects: [PrintObject(name: "Test", mesh: .box(1, 1, 1), placement: middle)], printer: p, material: s.material, settings: s.settings)
+        guard test.problems.isEmpty else { throw Refusal(test.problems.joined(separator: "\n")) }
+        for (name, code) in [("start", p.startGcode), ("end", p.endGcode), ("pause", p.pauseGcode), ("layer", p.layerGcode)] {
+            if let hot = GCodeCheck.tooHot(code, p) { throw Refusal("The \(name) G-code asks for too much heat: \(hot)") }
+        }
+        try library.save(p)
+    }
+    public func deletePrinter(_ name: String) throws {
+        let had = try library.printer(name).name
+        if library.origin(printer: had) == .own && library.printers.count == 1 { throw Refusal("This is the only printer.") }
+        try library.remove(printer: had)
+        if (try? library.printer(had)) == nil, scene.profile.printer == had { step("Use \(library.printers[0].name)") { $0.profile.printer = library.printers[0].name } }
+    }
+
+    /// The print as it is now, ready for an engine.
+    public func job() throws -> SliceJob {
+        guard !scene.models.isEmpty else { throw Refusal("The bed is empty. Add a model first.") }
+        let s = setup
+        return Self.job(scene.models, scene, s)
+    }
+
+    nonisolated static func job(_ models: [Model], _ scene: Scene, _ s: Library.Setup) -> SliceJob {
+        let objects = models.map { PrintObject(id: $0.objectID, name: $0.name, mesh: $0.mesh, placement: $0.placement, supportBlockers: $0.placedBlockers, layerRanges: scene.ranges) }
+        return SliceJob(objects: objects, printer: s.printer, material: s.material, settings: s.settings, pauses: scene.pauses)
+    }
+}

@@ -1,0 +1,16 @@
+{
+  "name": "PLA",
+  "type": "PLA",
+  "temp": 205,
+  "firstLayerTemp": 210,
+  "bedTemp": 60,
+  "firstLayerBedTemp": 65,
+  "fan": 100,
+  "bridgeFan": 100,
+  "fanOffLayers": 1,
+  "minLayerTime": 10,
+  "minSpeed": 5,
+  "flow": 1,
+  "maxFlow": 10,
+  "density": 1.24
+}

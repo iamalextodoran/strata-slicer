@@ -1,0 +1,116 @@
+#if CHECKS
+import AppKit
+import Render
+import StrataCore
+import SwiftUI
+
+/// Only in the test build (tools/build-app.sh --checks): reads commands from stdin, uses real mouse and key events, and takes pictures of the window.
+@MainActor enum Checks {
+    static func start(_ app: AppDelegate) {
+        let (lines, feed) = AsyncStream.makeStream(of: String.self)
+        Thread.detachNewThread { while let l = readLine() { feed.yield(l) }; feed.finish() }
+        Task { for await l in lines { let r = await run(l.split(separator: " ").map(String.init), app); print(r); fflush(stdout) } }
+        print("ready \(Int(ProcessInfo.processInfo.systemUptime * 1000) - startMilliseconds) ms"); fflush(stdout)
+    }
+    /// From the moment macOS started the program.
+    static var startMilliseconds: Int {
+        var i = kinfo_proc(), n = MemoryLayout<kinfo_proc>.stride, mib = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
+        sysctl(&mib, 4, &i, &n, nil, 0)
+        let t = i.kp_proc.p_starttime, started = Double(t.tv_sec) + Double(t.tv_usec) / 1e6
+        return Int((ProcessInfo.processInfo.systemUptime - (Date().timeIntervalSince1970 - started)) * 1000)
+    }
+
+    /// Positions are in points from the top left of the window.
+    static func run(_ a: [String], _ app: AppDelegate) async -> String {
+        let m = app.model!, w = app.window!, h = w.contentView!.bounds.height
+        func n(_ i: Int) -> Double { Double(a[i])! }
+        func mouse(_ t: NSEvent.EventType, _ x: Double, _ y: Double, clicks: Int = 1, _ keys: NSEvent.ModifierFlags = []) {
+            w.sendEvent(NSEvent.mouseEvent(with: t, location: NSPoint(x: x, y: h - y), modifierFlags: keys, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: clicks, pressure: 1)!)
+        }
+        func rest(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
+        switch a.first {
+        case "open": m.open(a.dropFirst().map { URL(filePath: $0) }); repeat { await rest(20) } while m.opening > 0; await rest(400)
+        case "click": mouse(.leftMouseDown, n(1), n(2), clicks: a.count > 3 ? Int(a[3])! : 1); await rest(30); mouse(.leftMouseUp, n(1), n(2)); await rest(400)
+        case "drag", "right":
+            let r = a[0] == "right", steps = 20
+            mouse(r ? .rightMouseDown : .leftMouseDown, n(1), n(2))
+            for i in 1...steps { let t = Double(i) / Double(steps); mouse(r ? .rightMouseDragged : .leftMouseDragged, n(1) + (n(3) - n(1)) * t, n(2) + (n(4) - n(2)) * t); await rest(8) }
+            if a.count > 5 { await rest(100); let s = await shot(a[5], w); if s != "ok" { return s } }
+            mouse(r ? .rightMouseUp : .leftMouseUp, n(3), n(4)); await rest(300)
+        case "over": w.scene?.mouseMoved(with: NSEvent.mouseEvent(with: .mouseMoved, location: NSPoint(x: n(1), y: h - n(2)), modifierFlags: [], timestamp: 0, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0)!); await rest(200)
+        case "key", "menu":                                         // key t, key esc, menu z, menu shift+z
+            let names = ["esc": "\u{1B}", "return": "\r", "delete": "\u{7F}", "left": "\u{F702}", "right": "\u{F703}", "up": "\u{F700}", "down": "\u{F701}", "tab": "\t"], parts = a[1].split(separator: "+").map(String.init), c = names[parts.last!] ?? (parts.contains("shift") ? parts.last!.uppercased() : parts.last!)
+            var keys: NSEvent.ModifierFlags = a[0] == "menu" ? .command : []
+            if parts.contains("shift") { keys.insert(.shift) }
+            let codes = ["esc": 53, "return": 36, "delete": 51, "left": 123, "right": 124, "up": 126, "down": 125, "tab": 48, "r": 15, "e": 14, "s": 1, "\\": 42, "/": 44, "z": 6, "d": 2, "0": 29, "1": 18, "5": 23, "a": 0, "k": 40]
+            for t in [NSEvent.EventType.keyDown, .keyUp] {
+                let e = NSEvent.keyEvent(with: t, location: .zero, modifierFlags: keys, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, characters: c, charactersIgnoringModifiers: c, isARepeat: false, keyCode: UInt16(codes[parts.last!] ?? 0))!
+                if a[0] == "menu" { if t == .keyDown, !NSApp.mainMenu!.performKeyEquivalent(with: e) { return "no menu item" } } else { w.sendEvent(e) }
+            }
+            await rest(300)
+        case "type": (w.firstResponder as? NSTextView)?.insertText(a.dropFirst().joined(separator: " "), replacementRange: NSRange(location: NSNotFound, length: 0)); await rest(100)
+        case "focus": return String(describing: type(of: w.firstResponder!))
+        case "theme": m.preferences.theme = Preferences.Theme(rawValue: a[1])!; await rest(300)
+        case "size": w.setContentSize(NSSize(width: n(1), height: n(2))); await rest(300)
+        case "wait": await rest(Int(a[1])!)
+        case "connect": m.showsConnect = a[1] == "on"; await rest(300)
+        case "ai": m.ai.stop(); return "stopped"
+        case "sliced":                                               // waits until the slice is done and its preview is ready
+            let start = CACurrentMediaTime()
+            while CACurrentMediaTime() - start < 11, m.slicing.isRunning || (m.slicing.failure == nil && m.drawing?.path !== m.slicing.last?.result.path) { await rest(2) }
+            if let f = m.slicing.failure { return "failed: \(f)" }
+            guard let s = m.slicing.last, let d = m.drawing, d.path === s.result.path else { return "nothing" }
+            let before = w.scene?.framesDrawn ?? 0
+            while (w.scene?.framesDrawn ?? 0) == before, CACurrentMediaTime() - start < 11 { await rest(1) }
+            return "\(s.layers.count) layers, \(s.result.path.count) points, slicing took \(Int(s.took * 1000)) ms, preview \(Int(Date().timeIntervalSince(m.slicedAt ?? Date()) * 1000)) ms later"
+        case "scrub":                                                // moves the top layer up and down
+            guard let d = m.drawing, let s = w.scene else { return "no preview" }
+            let before = s.framesDrawn, start = CACurrentMediaTime(); var worst = 0.0, last = start
+            while CACurrentMediaTime() - start < 3 { m.layers = 0...Int((sin((CACurrentMediaTime() - start) * 2) * 0.5 + 0.5) * Double(d.layers.count - 1)); await rest(2); let t = CACurrentMediaTime(); worst = max(worst, t - last); last = t }
+            return "\(Int(Double(s.framesDrawn - before) / (CACurrentMediaTime() - start))) frames per second, longest wait on the main thread \(Int(worst * 1000)) ms"
+        case "export": guard let s = m.slicing.last else { return "nothing sliced" }; m.export(s, to: URL(filePath: a.dropFirst().joined(separator: " "))); await rest(400); return m.message?.text ?? "no message"
+        case "stop": let t = CACurrentMediaTime(); m.slicing.cancel(); while m.slicing.isRunning { await rest(2) }; return "stopped in \(Int((CACurrentMediaTime() - t) * 1000)) ms"
+        case "answer": guard let q = m.question else { return "no question" }; q.answer(a[1] == "yes"); return q.text.replacingOccurrences(of: "\n", with: " | ")
+        case "setups":                                               // waits until the setups are measured and sliced, then lists them
+            let start = CACurrentMediaTime(), x = m.setups
+            while CACurrentMediaTime() - start < 30, x.working || (x.isCurrent && x.trials.count < x.list.filter(\.fits).count && x.failure == nil) { await rest(20) }
+            guard x.shown else { return "hidden" }
+            return x.list.map { s in "\(s.id) \(s.title)" + (x.trials[s.id].map { " \(Int($0.printTime)) s \(short($0.grams, digits: 1)) g" } ?? "") }.joined(separator: " | ") + (x.failure.map { " | failed: \($0)" } ?? "")
+        case "state": return m.tools.describe().replacingOccurrences(of: "\n", with: " | ") + " | tool \(m.tool?.rawValue ?? "none") | camera turn \(short(m.camera.turn)) tilt \(short(m.camera.tilt)) distance \(short(m.camera.distance)) | worker \(m.ai.worker ?? "none") | mode \(m.mode) layers \(m.layers.lowerBound + 1)-\(m.layers.upperBound + 1) points \(m.points.map(String.init) ?? "all") color \(m.pathColor.rawValue) hidden \(m.hiddenKinds.map(\.title).sorted()) travel \(m.showsTravel) | dialog \(m.dialog.map { "\($0)" } ?? "none") | question \(m.question?.text.replacingOccurrences(of: "\n", with: " ") ?? "none") | changed \(m.now.changed.sorted()) | message \(m.message?.text ?? "none")"
+        case "frames":                                               // turns the view for a few seconds and counts
+            guard let s = w.scene else { return "no view" }
+            let before = s.framesDrawn, start = CACurrentMediaTime()
+            var worst = 0.0, last = start
+            while CACurrentMediaTime() - start < 3 { m.camera.orbit(dx: 2, dy: 0); await rest(2); let t = CACurrentMediaTime(); worst = max(worst, t - last); last = t }
+            return "\(Int(Double(s.framesDrawn - before) / (CACurrentMediaTime() - start))) frames per second, longest wait on the main thread \(Int(worst * 1000)) ms, visible \(w.occlusionState.contains(.visible))"
+        case "drawn": return "\(w.scene?.framesDrawn ?? 0)"
+        case "shot": return await shot(a[1], w)
+        case "draw":                                                 // the window's views drawn into a picture, for when the screen is off. No 3D view.
+            guard let v = w.contentView, let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(v.bounds.width * 2), pixelsHigh: Int(v.bounds.height * 2), bitsPerSample: 8, samplesPerPixel: 4,
+                                                                   hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return "no view" }
+            rep.size = v.bounds.size
+            v.cacheDisplay(in: v.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: URL(filePath: a[1]))
+            return "ok"
+        case "update":                                               // update check, update (says how it stands), update restart
+            if a.count > 1, a[1] == "check" { m.updater.check(byHand: true); await rest(50) }
+            if a.count > 1, a[1] == "restart" { m.updater.restart(); return "restarting" }
+            return "\(m.updater.status)"
+        case "dialog": m.dialog = a[1] == "none" ? nil : [AppModel.Dialog.update, .licenses, .bug].first { "\($0)" == a[1] }; await rest(300); return "\(m.dialog.map { "\($0)" } ?? "none")"
+        case "report": return BugReport.facts(m).replacingOccurrences(of: "\n", with: " | ")
+        case "quit": NSApp.terminate(nil)
+        default: return "?"
+        }
+        return "ok"
+    }
+
+    /// An app may take pictures of its own window without asking for screen recording.
+    static func shot(_ path: String, _ w: NSWindow) async -> String {
+        typealias Take = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+        guard let f = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") else { return "no such function" }
+        guard let i = unsafeBitCast(f, to: Take.self)(.null, 8, UInt32(w.windowNumber), 1)?.takeRetainedValue() else { return "no picture" }
+        try? NSBitmapImageRep(cgImage: i).representation(using: .png, properties: [:])?.write(to: URL(filePath: path))
+        return "ok"
+    }
+}
+#endif

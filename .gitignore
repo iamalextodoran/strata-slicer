@@ -1,0 +1,9 @@
+.DS_Store
+.build/
+build/
+DerivedData/
+xcuserdata/
+engine/logs/
+# Orca's source, fetched at its pinned version (see engine/README.md)
+engine/vendor/
+*.gcode

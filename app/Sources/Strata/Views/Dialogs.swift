@@ -1,0 +1,197 @@
+import EngineKit
+import StrataCore
+import SwiftUI
+
+/// A card in the middle, with everything behind it dimmed.
+struct DialogFrame<C: View, F: View>: View {
+    var icon: Icon, title: String, width: CGFloat, close: () -> Void
+    @ViewBuilder var content: C
+    @ViewBuilder var footer: F
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.35).contentShape(Rectangle()).onTapGesture(perform: close)
+            Card(radius: 14) {
+                VStack(spacing: 0) {
+                    CardHeader(icon: icon, title: title, close: close)
+                    content
+                    HStack(spacing: 8) { footer }.padding(12).overlay(alignment: .top) { Color.line.frame(height: 1) }
+                }
+            }
+            .frame(width: width).fixedSize(horizontal: false, vertical: true).padding(.vertical, 24)
+        }
+        .transition(.opacity)
+    }
+}
+
+struct Dialogs: View {
+    let model: AppModel
+    var body: some View {
+        ZStack {
+            switch model.dialog {
+            case .export: if let s = model.slicing.last { ExportDialog(model: model, s: s) }
+            case .printer: PrinterDialog(model: model, draft: model.workspace.printer)
+            case .saveProfile: SaveProfileDialog(model: model)
+            case .update: UpdateDialog(model: model)
+            case .licenses: LicensesDialog(model: model)
+            case .bug: BugDialog(model: model)
+            case nil: EmptyView()
+            }
+            if let q = model.question {
+                DialogFrame(icon: .ai, title: "\(q.who) asks", width: 420, close: { q.answer(false) }) {
+                    ScrollView { Text(q.text).font(.system(size: 13)).frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled).padding(16) }.frame(maxHeight: 320).fixedSize(horizontal: false, vertical: true)
+                } footer: {
+                    Spacer()
+                    StrataButton("No", height: 32) { q.answer(false) }
+                    StrataButton(q.yes, kind: .primary, height: 32) { q.answer(true) }
+                }
+            }
+        }
+    }
+}
+
+struct ExportDialog: View {
+    let model: AppModel, s: Sliced
+    @State private var picture: CGImage?
+    @State private var editsPrices = false
+    @State private var check: PreFlight?
+    var body: some View {
+        let p = model.prices, c = p.cost(grams: s.grams, seconds: s.printTime)
+        DialogFrame(icon: .export, title: "Export G-code", width: 520, close: { model.dialog = nil }) {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(alignment: .top, spacing: 16) {
+                    VStack(spacing: 6) {
+                        ZStack { RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color(hex: 0x1C1C1E)); if let picture { Image(decorative: picture, scale: 2).resizable().clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous)) } }.frame(width: 168, height: 168)
+                        Text("On the printer's screen").font(.system(size: 11)).foregroundStyle(Color.muted)
+                    }
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(duration(s.printTime)).font(.system(size: 22, weight: .semibold)).monospacedDigit().padding(.bottom, 8)
+                        line("Filament", "\(short(s.grams, digits: 1)) g, \(short(s.meters, digits: 1)) m", p.text(c.filament))
+                        line("Electricity", "\(short(s.printTime / 3600 * p.watts / 1000, digits: 2)) kWh", p.text(c.electricity))
+                        Color.line.frame(height: 1).padding(.vertical, 5)
+                        line("Together", "", p.text(c.total), bold: true)
+                        Text("\(s.setup.material.name) · \(short(s.setup.settings.number("layerHeight"))) mm · \(s.layers.count) layers · \(s.setup.printer.name)").font(.system(size: 11)).foregroundStyle(Color.muted).padding(.top, 8)
+                        Button { editsPrices.toggle() } label: { Text(editsPrices ? "Hide prices" : "Change prices").font(.system(size: 11, weight: .medium)).foregroundStyle(Color.accentText).contentShape(Rectangle()) }.buttonStyle(.plain).padding(.top, 6)
+                    }
+                }
+                if editsPrices { PriceFields(prices: p) { model.preferences.prices = $0 } }
+                ForEach(s.warnings, id: \.self) { w in HStack(alignment: .top, spacing: 8) { IconView(.warning, size: 14).foregroundStyle(Color.accentText); Text(w).font(.system(size: 12)).fixedSize(horizontal: false, vertical: true) } }
+                if let check { PreFlightList(check: check) }
+            }
+            .padding(16)
+        } footer: {
+            Text(s.fileName).font(.system(size: 11)).foregroundStyle(Color.muted).lineLimit(1).truncationMode(.middle)
+            Spacer()
+            StrataButton("Cancel", height: 32) { model.dialog = nil }
+            StrataButton("Save…", icon: .export, kind: .primary, height: 32) { model.chooseExport() }
+        }
+        .task(id: s.id) { picture = model.screenPixels(s, size: 336); check = await model.workspace.preFlight(sliced: s, current: model.sliceIsCurrent) }
+    }
+    private func line(_ a: String, _ b: String, _ c: String, bold: Bool = false) -> some View {
+        HStack { Text(a).foregroundStyle(bold ? Color.fg : .muted); Spacer(); Text(b).foregroundStyle(Color.muted); Text(c).frame(width: 84, alignment: .trailing) }.font(.system(size: 12, weight: bold ? .semibold : .regular)).monospacedDigit().frame(height: 22)
+    }
+}
+
+struct PriceFields: View {
+    var prices: Prices, change: (Prices) -> Void
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: 16), GridItem(.flexible())], spacing: 8) {
+            row("Currency") {
+                Dropdown(label: "Currency", items: { ["RON", "EUR", "USD", "GBP", "CHF", "HUF", "PLN", "CZK", "SEK", "NOK", "DKK", "CAD", "AUD", "JPY"].enumerated().map { i, c in .init(id: i, title: c, icon: nil, picked: c == prices.currency) { set { $0.currency = c } } } }) { Text(prices.currency) }
+            }
+            number("Spool", prices.spoolPrice, prices.currency, 0...100000) { v in { $0.spoolPrice = v } }
+            number("On a spool", prices.spoolGrams, "g", 1...100000) { v in { $0.spoolGrams = v } }
+            number("Electricity", prices.electricity, "/kWh", 0...1000) { v in { $0.electricity = v } }
+            number("Printer uses", prices.watts, "W", 0...10000) { v in { $0.watts = v } }
+        }
+        .padding(12).background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.surface2))
+    }
+    private func set(_ f: (inout Prices) -> Void) { var p = prices; f(&p); change(p) }
+    private func number(_ title: String, _ value: Double, _ unit: String, _ range: ClosedRange<Double>, _ f: @escaping (Double) -> (inout Prices) -> Void) -> some View {
+        row(title) { NumberField(label: title, value: value, unit: unit) { v in if range.contains(v) { set(f(v)) } } }
+    }
+    private func row(_ title: String, @ViewBuilder _ content: () -> some View) -> some View { HStack { Text(title).font(.system(size: 12)).foregroundStyle(Color.muted); Spacer(); content().frame(width: 104) } }
+}
+
+struct SaveProfileDialog: View {
+    let model: AppModel
+    @State private var name = ""
+    var body: some View {
+        let same = model.now.profiles.contains { $0.localizedCaseInsensitiveCompare(name.trimmingCharacters(in: .whitespaces)) == .orderedSame }
+        DialogFrame(icon: .save, title: "Save as a new profile", width: 380, close: { model.dialog = nil }) {
+            VStack(alignment: .leading, spacing: 8) {
+                TextBox(label: "Name", text: name, hint: "Like “PLA 0.2 fast”", height: 34, live: { name = $0 }, takesFocus: true, commit: { name = $0; save() })
+                Text(same ? "There's already a profile with this name." : "Keeps the settings as they are now.").font(.system(size: 11)).foregroundStyle(same ? Color.danger : .muted)
+            }
+            .padding(16)
+        } footer: {
+            Spacer()
+            StrataButton("Cancel", height: 32) { model.dialog = nil }
+            StrataButton("Save", kind: .primary, height: 32, action: save).disabled(same || name.trimmingCharacters(in: .whitespaces).isEmpty)
+        }
+    }
+    private func save() {
+        guard !model.now.profiles.contains(where: { $0.localizedCaseInsensitiveCompare(name.trimmingCharacters(in: .whitespaces)) == .orderedSame }) else { return }
+        if model.attempt({ try model.workspace.saveProfile(as: name) }) { model.dialog = nil }
+    }
+}
+
+struct PrinterDialog: View {
+    let model: AppModel
+    @State var draft: Printer
+    @State private var page = 0
+    var body: some View {
+        let origin = model.workspace.library.origin(printer: draft.name), saved = model.workspace.printer
+        DialogFrame(icon: .printer, title: saved.name, width: 560, close: { model.dialog = nil }) {
+            VStack(alignment: .leading, spacing: 12) {
+                Segments(all: [(0, "Size and limits"), (1, "Start G-code"), (2, "End G-code"), (3, "Pause G-code")], picked: page, wide: true) { page = $0 }
+                if page == 0 {
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 20), GridItem(.flexible())], spacing: 8) {
+                        ForEach(Printer.settings) { s in
+                            HStack {
+                                Text(s.label).font(.system(size: 12)).foregroundStyle(Color.muted).lineLimit(1)
+                                Spacer()
+                                if case .number(_, let unit) = s.kind { NumberField(label: s.label, value: draft[s.id]!, unit: unit) { v in if let no = s.problem(with: .number(v)) { model.tell(no) } else { draft[s.id] = v } }.frame(width: 100) }
+                            }
+                            .help(s.help)
+                        }
+                    }
+                } else {
+                    Code(lines: page == 1 ? $draft.startGcode : page == 2 ? $draft.endGcode : $draft.pauseGcode).id(page)
+                    Text("Use {temp}, {bed_temp}, {first_layer_temp} and {first_layer_bed_temp} for the temperatures.\(page == 2 ? " {end_z} is 10 mm above the print, or the top of the printer." : "")").font(.system(size: 11)).foregroundStyle(Color.muted)
+                }
+            }
+            .padding(16).frame(minHeight: 250, alignment: .top)
+        } footer: {
+            if origin == .changed { StrataButton("Restore the original", icon: .reset, kind: .ghost, height: 32) { if model.attempt({ try model.workspace.deletePrinter(saved.name) }) { draft = model.workspace.printer } } }
+            else if origin == .own { StrataButton("Delete", icon: .trash, kind: .ghost, height: 32) { if model.attempt({ try model.workspace.deletePrinter(saved.name) }) { model.dialog = nil } } }
+            StrataButton("Duplicate", icon: .copy, kind: .ghost, height: 32) { duplicate() }
+            Spacer()
+            StrataButton("Cancel", height: 32) { model.dialog = nil }
+            StrataButton("Save", kind: .primary, height: 32) { NSApp.keyWindow?.makeFirstResponder(nil); DispatchQueue.main.async { if model.attempt({ try model.workspace.savePrinter(draft) }) { model.dialog = nil } } }.disabled(false)
+        }
+    }
+    private func duplicate() {
+        var p = draft, n = 2
+        while model.now.printers.contains("\(draft.name) \(n)") { n += 1 }
+        p.name = "\(draft.name) \(n)"
+        if model.attempt({ try model.workspace.savePrinter(p); try model.workspace.use(printer: p.name) }) { draft = p }
+    }
+    /// Plain text: no smart quotes, which a printer wouldn't understand.
+    private struct Code: NSViewRepresentable {
+        @Binding var lines: [String]
+        final class Delegate: NSObject, NSTextViewDelegate { var change: (String) -> Void = { _ in }; func textDidChange(_ n: Notification) { if let t = n.object as? NSTextView { change(t.string) } } }
+        func makeCoordinator() -> Delegate { Delegate() }
+        func makeNSView(context: Context) -> NSScrollView {
+            let s = NSTextView.scrollablePlainDocumentContentTextView(), t = s.documentView as! NSTextView
+            t.font = .monospacedSystemFont(ofSize: 11.5, weight: .regular); t.textColor = NSColor(Color.fg); t.backgroundColor = NSColor(Color.surface2); t.textContainerInset = NSSize(width: 6, height: 8)
+            t.isAutomaticQuoteSubstitutionEnabled = false; t.isAutomaticDashSubstitutionEnabled = false; t.isAutomaticTextReplacementEnabled = false; t.isAutomaticSpellingCorrectionEnabled = false; t.isContinuousSpellCheckingEnabled = false; t.allowsUndo = true
+            t.string = lines.joined(separator: "\n"); t.delegate = context.coordinator; t.setAccessibilityLabel("G-code")
+            s.drawsBackground = false; s.borderType = .noBorder; s.wantsLayer = true; s.layer?.cornerRadius = 8
+            return s
+        }
+        func updateNSView(_ s: NSScrollView, context: Context) {
+            context.coordinator.change = { [$lines] t in $lines.wrappedValue = t.components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } }
+        }
+        func sizeThatFits(_ p: ProposedViewSize, nsView: NSScrollView, context: Context) -> CGSize? { CGSize(width: p.width ?? 500, height: 230) }
+    }
+}
