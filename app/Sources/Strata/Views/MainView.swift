@@ -86,7 +86,11 @@ struct TopBar: View {
                 .help(model.drawing == nil ? "Preview slices it first" : "Switch with Tab")
             HStack(spacing: 4) {
                 Logo().frame(width: 22, height: 22).padding(.trailing, 2)
-                Text("Strata").font(.system(size: 13, weight: .semibold)).padding(.trailing, 8)
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Text("Strata").font(.system(size: 13, weight: .semibold))
+                    Text(Updater.version).font(.system(size: 10.5)).foregroundStyle(Color.muted).help("Strata Slicer \(Updater.version)")
+                }
+                .padding(.trailing, 8)
                 StrataButton(icon: .sidebar, kind: .ghost, on: model.preferences.showsSettings, help: "Settings  ⌘\\") { model.preferences.showsSettings.toggle() }
                 StrataButton("Open", icon: .open, kind: .ghost, help: "Open model files  ⌘O") { model.chooseFiles() }
                 StrataButton(icon: .undo, kind: .ghost, help: w.undoTitle.map { "Undo \($0)  ⌘Z" } ?? "Nothing to undo") { model.undo() }.disabled(w.undoTitle == nil)

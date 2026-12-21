@@ -115,6 +115,8 @@ try:
     a('drag 640 340 760 340'); s = a.state; check('dragging a model moves it', 'middle at x 110 y 110' not in s, s)
     a('menu z'); check('⌘Z', 'middle at x 110 y 110' in a.state, a.state)
     a('menu shift+z'); check('⇧⌘Z', '1 model' in a.state and 'middle at x 110 y 110' not in a.state, a.state); a('menu z')
+    a('optdrag 640 340 760 340'); s = a.state; check('⌥-drag leaves it and moves a copy', '2 models' in s and 'middle at x 110 y 110' in s and 'undo takes back: Copy' in s, s); a.picture('copy')
+    a('menu z'); check('one ⌘Z takes the copy away', '1 model' in a.state, a.state)
     before = a.camera; a('drag 200 700 300 650'); turned = a.camera; check('dragging next to it turns the view', before != turned, turned)
     a('right 200 700 300 650'); check('dragging with the right button slides the view', turned == a.camera, a.camera)
     a('menu 0', 'wait 400', 'click 200 700'); check('a click on nothing lets go', 'on the bed, selected' not in a.state, a.state)

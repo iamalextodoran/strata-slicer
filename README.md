@@ -51,6 +51,7 @@ tools and limits, and changes things only while AI control is on.
 |---|---|
 | Turn, slide, zoom the view | drag, right-drag, scroll or pinch |
 | Move a model | drag it, or the arrow keys (1 mm, ⇧ for 10 mm) |
+| Copy a model | ⌥-drag it |
 | Move, rotate, scale, lay flat | T, R, S, F |
 | Support blockers and enforcers: click to add, click one to remove | B |
 | Merge, split into parts | ⌘G, ⇧⌘G |

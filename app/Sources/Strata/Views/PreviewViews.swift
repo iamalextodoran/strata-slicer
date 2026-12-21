@@ -75,7 +75,7 @@ struct Legend: View {
                     if !open {
                         // folded: one row of the colors that are there, still clickable
                         if model.pathColor == .type {
-                            HStack(spacing: 3) {
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 14, maximum: 14), spacing: 2)], alignment: .leading, spacing: 2) {
                                 ForEach(d.shares, id: \.feature) { s in
                                     let on = !model.hiddenKinds.contains(s.feature)
                                     Button { if model.hiddenKinds.remove(s.feature) == nil { model.hiddenKinds.insert(s.feature) } } label: {

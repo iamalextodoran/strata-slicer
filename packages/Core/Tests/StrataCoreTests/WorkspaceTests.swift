@@ -167,6 +167,19 @@ struct WorkspaceTests {
         w.beginDrag("Move"); w.endDrag(); #expect(w.redoTitle == "Rotate")          // a click that didn't move anything
     }
 
+    @Test("⌥-dragging copies the model and moves the copy, as one step")
+    func copyDrag() throws {
+        let w = try bed(brick), before = w.scene
+        let new = w.beginCopyDrag([1])
+        for d in 1...40 { w.drag(.moveBy(x: Double(d), y: 0, z: 0), on: new) }
+        w.endDrag()
+        #expect(new.count == 1 && w.scene.models.count == 2 && w.scene.selection == Set(new))
+        let original = w.scene[1]!, copy = w.scene[new[0]]!
+        #expect(original == before[1]! && abs(copy.position.x - original.position.x - 40) < 1e-9)
+        #expect(w.undoTitle == "Copy" && w.undo() == "Copy" && w.scene.models == before.models)
+        _ = w.beginCopyDrag([1]); w.cancelDrag(); #expect(w.scene.models == before.models)
+    }
+
     @Test("Says what's wrong, and changes nothing")
     func refuses() throws {
         #expect(throws: Refusal("The bed is empty. Add a model first.")) { try bed().perform(.center) }

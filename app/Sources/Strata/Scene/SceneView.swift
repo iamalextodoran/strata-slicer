@@ -183,8 +183,12 @@ final class SceneView: NSView, CALayerDelegate {
         case .empty(let start): if hypot(p.x - start.x, p.y - start.y) > 3 { drag = .orbit; model.camera.orbit(dx: p.x - start.x, dy: p.y - start.y) }
         case .pressed(_, let hit, let start):
             guard hypot(p.x - start.x, p.y - start.y) > 3 else { break }
-            drag = .body(hit: hit, ids: w.scene.selection.sorted())
-            w.beginDrag("Move")
+            if e.modifierFlags.contains(.option) {
+                drag = .body(hit: hit, ids: w.beginCopyDrag(w.scene.selection.sorted()))
+            } else {
+                drag = .body(hit: hit, ids: w.scene.selection.sorted())
+                w.beginDrag("Move")
+            }
             mouseDragged(with: e)
         case .body(let hit, let ids):
             // slides along the bed, at the height where it was grabbed

@@ -31,7 +31,8 @@ public final class Workspace {
     private struct Step { var title: String; var before: Scene }
     private var past: [Step] = []
     private var future: [Step] = []
-    private var dragging: (title: String, before: Scene)?
+    /// before: what undo goes back to. start: what each drag step starts over from (the same, unless copies were made first).
+    private var dragging: (title: String, before: Scene, start: Scene)?
     var nextID = 1
     /// Measurements of models, kept until the model or the printer changes.
     @ObservationIgnored var measured: [String: Analysis] = [:]
@@ -121,18 +122,34 @@ public final class Workspace {
     // MARK: dragging: many small changes, one undo step
 
     /// Every `drag` starts over from how things were here, so rounding never adds up.
-    public func beginDrag(_ title: String) { endDrag(); dragging = (title, scene) }
+    public func beginDrag(_ title: String) { endDrag(); dragging = (title, scene, scene) }
+    /// ⌥-drag: copies of the models, right where they are, picked and ready to move. Copy and move are one undo step.
+    @discardableResult public func beginCopyDrag(_ ids: [Int]) -> [Int] {
+        endDrag()
+        let before = scene
+        let ids = ids.filter { scene[$0] != nil }
+        guard !ids.isEmpty, scene.models.count + ids.count <= Self.mostModels else { beginDrag("Move"); return ids }
+        var new: [Int] = []
+        for id in ids {
+            let m = scene[id]!
+            scene.models.append(m.copy(id: nextID, name: m.name))
+            new.append(nextID); nextID += 1
+        }
+        scene.selection = Set(new)
+        dragging = ("Copy", before, scene)
+        return new
+    }
 
     public func drag(_ action: Action, on ids: [Int]) {
         guard let d = dragging else { return }
-        var new = d.before
+        var new = d.start
         guard (try? Self.apply(action, to: ids, in: &new, self)) != nil else { return }
         if new != scene { scene = new }
     }
     /// For the scale handles: times its size at the start, per model and along each axis.
     public func dragScale(_ f: SIMD3<Double>, on ids: [Int]) {
         guard let d = dragging else { return }
-        var new = d.before
+        var new = d.start
         for i in new.models.indices where ids.contains(new.models[i].id) { guard (try? new.models[i].stretch(f)) != nil else { return } }
         if new != scene { scene = new }
     }

@@ -44,12 +44,12 @@ final class PretendAnthropic: ChatTransport, @unchecked Sendable {
         switch a.first {
         case "open": m.open(a.dropFirst().map { URL(filePath: $0) }); repeat { await rest(20) } while m.opening > 0; await rest(400)
         case "click": mouse(.leftMouseDown, n(1), n(2), clicks: a.count > 3 ? Int(a[3])! : 1); await rest(30); mouse(.leftMouseUp, n(1), n(2)); await rest(400)
-        case "drag", "right":
-            let r = a[0] == "right", steps = 20
-            mouse(r ? .rightMouseDown : .leftMouseDown, n(1), n(2))
-            for i in 1...steps { let t = Double(i) / Double(steps); mouse(r ? .rightMouseDragged : .leftMouseDragged, n(1) + (n(3) - n(1)) * t, n(2) + (n(4) - n(2)) * t); await rest(8) }
+        case "drag", "right", "optdrag":                            // optdrag: holding ⌥
+            let r = a[0] == "right", steps = 20, k: NSEvent.ModifierFlags = a[0] == "optdrag" ? .option : []
+            mouse(r ? .rightMouseDown : .leftMouseDown, n(1), n(2), k)
+            for i in 1...steps { let t = Double(i) / Double(steps); mouse(r ? .rightMouseDragged : .leftMouseDragged, n(1) + (n(3) - n(1)) * t, n(2) + (n(4) - n(2)) * t, k); await rest(8) }
             if a.count > 5 { await rest(100); let s = await shot(a[5], w); if s != "ok" { return s } }
-            mouse(r ? .rightMouseUp : .leftMouseUp, n(3), n(4)); await rest(300)
+            mouse(r ? .rightMouseUp : .leftMouseUp, n(3), n(4), k); await rest(300)
         case "over": w.scene?.mouseMoved(with: NSEvent.mouseEvent(with: .mouseMoved, location: NSPoint(x: n(1), y: h - n(2)), modifierFlags: [], timestamp: 0, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0)!); await rest(200)
         case "key", "menu":                                         // key t, key esc, menu z, menu shift+z
             let names = ["esc": "\u{1B}", "return": "\r", "delete": "\u{7F}", "left": "\u{F702}", "right": "\u{F703}", "up": "\u{F700}", "down": "\u{F701}", "tab": "\t"], parts = a[1].split(separator: "+").map(String.init), c = names[parts.last!] ?? (parts.contains("shift") ? parts.last!.uppercased() : parts.last!)
