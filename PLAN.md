@@ -5,7 +5,7 @@ placement and settings, shows you why, and you approve the print. Every control 
 
 Status: M0 and M1 are done. M2 to M6 are built and tested, except for live sessions with Claude Code and Codex (M2), the three
 real prints on the Ender-3 V2 (M3), runs of the AI test set with real AI apps (M4), a week of real use instead of Kiri (M5), and
-someone else installing it and printing (M6). 0.6.0 is out on GitHub. M7 is built and tested, not yet released, and the chat
+someone else installing it and printing (M6). 0.6.0 and 0.7.0 (M7) are out on GitHub. The chat
 hasn't talked to the real API yet. Last updated 2026-12-21.
 
 ## 1. What we decided
@@ -515,7 +515,7 @@ line.
   engine already has.
 - Per-model settings, support enforcers, playback of the print, more printers, in-app AI chat.
 
-**Result (built, not released):**
+**Result (released as 0.7.0 on 21 December):**
 - **New settings:** ironing (flow, spacing, speed), scarf seams, wipe at the seam, and acceleration for inner walls, top and
   infill (0 means the same as printing). "Thin walls" became **Varying line width**, and lightning infill is in the list.
   On the 20 mm cube with the V2's 800 mm/s² limit: plain 3242 s and 11.2 g. Ironing: 3637 s. Lightning with varying width:
