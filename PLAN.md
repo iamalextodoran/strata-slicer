@@ -5,7 +5,7 @@ placement and settings, shows you why, and you approve the print. Every control 
 
 Status: M0 and M1 are done. M2 to M6 are built and tested, except for live sessions with Claude Code and Codex (M2), the three
 real prints on the Ender-3 V2 (M3), runs of the AI test set with real AI apps (M4), a week of real use instead of Kiri (M5), and
-publishing: the source and releases repositories don't exist yet, so nothing is released (M6). Last updated 2026-12-21.
+someone else installing it and printing (M6). 0.6.0 is out on GitHub. M7 has started. Last updated 2026-12-21.
 
 ## 1. What we decided
 
@@ -491,12 +491,22 @@ Checks: 5 new Core tests (parsing releases and refusing drafts, prereleases, mis
 versions; real disk images with a good checksum, a wrong one, the wrong version, the wrong app and a short download; the swap,
 and putting the old one back). `tools/check-update.py` updates a copy of the app from a server on this Mac: it refuses a wrong
 checksum, downloads and checks 0.6.0 → 0.6.1 in about 1 s, puts it in with Restart and on quit, and the new copy runs. The window
-checks gained the bug report and licenses. All pass. Once, under load, an engine timing test (cancel within 600 ms) failed; alone
-it passed 3 times of 3.
+checks gained the bug report and licenses. All pass.
 
-**Not done yet:** publishing. `github.com/iamalextodoran/strata-slicer` (the source) and `strata-slicer-releases` don't exist,
-and the project isn't a git repository yet. A real update from GitHub, and the "done when", wait for that. No Developer ID either,
-so first-time users need the Terminal line.
+**Published:** the source is at `github.com/iamalextodoran/strata-slicer`, and 0.6.0 is a release of `strata-slicer-releases`
+(28 MB disk image; GitHub's SHA-256 matches the local one). A copy set to 0.5.9 found it, downloaded and checked it in 2.9 s, and
+put it in with Restart. The first release run stopped at the tests, so nothing went out until they were fixed:
+- The AI connection's socket was made under `umask(0o177)`. That's for the whole process, so a folder another thread made at the
+  same moment lost its permissions, and writing into it failed. The socket is now made normally and limited to this user between
+  `bind` and `listen`, before anyone can connect.
+- The engine cancel test sometimes canceled before the engine had the job. That's allowed, and the engine rightly stays for the
+  next job, so the test now waits for the first progress.
+- Found after the release: the installer's search for what still runs from the app also found itself, because `ps` shows `awk`'s
+  arguments differently from how they were given. Every update waited 5 s for nothing. Fixed for the next version, and
+  `check-update.py` now fails if the installer waits on anything.
+
+**Not done yet:** someone else installing and printing (the "done when"). No Developer ID, so first-time users need the Terminal
+line.
 
 ### M7: Past the fork
 - Ironing, seam control, speeds and acceleration per feature, variable-width walls, lightning infill: mostly exposing what the

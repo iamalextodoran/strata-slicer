@@ -118,14 +118,17 @@ public enum UpdateLogic {
     public static let swapScript = #"""
     pid="$1"; app="$2"; new="$3"; scratch="$4"; opener="$5"; watch="${6:-0}"
     log() { echo "$(date '+%H:%M:%S') $*"; }
-    fromApp() { ps -axww -o pid=,command= | awk -v p="$app/Contents/MacOS/" 'index($0, p) && $0 !~ /awk -v p=/ { print $1 }'; }
+    # The path goes in through the environment: on a command line, awk would find itself.
+    fromAppLines() { ps -axww -o pid=,ppid=,command= | IN="$app/Contents/MacOS/" awk 'index($0, ENVIRON["IN"])'; }
+    fromApp() { fromAppLines | awk '{ print $1 }'; }
     log "waiting for Strata ($pid) to quit"
     for _ in $(seq 1 100); do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
     kill -0 "$pid" 2>/dev/null && log "still running after 10 s; going ahead" || log "it has quit"
+    [ -n "$(fromApp)" ] && log "still running from the app: $(fromAppLines | cut -c1-200 | tr '\n' ';')"
     until=$(($(date +%s) + 5))
     while [ -n "$(fromApp)" ] && [ "$(date +%s)" -lt "$until" ]; do sleep 0.2; done
     left=$(fromApp)
-    if [ -n "$left" ]; then log "stopping what still runs from the app:" $left; kill -9 $left 2>/dev/null; sleep 0.3; fi
+    if [ -n "$left" ]; then log "stopping what still runs from the app: $(ps -o pid=,command= -p "$(echo $left | tr ' ' ,)" | tr '\n' ';')"; kill -9 $left 2>/dev/null; sleep 0.3; fi
     if mv "$app" "$scratch/previous.app"; then
       if mv "$new" "$app"; then log "new version in place"; rm -rf "$scratch/previous.app"
       else log "couldn't move the new version in; putting the old one back"; mv "$scratch/previous.app" "$app"; fi

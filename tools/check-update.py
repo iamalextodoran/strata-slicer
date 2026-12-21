@@ -88,7 +88,12 @@ try:
     check('shows Restart to update', a('dialog update') == 'update', a('update'))
     a('update restart'); a.p.wait(10)
     check('Restart puts it in', swapped(app), open(home + '/update.log').read() if os.path.exists(home + '/update.log') else 'no log')
-    log = open(home + '/update.log').read(); check('and writes down each step', 'new version in place' in log and 'done' in log, log)
+    for _ in range(40):
+        log = open(home + '/update.log').read()
+        if 'done' in log: break
+        time.sleep(0.25)
+    check('and writes down each step', 'new version in place' in log and 'done' in log, log)
+    check("and doesn't wait for anything that isn't there", 'still running' not in log and 'stopping' not in log, log)
     b = App(app, 'latest', home); s = b('update check') and b.until('upToDate', 15); check('the new one runs, and is up to date', 'upToDate' in s, s); b.quit()
 
     app = install(TMP + '/Applications')
