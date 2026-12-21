@@ -48,8 +48,8 @@ else
 fi
 command -v gh >/dev/null || problems+=("Needs the GitHub CLI (gh).")
 if command -v gh >/dev/null; then
-  [[ $(gh repo view "$SOURCE" --json visibility --jq .visibility 2>/dev/null) == PUBLIC ]] || problems+=("github.com/$SOURCE isn't there or isn't public.")
-  [[ $(gh repo view "$REPO" --json visibility --jq .visibility 2>/dev/null) == PUBLIC ]] || problems+=("github.com/$REPO isn't there or isn't public: create it, public, with tools/releases-readme.md as its README.")
+  [[ $(gh api "repos/$SOURCE" --jq .visibility 2>/dev/null) == public ]] || problems+=("github.com/$SOURCE isn't there or isn't public.")
+  [[ $(gh api "repos/$REPO" --jq .visibility 2>/dev/null) == public ]] || problems+=("github.com/$REPO isn't there or isn't public: create it, public, with tools/releases-readme.md as its README.")
 fi
 [[ -x engine/build/strata-engine ]] || problems+=("There's no engine. See engine/README.md.")
 
