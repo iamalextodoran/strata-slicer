@@ -38,6 +38,15 @@ final class AppModel: AppSide {
     var settingsForSelection = false
     @ObservationIgnored private var lastSelection: Set<Int> = []
     var showsConnect = false
+    /// The welcome, while it shows. See Onboarding.swift.
+    var onboarding: Onboarding?
+    var tourStop = 0
+    /// A printer was clicked in this welcome.
+    var choseOnboardingPrinter = false
+    /// What opens when the welcome closes.
+    var afterOnboarding: AfterOnboarding?
+    /// Skip all: once the printer is picked, the welcome closes.
+    var skippingOnboarding = false
     var dropping = false
     private(set) var opening = 0
     private(set) var message: (text: String, id: UUID, file: URL?)?
@@ -98,6 +107,8 @@ final class AppModel: AppSide {
         applyTheme()
         watchProblems(); watchPrint(); watchSlice(); watchKeep()
         if !library.broken.isEmpty { tell(library.broken.joined(separator: "\n")) }
+        // until a printer is picked, the welcome shows; after the first part, from the printer on
+        if !saved.pickedPrinter { onboarding = saved.seenTips.contains("welcome") ? .printer : .welcome }
     }
 
     // MARK: looks
@@ -493,7 +504,7 @@ final class AppModel: AppSide {
     var tipsOn = !Home.isTest
     /// Shows a tip the first time it's useful, unless another one is showing.
     func hint(_ t: Tip) {
-        guard tipsOn, tip == nil, !preferences.seenTips.contains(t.rawValue) else { return }
+        guard tipsOn, onboarding == nil, tip == nil, !preferences.seenTips.contains(t.rawValue) else { return }
         Task {
             try? await Task.sleep(for: .seconds(0.7))
             guard tip == nil, !preferences.seenTips.contains(t.rawValue) else { return }

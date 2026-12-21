@@ -25,8 +25,9 @@ quit, or right away with **Restart to update**. Never during a slice. **Strata S
 
 ## Your first print
 
-1. **Print > Printer…**: it starts as an Ender-3 V2 (220 × 220 × 180 mm, Marlin). Change the size, nozzle and start G-code to
-   match yours, or **Duplicate** it as a new printer.
+1. The first time, Strata asks which printer you have: pick it, or type in the size of one that isn't listed. The rest of the
+   welcome (filaments, a short tour, connecting an AI) can be skipped, and **Help > Welcome to Strata** brings it back. Change
+   the printer later in **Print > Printer…**, or **Duplicate** it as a new one.
 2. Drop an STL, 3MF or OBJ on the window.
 3. **Suggest** (⌘K) shows three ways to print it for a goal (balanced, strong, looks or fast), with real times and grams. **Use this** sets
    everything in one step, and ⌘Z takes it back.

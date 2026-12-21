@@ -32,6 +32,9 @@ public struct Preferences: Codable, Sendable, Equatable {
     public var seenTips: [String] = []
     /// The preview's color list is open, not just its title.
     public var colorsOpen = false
+    /// A printer was picked in the welcome. Until then the welcome shows when Strata opens. Preferences saved before there
+    /// was a welcome come from someone who already set Strata up, so it's true for them.
+    public var pickedPrinter = false
     public init() {}
 
     public init(from d: Decoder) throws {
@@ -47,6 +50,7 @@ public struct Preferences: Codable, Sendable, Equatable {
         lastUpdateCheck = try? c.decode(Date.self, forKey: .lastUpdateCheck)
         seenTips = (try? c.decode([String].self, forKey: .seenTips)) ?? []
         colorsOpen = (try? c.decode(Bool.self, forKey: .colorsOpen)) ?? false
+        pickedPrinter = (try? c.decode(Bool.self, forKey: .pickedPrinter)) ?? true
     }
     private static var file: URL { Home.folder.appending(path: "preferences.json") }
     public static func load() -> Preferences { (try? JSONDecoder().decode(Preferences.self, from: Data(contentsOf: file))) ?? Preferences() }

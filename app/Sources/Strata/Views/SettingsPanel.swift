@@ -117,7 +117,7 @@ struct ProfileBar: View {
                 Dropdown(label: "Material", items: materials) { IconView(.material, size: 13).foregroundStyle(Color.muted); Text(now.setup.material.name).lineLimit(1) }.frame(width: 100)
                 Dropdown(label: "Printer", items: printers) { IconView(.printer, size: 13).foregroundStyle(Color.muted); Text(now.setup.printer.name).lineLimit(1) }
             }
-            if model.workspace.heads.count > 1 { HeadsRow(model: model) }
+            if model.workspace.heads.count > 1 { HeadsRow(model: model).tourSpot(.heads) }
         }
     }
     private func profiles() -> [DropdownList.Item] {

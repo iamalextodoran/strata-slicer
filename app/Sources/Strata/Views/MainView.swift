@@ -7,18 +7,22 @@ struct MainView: View {
     var body: some View {
         let dock = model.preferences.showsSettings ? SettingsPanel.width : 0, side = model.showsChat ? ChatPanel.width : 0
         ZStack(alignment: .top) {
-            SceneRepresentable(model: model).padding(.top, TopBar.height).padding(.leading, dock).padding(.trailing, side)
-            overlays.padding(.top, TopBar.height).padding(.leading, dock).padding(.trailing, side)
-            if dock > 0 { HStack(spacing: 0) { SettingsPanel(model: model); Spacer(minLength: 0) }.padding(.top, TopBar.height) }
-            if model.showsChat { HStack(spacing: 0) { Spacer(minLength: 0); ChatPanel(model: model) }.padding(.top, TopBar.height).transition(.move(edge: .trailing)) }
-            TopBar(model: model)
+            ZStack(alignment: .top) {
+                SceneRepresentable(model: model).padding(.top, TopBar.height).padding(.leading, dock).padding(.trailing, side)
+                overlays.padding(.top, TopBar.height).padding(.leading, dock).padding(.trailing, side)
+                if dock > 0 { HStack(spacing: 0) { SettingsPanel(model: model).tourSpot(.settings); Spacer(minLength: 0) }.padding(.top, TopBar.height) }
+                if model.showsChat { HStack(spacing: 0) { Spacer(minLength: 0); ChatPanel(model: model) }.padding(.top, TopBar.height).transition(.move(edge: .trailing)) }
+                TopBar(model: model)
+            }
+            // the welcome goes over the window, and points at parts of it
+            .overlayPreferenceValue(TourSpots.self) { spots in GeometryReader { g in OnboardingView(model: model, spots: spots.mapValues { g[$0] }, size: g.size) } }
             if let name = model.ai.worker { WorkingFrame().accessibilityLabel("\(name) is working") }
             Dialogs(model: model)
             if model.showsConnect { ConnectView(model: model) }
             DropdownLayer()
         }
         .background(Color.surface).foregroundStyle(Color.fg).font(.system(size: 13)).ignoresSafeArea()
-        .animation(.snappy, value: model.tool).animation(.snappy, value: model.showsConnect).animation(.snappy, value: model.showsChat).animation(.snappy, value: model.ai.worker).animation(.snappy, value: model.message?.id).animation(.snappy, value: model.dialog).animation(.snappy, value: model.setups.shown)
+        .animation(.snappy, value: model.tool).animation(.snappy, value: model.showsConnect).animation(.snappy, value: model.showsChat).animation(.snappy, value: model.ai.worker).animation(.snappy, value: model.message?.id).animation(.snappy, value: model.dialog).animation(.snappy, value: model.setups.shown).animation(.easeOut(duration: 0.25), value: model.onboarding == nil)
     }
 
     private var overlays: some View {
@@ -28,10 +32,10 @@ struct MainView: View {
         // With both side panels open, the bar goes above the view buttons and gets shorter.
         let narrow = g.size.width < 880
         ZStack {
-            if model.workspace.scene.models.isEmpty { EmptyHint(model: model) }
+            if model.workspace.scene.models.isEmpty, model.onboarding == nil { EmptyHint(model: model) }
             if model.dropping { DropHint() }
             VStack(spacing: 8) { StatusPills(model: model); Spacer() }.padding(.top, 12).padding(.leading, 60).padding(.trailing, 262)
-            if !preview { HStack { ToolRail(model: model); Spacer() }.padding(.leading, 12) }
+            if !preview { HStack { ToolRail(model: model).tourSpot(.tools); Spacer() }.padding(.leading, 12) }
             if preview {
                 // the colors and the layer bar stay at the edge, out of the way of the print
                 VStack(alignment: .trailing, spacing: 10) {
@@ -54,7 +58,7 @@ struct MainView: View {
                         if !model.workspace.selected.isEmpty || model.tool?.hasHandles == false, let tool = model.tool { TransformCard(model: model, tool: tool).transition(.opacity.combined(with: .offset(y: 6))) }
                     }
                     Spacer(minLength: 0)
-                    SliceCard(model: model)
+                    SliceCard(model: model).tourSpot(.slice)
                 }
                 .frame(width: 244)
             }
@@ -83,7 +87,7 @@ struct TopBar: View {
         let w = model.workspace
         ZStack {
             Segments(all: [(AppModel.Mode.prepare, "Prepare"), (.preview, "Preview")], picked: model.mode) { if $0 == .prepare || model.drawing != nil { model.mode = $0 } else { model.slice() } }
-                .help(model.drawing == nil ? "Preview slices it first" : "Switch with Tab")
+                .help(model.drawing == nil ? "Preview slices it first" : "Switch with Tab").tourSpot(.modes)
             HStack(spacing: 4) {
                 Logo().frame(width: 22, height: 22).padding(.trailing, 2)
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
@@ -96,20 +100,23 @@ struct TopBar: View {
                 StrataButton(icon: .undo, kind: .ghost, help: w.undoTitle.map { "Undo \($0)  ⌘Z" } ?? "Nothing to undo") { model.undo() }.disabled(w.undoTitle == nil)
                 StrataButton(icon: .redo, kind: .ghost, help: w.redoTitle.map { "Redo \($0)  ⇧⌘Z" } ?? "Nothing to redo") { model.redo() }.disabled(w.redoTitle == nil)
                 StrataButton("Suggest", icon: .special, kind: .ghost, on: model.setups.shown, help: "Suggest how to print it: orientation, supports and settings  ⌘K") { if model.setups.shown { model.setups.dismiss() } else { model.suggest() } }
-                    .disabled(w.scene.models.isEmpty)
+                    .disabled(w.scene.models.isEmpty).tourSpot(.suggest)
                 Spacer()
                 if case .ready(let r) = model.updater.status {
                     StrataButton("Update", icon: .export, kind: .ghost, help: "Strata Slicer \(r.version) is ready") { model.dialog = .update }
                         .overlay(alignment: .topTrailing) { Circle().fill(Color.accent).frame(width: 7, height: 7).offset(x: -3, y: 3).allowsHitTesting(false) }
                 }
-                StrataButton("Chat", icon: .chat, kind: .ghost, on: model.showsChat, help: "Ask Claude to set up the print  ⌘J") { model.showsChat.toggle() }
-                Button { model.showsConnect.toggle() } label: {
-                    HStack(spacing: 6) {
-                        IconView(.ai, size: 14); Text("AI")
-                        Circle().fill(dot).frame(width: 7, height: 7)
+                HStack(spacing: 4) {
+                    StrataButton("Chat", icon: .chat, kind: .ghost, on: model.showsChat, help: "Ask Claude to set up the print  ⌘J") { model.showsChat.toggle() }
+                    Button { model.showsConnect.toggle() } label: {
+                        HStack(spacing: 6) {
+                            IconView(.ai, size: 14); Text("AI")
+                            Circle().fill(dot).frame(width: 7, height: 7)
+                        }
                     }
+                    .buttonStyle(StrataButtonStyle(kind: .ghost, on: model.showsConnect)).focusable(false).help(aiHelp).accessibilityLabel(aiHelp)
                 }
-                .buttonStyle(StrataButtonStyle(kind: .ghost, on: model.showsConnect)).focusable(false).help(aiHelp).accessibilityLabel(aiHelp)
+                .tourSpot(.ai)
                 StrataButton(icon: theme.icon, kind: .ghost, help: "Appearance: \(theme.name)") { model.preferences.theme = theme.next }
             }
             .padding(.leading, 78).padding(.trailing, 8)

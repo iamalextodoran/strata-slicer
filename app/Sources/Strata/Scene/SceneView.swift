@@ -284,6 +284,7 @@ final class SceneView: NSView, CALayerDelegate {
     func handleKeyDown(_ e: NSEvent) -> Bool {
         let step = e.modifierFlags.contains(.shift) ? 10.0 : 1
         if e.modifierFlags.contains(.command) { return false }
+        if model.onboarding != nil { model.onboardingKey(e); return true }     // nothing happens behind the welcome
         if model.showsConnect {                             // nothing happens behind the Connect screen
             if e.charactersIgnoringModifiers == "\u{1B}" { model.showsConnect = false }
             return true

@@ -145,6 +145,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         NSApp.windowsMenu = bar.items.last?.submenu
         menu("Help", [
             item("Strata Slicer Help") { NSWorkspace.shared.open(URL(string: "https://github.com/\(UpdateFeed.source)#readme")!) },
+            item("Welcome to Strata") { [unowned self] in model.startOnboarding() },
             item("Show Tips Again") { [unowned self] in model.showTipsAgain() },
             item("Report a Bug…") { [unowned self] in model.dialog = .bug }, line(),
             item("Licenses and Source Code") { [unowned self] in model.dialog = .licenses },

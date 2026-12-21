@@ -91,3 +91,17 @@ func fileName() throws {
     #expect(job.suggestedFileName == "0.12mm_15pct_gyroid_a-b.gcode", "\(job.suggestedFileName)")
     #expect(duration(50) == "50 s" && duration(3600) == "1 h" && duration(5100) == "1 h 25 min" && duration(2520) == "42 min")
 }
+
+@Suite("Preferences")
+struct PreferenceTests {
+    @Test("The welcome shows on a new Mac, but not for someone who used Strata before it had one")
+    func welcome() throws {
+        #expect(Preferences().pickedPrinter == false)
+        let before = try JSONDecoder().decode(Preferences.self, from: Data(#"{"theme":"dark"}"#.utf8))
+        #expect(before.pickedPrinter && before.theme == .dark)
+        var fresh = Preferences()
+        fresh.seenTips = ["welcome"]
+        let again = try JSONDecoder().decode(Preferences.self, from: JSONEncoder().encode(fresh))
+        #expect(again.pickedPrinter == false && again.seenTips == ["welcome"])
+    }
+}

@@ -234,6 +234,28 @@ try:
     check('and warms the chamber for the ASA, then turns it off', re.search(r'^M191 S60', text, re.M) and re.findall(r'^M141 S(\d+)', text, re.M)[-1:] == ['0'], re.findall(r'^M1[49]1 .*', text, re.M))
     c.quit(); a.quit()
 
+    print('Welcome')
+    a = App(theme='light', pickedPrinter=False); a('size 1280 820')
+    check('a new Mac starts with the welcome', 'onboarding welcome' in a.state, a.state); a.picture('welcome')
+    a('key return', 'key esc', 'key return'); s = a.state
+    check("the printer can't be skipped", 'onboarding printer' in s, s)
+    a('key c', 'type reator 5', 'key return'); s = a.state          # typing searches, even after Esc left the search box
+    check('typing finds a printer, Return picks it, and the bed changes behind', 'Printer: Flashforge Creator 5 Pro' in s and 'onboarding printer' in s, s); a.picture('welcome-printer')
+    a('key return'); s = a.state; check('then the filaments, a head at a time', 'onboarding filaments' in s, s); a.picture('welcome-filaments')
+    a('key return'); s = a.state; check('then the tour, from the settings', 'onboarding tour stop 1' in s, s); a.picture('welcome-tour')
+    a('key return', 'key return'); s = a.state; check('to the heads and the tools', 'onboarding tour stop 3' in s, s); a.picture('welcome-tour-tools')
+    a('key esc'); s = a.state; check('Esc skips the rest of the tour', 'onboarding ai' in s, s); a.picture('welcome-ai')
+    a('key esc'); s = a.state; check('the AI is optional too', 'onboarding done' in s and 'after none' in s, s); a.picture('welcome-done')
+    a('key return'); s = a.state; check('and then it closes, with nothing turned on', 'onboarding none' in s and 'connect false chat false' in s, s)
+    check('the printer is remembered', json.load(open(a.home + '/preferences.json')).get('pickedPrinter') is True)
+    a.quit(); b = App(home=a.home); s = b.state; check("it doesn't come back", 'onboarding none' in s and 'Flashforge' in s, s); b.quit()
+    a = App(theme='light', pickedPrinter=False)
+    a('key esc'); s = a.state; check('skipping the welcome goes straight to the printer', 'onboarding printer' in s, s)
+    a('wait 300', 'type prusa mini', 'key return', 'key return'); s = a.state
+    check('and once one is picked, it closes', 'onboarding none' in s and 'Printer: Original Prusa MINI+' in s, s); a.quit()
+    a = App(theme='light', pickedPrinter=False); a('key return'); a.quit()
+    b = App(home=a.home); s = b.state; check('quit before picking a printer, and it opens there next time', 'onboarding printer' in s, s); b.quit()
+
     print('Tips and guides')
     a = App(theme='light'); a('size 1280 820', 'tips on', f'open {model}', 'wait 900')
     check('a tip comes once a model is on the bed', a('tip') == 'tools', a('tip')); a.picture('tip')
