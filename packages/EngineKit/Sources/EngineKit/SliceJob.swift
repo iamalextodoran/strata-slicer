@@ -22,11 +22,16 @@ public struct PrintObject: Sendable, Identifiable {
     public var placement: Placement
     /// No supports where these are.
     public var supportBlockers: [PlacedMesh]
+    /// Supports where these are, even with supports off: then only there.
+    public var supportEnforcers: [PlacedMesh]
     public var layerRanges: [LayerRange]
+    /// Only what's different for this model. Its layer ranges go on top.
+    public var settings: PrintSettings
 
-    public init(id: UUID = UUID(), name: String, mesh: Mesh, placement: Placement = .init(), supportBlockers: [PlacedMesh] = [], layerRanges: [LayerRange] = []) {
+    public init(id: UUID = UUID(), name: String, mesh: Mesh, placement: Placement = .init(), supportBlockers: [PlacedMesh] = [], supportEnforcers: [PlacedMesh] = [],
+                layerRanges: [LayerRange] = [], settings: PrintSettings = .init()) {
         self.id = id; self.name = name; self.mesh = mesh; self.placement = placement
-        self.supportBlockers = supportBlockers; self.layerRanges = layerRanges
+        self.supportBlockers = supportBlockers; self.supportEnforcers = supportEnforcers; self.layerRanges = layerRanges; self.settings = settings
     }
 }
 
@@ -89,6 +94,8 @@ public struct Printer: Sendable, Equatable, Codable {
     public var pauseGcode: [String]
     /// For a filament change.
     public var filamentGcode: [String]
+    /// How far past the printable area the nozzle can go, in mm, for purge lines at the edge. 0 for most printers.
+    public var beyondBed: Double = 0
 
     /// What the printer's firmware allows. Used to work out the print time.
     public struct MotionLimits: Sendable, Equatable, Codable {
@@ -110,7 +117,7 @@ public struct Printer: Sendable, Equatable, Codable {
 
     private enum CodingKeys: String, CodingKey {
         case name, width, depth, height, nozzle, filamentDiameter, maxNozzleTemp, maxBedTemp, retraction, retractionSpeed, retractionMinTravel, limits
-        case startGcode, endGcode, layerGcode, pauseGcode, filamentGcode
+        case startGcode, endGcode, layerGcode, pauseGcode, filamentGcode, beyondBed
     }
     /// Printers saved before there was a filament change get M600.
     public init(from d: Decoder) throws {
@@ -122,6 +129,7 @@ public struct Printer: Sendable, Equatable, Codable {
                   startGcode: try c.decode([String].self, forKey: .startGcode), endGcode: try c.decode([String].self, forKey: .endGcode),
                   layerGcode: try c.decodeIfPresent([String].self, forKey: .layerGcode) ?? [], pauseGcode: try c.decode([String].self, forKey: .pauseGcode),
                   filamentGcode: try c.decodeIfPresent([String].self, forKey: .filamentGcode) ?? ["M600"])
+        beyondBed = try c.decodeIfPresent(Double.self, forKey: .beyondBed) ?? 0
     }
 }
 

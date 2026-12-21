@@ -50,6 +50,36 @@ struct BedToolTests {
         #expect(w.scene[1]?.blockers.count == 1)
     }
 
+    @Test("Settings for one model: checked, undone, kept through merge, and sent with it")
+    func modelSettings() throws {
+        let w = try bed(.box(20, 20, 20), .box(10, 10, 10))
+        try w.setModelSettings(["walls": .number(6), "infill": .number(40)], on: [1])
+        #expect(w.undoTitle == "Change 2 Settings for Model 1")
+        #expect(w.scene[1]?.settings.changed == ["walls": .number(6), "infill": .number(40)] && w.scene[2]?.settings.changed.isEmpty == true)
+        #expect(try w.job().objects[0].settings.changed["walls"] == .number(6) && w.job().objects[1].settings.changed.isEmpty)
+
+        #expect(throws: Refusal("Travel is the same for every model, so change it for the whole print.")) { try w.setModelSettings(["travelSpeed": .number(80)], on: [1]) }
+        #expect(throws: Refusal.self) { try w.setModelSettings(["walls": .number(-1)], on: [1]) }
+        #expect(throws: Refusal.self) { try w.setModelSettings(["layerHeight": .number(0.6)], on: [1]) }       // too thick for a 0.4 mm nozzle
+        #expect(throws: Refusal.self) { try w.setModelSettings(["walls": .number(4)], on: [9]) }
+
+        try w.setModelSettings(["walls": nil], on: [1])
+        #expect(w.scene[1]?.settings.changed == ["infill": .number(40)] && w.undoTitle == "Reset Walls for Model 1")
+        w.undo()
+        #expect(w.scene[1]?.settings.changed["walls"] == .number(6))
+
+        try w.addBox(.enforcer, at: try #require(w.scene[2]).bounds.center, on: 2)
+        #expect(w.undoTitle == "Add Supports Here" && w.scene[2]?.enforcers.count == 1)
+        let merged = try w.merge([1, 2])
+        #expect(w.scene[merged]?.settings.changed["walls"] == .number(6) && w.scene[merged]?.enforcers.count == 1)
+        #expect(try w.job().objects[0].supportEnforcers.count == 1)
+        try w.clearModelSettings(on: [merged])
+        #expect(w.scene[merged]?.settings.changed.isEmpty == true)
+        #expect(throws: Refusal.self) { try w.clearModelSettings(on: [merged]) }
+        try w.removeAllBoxes(.enforcer)
+        #expect(w.scene[merged]?.enforcers.isEmpty == true)
+    }
+
     @Test("Pauses and filament changes go in by height, and only below the top")
     func pauses() throws {
         let w = try bed(.box(20, 20, 20))
@@ -194,6 +224,8 @@ struct KeptTests {
         try w.addBlocker(at: try #require(w.scene[1]).bounds.center, on: 1)
         try w.addPause(z: 10, kind: .filament)
         try w.setRange(from: 0, to: 5, values: ["infill": .number(50)])
+        try w.addBox(.enforcer, at: try #require(w.scene[2]).bounds.center, on: 2)
+        try w.setModelSettings(["walls": .number(6)], on: [2])
         let kept = Kept(folder: f)
         kept.keep(w.scene); kept.flush()
 
@@ -201,7 +233,7 @@ struct KeptTests {
         back.restore(Kept(folder: f))
         #expect(back.scene.models.count == 2 && back.undoTitle == nil)
         for (x, y) in zip(w.scene.models, back.scene.models) {
-            #expect(x.name == y.name && x.mesh.id == y.mesh.id && x.placement == y.placement && x.blockers == y.blockers)
+            #expect(x.name == y.name && x.mesh.id == y.mesh.id && x.placement == y.placement && x.blockers == y.blockers && x.enforcers == y.enforcers && x.settings == y.settings)
         }
         #expect(back.scene.pauses == w.scene.pauses && back.scene.ranges == w.scene.ranges)
         try back.perform(.duplicate(count: 1), on: [1])
@@ -226,6 +258,16 @@ struct BedToolAITests {
         let blocked = try await r.run("edit_models", ["action": "block_supports", "models": .array([.number(Double(id))]), "boxes": [box]]).text
         #expect(blocked.contains("1 support blocker") && blocked.contains("Supports are off"))
         #expect(try await r.run("get_workspace", [:]).text.contains("support blockers: x"))
+        let enforced = try await r.run("edit_models", ["action": "enforce_supports", "models": .array([.number(Double(id))]), "boxes": [box]]).text
+        #expect(enforced.contains("1 support enforcer") && enforced.contains("they grow only there"))
+
+        let own = try await r.run("edit_models", ["action": "model_settings", "models": .array([.number(Double(id))]), "changes": ["walls=5", "infill=30 %"]]).text
+        #expect(own.contains("its own settings: infill=30, walls=5"), "\(own)")
+        await #expect(throws: Refusal.self) { try await r.run("edit_models", ["action": "model_settings", "changes": ["travelSpeed=90"]]) }
+        _ = try await r.run("edit_models", ["action": "model_settings", "models": .array([.number(Double(id))]), "changes": ["walls="]])
+        #expect(w.scene[id]?.settings.changed == ["infill": .number(30)])
+        _ = try await r.run("edit_models", ["action": "model_settings", "models": .array([.number(Double(id))]), "changes": []])
+        #expect(w.scene[id]?.settings.changed.isEmpty == true)
 
         let paused = try await r.run("layer_changes", ["action": "add_pause", "kind": "filament", "z_mm": 12]).text
         #expect(paused.contains("Filament change at 12 mm"))

@@ -47,7 +47,22 @@ public final class AIControl {
     public func stop() { stopped = true; worker = nil; stopWork() }
     public func allowAgain() { stopped = false }
 
-    private func stopWork() { for s in sessions.values { for t in s.running.values { t.cancel() } } }
+    private func stopWork() { for s in sessions.values { for t in s.running.values { t.cancel() } }; for t in inside.values { t.cancel() } }
+    /// Tool calls from Strata's own chat, so Stop reaches them too.
+    private var inside: [UUID: Task<Answer, Never>] = [:]
+
+    public struct Answer: Sendable { public var content: [ToolContent], failed: Bool }
+
+    /// For Strata's own chat: the same rules, the same turns and the same frame as an AI app on the socket.
+    public func use(_ tool: String, _ arguments: [String: JSON], as name: String) async -> Answer {
+        let before = last, id = UUID()
+        let task = Task { await before?.value; return await gate(tool, arguments, name) }
+        inside[id] = task
+        last = Task { _ = await task.value }
+        let a = await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
+        inside[id] = nil
+        return a
+    }
 
     private func leave(_ id: UUID) {
         guard let s = sessions.removeValue(forKey: id) else { return }
@@ -63,26 +78,26 @@ public final class AIControl {
         let before = last
         let task = Task {
             await before?.value
-            let reply = await answer(call, tool, r.arguments ?? [:], session.name, id)
-            session.channel.send(reply)
+            if isOn && !stopped { sessions[id]?.used = true }
+            let a = await gate(tool, r.arguments ?? [:], session.name)
+            session.channel.send(Link.Reply(id: call, a.content, failed: a.failed))
             sessions[id]?.running[call] = nil
         }
         sessions[id]?.running[call] = task
         last = task
     }
 
-    private func answer(_ call: Int, _ tool: String, _ arguments: [String: JSON], _ name: String, _ id: UUID) async -> Link.Reply {
-        func no(_ text: String) -> Link.Reply { Link.Reply(id: call, [.text(text)], failed: true) }
+    private func gate(_ tool: String, _ arguments: [String: JSON], _ name: String) async -> Answer {
+        func no(_ text: String) -> Answer { Answer(content: [.text(text)], failed: true) }
         guard isOn else { return no("AI control is off in Strata. Only the user can turn it on: ask them to click the AI button at the top right of Strata's window and switch on \"Let AI apps use Strata\".") }
         guard !stopped else { return no("The user pressed Stop in Strata. Don't try again: ask them what they'd like. They can let you continue in Strata's window.") }
         if Task.isCancelled { return no("Canceled.") }
-        sessions[id]?.used = true
         let changes = ToolSpec.all.first { $0.name == tool }.map { !$0.readOnly } ?? false
         if changes { worker = name; doing = Self.words(tool, arguments); settle() }
         do {
             let content = try await runner.run(tool, arguments)
             answered += 1
-            return Link.Reply(id: call, content)
+            return Answer(content: content, failed: false)
         } catch is CancellationError { return no(stopped ? "The user pressed Stop in Strata. Nothing was changed." : "Canceled. Nothing was changed.")
         } catch { return no(error.localizedDescription) }
     }

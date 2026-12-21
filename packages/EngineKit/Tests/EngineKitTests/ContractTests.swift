@@ -142,6 +142,14 @@ struct ChangeTests {
         try await compare(job([cube(x: 150, y: 150)]), "first object removed")
         try await compare(job([ranged]), "a layer range")
         try await compare(job([object]), "the layer range removed")
+        var own = object
+        if try await engine.capabilities().features.contains(.modelSettings) { own.settings = PrintSettings(["walls": .number(5), "infill": .number(50)]) }
+        try await compare(job([own]), "a model's own settings")
+        try await compare(job([object]), "its own settings removed")
+        var enforced = object
+        if try await engine.capabilities().features.contains(.supportEnforcers) { enforced.supportEnforcers = [PlacedMesh(mesh: .box(10, 30, 12), placement: Placement(x: 110, y: 90))] }
+        try await compare(job([enforced]), "an enforcer")
+        try await compare(job([object]), "the enforcer removed")
     }
 
     @Test("Every setting it supports changes the print", arguments: TestEngine.all)
@@ -172,6 +180,10 @@ struct ChangeTests {
     static let needs: [String: [String: SettingValue]] = [
         "brimWidth": ["adhesion": .choice("brim")], "brimGap": ["adhesion": .choice("brim")], "raftLayers": ["adhesion": .choice("raft")],
         "supportSpacing": ["supportType": .choice("normal")],
+        "ironingFlow": ["ironing": .choice("topSurfaces")], "ironingSpacing": ["ironing": .choice("topSurfaces")], "ironingSpeed": ["ironing": .choice("topSurfaces")],
+        // 0 is "the same as Printing", and a little above 0 rounds to nothing
+        "innerWallAcceleration": ["innerWallAcceleration": .number(300)], "infillAcceleration": ["infillAcceleration": .number(300)],
+        "topAcceleration": ["topAcceleration": .number(300)],
     ]
     /// For choices, every other one: that catches a choice the engine doesn't know.
     static func others(_ s: Setting, _ now: SettingValue) -> [SettingValue] {
@@ -285,7 +297,31 @@ struct ControlTests {
                 blocked.supportBlockers = [PlacedMesh(mesh: .box(40, 40, 14), placement: Placement(x: 85, y: 85))]
                 #expect(try await engine.result(of: job([blocked], on)).length(.support, .supportInterface) == 0)
             }
+            if features.contains(.supportEnforcers) {
+                // supports off: only under the enforcer, which covers the far half of the overhang
+                var enforced = table()
+                enforced.supportEnforcers = [PlacedMesh(mesh: .box(10, 30, 12), placement: Placement(x: 110, y: 90))]
+                let some = try await engine.result(of: job([enforced], ["supportType": .choice(type)])).length(.support, .supportInterface)
+                #expect(some > 50 && some < with.length(.support, .supportInterface) * 0.8, "\(type): \(some) against \(with.length(.support, .supportInterface))")
+            }
         }
+    }
+
+    @Test("A model's own settings change only that model", arguments: TestEngine.all)
+    func modelSettings(_ which: TestEngine) async throws {
+        let engine = which.make()
+        guard try await engine.capabilities().features.contains(.modelSettings) else { return }
+        var b = cube(20, x: 130)
+        b.settings = PrintSettings(["infill": .number(60), "layerHeight": .number(0.1)])
+        let r = try await engine.result(of: job([cube(20, x: 60), b], ["infill": .number(10)]))
+        func infill(_ x: ClosedRange<Float>) -> Double {
+            r.path.withPoints { p in p.indices.dropFirst().reduce(0) { x.contains(p[$1].x) && p[$1].extrudes && p[$1].feature == Feature.infill.rawValue ? $0 + Double(hypotf(p[$1].x - p[$1 - 1].x, p[$1].y - p[$1 - 1].y)) : $0 } }
+        }
+        #expect(infill(130...150) > infill(60...80) * 3, "\(infill(130...150)) against \(infill(60...80))")
+        #expect((195...205).contains(r.layers.count), "\(r.layers.count) layers")
+        // what the whole print does once can't be one model's
+        b.settings = PrintSettings(["travelSpeed": .number(80)])
+        #expect(job([b]).problems.contains("Travel is the same for every model."))
     }
 
     @Test("Layer ranges change only their layers", arguments: TestEngine.all)

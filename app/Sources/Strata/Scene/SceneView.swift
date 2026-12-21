@@ -139,15 +139,15 @@ final class SceneView: NSView, CALayerDelegate {
             let ray = model.camera.ray(p, in: size), hit = model(at: p)
             var box: (model: Int, index: Int, distance: Double)?
             for m in model.workspace.scene.models {
-                for (i, b) in m.placedBlockers.enumerated() { if let d = pickBox(b.placement, ray), d < box?.distance ?? .infinity { box = (m.id, i, d) } }
+                for (i, b) in m.placed(model.boxKind).enumerated() { if let d = pickBox(b.placement, ray), d < box?.distance ?? .infinity { box = (m.id, i, d) } }
             }
             if let box, box.distance <= (hit.map { simd_distance($0.point, ray.origin) } ?? .infinity) + 0.01 {
-                model.attempt { try model.workspace.removeBlocker(box.index, on: box.model) }
+                model.attempt { try model.workspace.removeBox(model.boxKind, box.index, on: box.model) }
                 drag = .none
                 return
             }
             if let hit {
-                model.attempt { try model.workspace.addBlocker(at: hit.point, size: model.blockerSize, on: hit.id) }
+                model.attempt { try model.workspace.addBox(model.boxKind, at: hit.point, size: model.blockerSize, on: hit.id) }
                 drag = .none
                 return
             }
@@ -279,6 +279,7 @@ final class SceneView: NSView, CALayerDelegate {
             default: break
             }
             if e.charactersIgnoringModifiers == "\u{1B}" { model.mode = .prepare; return true }
+            if e.charactersIgnoringModifiers?.lowercased() == "p" { model.togglePlay(); return true }
         }
         switch e.specialKey {
         case .leftArrow: nudge(-step, 0); return true

@@ -4,6 +4,19 @@ import Render
 import StrataCore
 import SwiftUI
 
+/// Answers the first question with a look at the workspace, and everything else with words.
+final class PretendAnthropic: ChatTransport, @unchecked Sendable {
+    private var asked = 0
+    func send(_ body: Data, key: String, headers: [String: String]) async throws -> (status: Int, body: Data, retryAfter: Double?) {
+        asked += 1
+        try await Task.sleep(for: .milliseconds(100))
+        let reply: JSON = asked == 1
+            ? ["content": [["type": "text", "text": "Let me look."], ["type": "tool_use", "id": "t1", "name": "get_workspace", "input": [:]]], "stop_reason": "tool_use"]
+            : ["content": [["type": "text", "text": "There's **one model** on the bed."]], "stop_reason": "end_turn"]
+        return (200, try JSONEncoder().encode(reply), nil)
+    }
+}
+
 /// Only in the test build (tools/build-app.sh --checks): reads commands from stdin, uses real mouse and key events, and takes pictures of the window.
 @MainActor enum Checks {
     static func start(_ app: AppDelegate) {
@@ -76,7 +89,7 @@ import SwiftUI
             while CACurrentMediaTime() - start < 30, x.working || (x.isCurrent && x.trials.count < x.list.filter(\.fits).count && x.failure == nil) { await rest(20) }
             guard x.shown else { return "hidden" }
             return x.list.map { s in "\(s.id) \(s.title)" + (x.trials[s.id].map { " \(Int($0.printTime)) s \(short($0.grams, digits: 1)) g" } ?? "") }.joined(separator: " | ") + (x.failure.map { " | failed: \($0)" } ?? "")
-        case "state": return m.tools.describe().replacingOccurrences(of: "\n", with: " | ") + " | tool \(m.tool?.rawValue ?? "none") | camera turn \(short(m.camera.turn)) tilt \(short(m.camera.tilt)) distance \(short(m.camera.distance)) | worker \(m.ai.worker ?? "none") | mode \(m.mode) layers \(m.layers.lowerBound + 1)-\(m.layers.upperBound + 1) points \(m.points.map(String.init) ?? "all") color \(m.pathColor.rawValue) hidden \(m.hiddenKinds.map(\.title).sorted()) travel \(m.showsTravel) | dialog \(m.dialog.map { "\($0)" } ?? "none") | question \(m.question?.text.replacingOccurrences(of: "\n", with: " ") ?? "none") | changed \(m.now.changed.sorted()) | message \(m.message?.text ?? "none")"
+        case "state": return m.tools.describe().replacingOccurrences(of: "\n", with: " | ") + " | tool \(m.tool?.rawValue ?? "none") | camera turn \(short(m.camera.turn)) tilt \(short(m.camera.tilt)) distance \(short(m.camera.distance)) | worker \(m.ai.worker ?? "none") | mode \(m.mode) layers \(m.layers.lowerBound + 1)-\(m.layers.upperBound + 1) points \(m.points.map(String.init) ?? "all") color \(m.pathColor.rawValue) hidden \(m.hiddenKinds.map(\.title).sorted()) travel \(m.showsTravel) | dialog \(m.dialog.map { "\($0)" } ?? "none") | question \(m.question?.text.replacingOccurrences(of: "\n", with: " ") ?? "none") | changed \(m.now.changed.sorted()) | message \(m.message?.text ?? "none") | playing \(m.playing) | scope \(m.scopedModels.map(\.name)) | boxes \(m.boxKind.rawValue)"
         case "frames":                                               // turns the view for a few seconds and counts
             guard let s = w.scene else { return "no view" }
             let before = s.framesDrawn, start = CACurrentMediaTime()
@@ -98,6 +111,21 @@ import SwiftUI
             return "\(m.updater.status)"
         case "dialog": m.dialog = a[1] == "none" ? nil : [AppModel.Dialog.update, .licenses, .bug].first { "\($0)" == a[1] }; await rest(300); return "\(m.dialog.map { "\($0)" } ?? "none")"
         case "report": return BugReport.facts(m).replacingOccurrences(of: "\n", with: " | ")
+        case "play": if a.count > 1 { m.playSpeed = Double(a[1])! }; m.togglePlay(); await rest(50); return "playing \(m.playing)"
+        case "playhead": return m.shownTime.map { "\(Int($0.now)) of \(Int($0.total))" } ?? "no timeline"
+        case "scope": m.settingsForSelection = a[1] == "model"; await rest(100); return "scope \(m.scopedModels.map(\.name))"
+        case "chat":
+            // A pretend Anthropic: Claude looks at what's open, then answers. No key or network is used.
+            switch a[1] {
+            case "open": m.showsChat = true; await rest(300); return "chat open \(m.showsChat) key \(m.chat.hasKey)"
+            case "key": try? m.chat.setKey(a.count > 2 ? a[2] : nil); await rest(100); return "key \(m.chat.hasKey)"
+            case "fake":
+                m.chat.transport = PretendAnthropic(); return "pretend"
+            default:
+                m.chat.send(a.dropFirst().joined(separator: " ")); await m.chat.finish(); await rest(200)
+                return m.chat.lines.map { "\($0.kind): \($0.text)" }.joined(separator: " | ")
+            }
+        case "boxes": m.boxKind = a[1] == "enforcer" ? .enforcer : .blocker; await rest(50)
         case "quit": NSApp.terminate(nil)
         default: return "?"
         }

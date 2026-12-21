@@ -48,7 +48,9 @@ public struct Picture: Sendable {
     public var boxes: [Box3] = []
     public struct Box3: Sendable {
         public var placement: Placement, lit: Bool
-        public init(placement: Placement, lit: Bool = false) { self.placement = placement; self.lit = lit }
+        /// Red for blockers, green for enforcers.
+        public var color: UInt32
+        public init(placement: Placement, lit: Bool = false, color: UInt32 = 0xE5484D) { self.placement = placement; self.lit = lit; self.color = color }
     }
     public init(bed: SIMD3<Double>, items: [Item], look: Look, handles: Handles? = nil, showsSpace: Bool = false) {
         self.bed = bed; self.items = items; self.look = look; self.handles = handles; self.showsSpace = showsSpace

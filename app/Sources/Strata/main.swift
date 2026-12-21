@@ -123,7 +123,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         ]
         menu("Model", actions)
         menu("Print", [
-            item("Suggest Setups", "k", can: some) { [unowned self] in model.suggest() }, line(),
+            item("Suggest Setups", "k", can: some) { [unowned self] in model.suggest() },
+            item("Chat with Claude", "j") { [unowned self] in model.showsChat.toggle() }, line(),
             item("Save Profile", "s", can: { [unowned self] in model.now.isChanged }) { [unowned self] in model.saveProfile() },
             item("Save Profile As…", "S", [.command, .shift]) { [unowned self] in model.dialog = .saveProfile },
             item("Reset to the Profile", can: { [unowned self] in model.now.isChanged }) { [unowned self] in model.resetSettings() }, line(),

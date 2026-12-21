@@ -48,6 +48,9 @@ public struct Setting: Sendable, Identifiable {
     public var simple = false
     /// Can be different in a range of layers.
     public var perLayer = false
+    /// Can be different for one model. Not what's done once for the whole print, like travel, the first layer or the skirt.
+    public var perModel: Bool { group != .acceleration && group != .travel && !Self.wholePrint.contains(id) }
+    static let wholePrint: Set<String> = ["firstLayerHeight", "firstLayerLineWidth", "skirtLoops", "skirtDistance", "firstLayerSpeed", "firstLayerInfillSpeed", "travelSpeed", "vase"]
 
     /// Says what's wrong with a value, or nil if it's fine.
     public func problem(with value: SettingValue) -> String? {

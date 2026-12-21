@@ -151,7 +151,7 @@ public final class ToolRunner {
 
     /// merge, split, replace, simplify and block_supports.
     private func reshape(_ name: String, _ a: Arguments, _ ids: [Int]?) async throws -> String {
-        let uses = ["merge": [String](), "split": [], "replace": ["file"], "simplify": ["triangles"], "block_supports": ["boxes"]][name]!
+        let uses = ["merge": [String](), "split": [], "replace": ["file"], "simplify": ["triangles"], "block_supports": ["boxes"], "enforce_supports": ["boxes"], "model_settings": ["changes"]][name]!
         for i in a.tool.inputs where a.has(i.name) && !(uses + ["action", "models"]).contains(i.name) {
             throw Refusal("\(name) doesn't use \(i.name). \(uses.isEmpty ? "It needs nothing else." : "It uses: \(uses.joined(separator: ", ")).")")
         }
@@ -160,6 +160,19 @@ public final class ToolRunner {
         if name == "merge" {
             let id = try workspace.merge(list)
             return "Merged into one model. undo takes it apart again.\n" + lines([id])
+        }
+        if name == "model_settings" {
+            let changes = try a.changes("changes")
+            if changes.isEmpty {
+                try workspace.clearModelSettings(on: list)
+                return "Back to the print's settings.\n" + lines(list)
+            }
+            let clear = changes.filter { $0.value.trimmingCharacters(in: .whitespaces).isEmpty }, set = changes.filter { !$0.value.trimmingCharacters(in: .whitespaces).isEmpty }
+            var values: [String: SettingValue?] = try parse(set, Workspace.settings).mapValues { $0 }
+            for c in clear { values[try named(c.name, Workspace.settings).id] = .some(nil) }
+            if let no = values.keys.sorted().first(where: { id in !usable.contains { $0.id == id } }) { throw Refusal("This engine doesn't have \(no).") }
+            try workspace.setModelSettings(values, on: list)
+            return "Changed for \(list.count == 1 ? "this model" : "these models") only. Slice again to see it.\n" + lines(list)
         }
         guard list.count == 1 else { throw Refusal("\(name) works on one model at a time. Say which in models.") }
         let id = list[0]
@@ -180,10 +193,13 @@ public final class ToolRunner {
             try await workspace.simplify(id, to: n)
             return "Simplified from \(before) to \(workspace.scene[id]!.mesh.triangleCount) triangles.\n" + lines([id])
         default:
-            guard let boxes = try a.boxes("boxes") else { throw Refusal("block_supports needs boxes. [] removes them all.") }
-            try workspace.setBlockers(boxes, on: id)
-            let note = workspace.isOn("supports") ? "" : " Supports are off, so they do nothing until supports are on."
-            return (boxes.isEmpty ? "No support blockers on it now." : "\(boxes.count) support blocker\(boxes.count == 1 ? "" : "s") on it now.") + note + "\n" + lines([id])
+            let kind: SupportBox = name == "block_supports" ? .blocker : .enforcer
+            guard let boxes = try a.boxes("boxes") else { throw Refusal("\(name) needs boxes. [] removes them all.") }
+            try workspace.setBoxes(boxes, kind: kind, on: id)
+            let on = workspace.scene[id].map { m in m.settings["supports"] ?? workspace.setup.settings["supports"] } == .toggle(true)
+            let note = boxes.isEmpty ? "" : kind == .blocker ? (on ? "" : " Supports are off, so they do nothing until supports are on.")
+                : (on ? " Supports grow there as well as where they're needed anyway." : " Supports are off, so they grow only there.")
+            return (boxes.isEmpty ? "No \(kind.name)s on it now." : "\(boxes.count) \(kind.name)\(boxes.count == 1 ? "" : "s") on it now.") + note + "\n" + lines([id])
         }
     }
 
@@ -249,7 +265,7 @@ public final class ToolRunner {
 
     private func edit(_ a: Arguments) async throws -> String {
         let ids = try a.wholes("models"), name = try a.choice("action")!
-        if ["merge", "split", "replace", "simplify", "block_supports"].contains(name) {
+        if ["merge", "split", "replace", "simplify", "block_supports", "enforce_supports", "model_settings"].contains(name) {
             if let ids, ids.isEmpty { throw Refusal("models is empty. Give model numbers, or leave it out.") }
             return try await reshape(name, a, ids)
         }
@@ -603,6 +619,8 @@ public final class ToolRunner {
         if simd_reduce_max(abs(k - 1)) > 0.0005 { t += k.max() - k.min() < 0.0005 ? ", scaled to \(short(k.x * 100, digits: 1)) %" : ", scaled to \(short(k.x * 100, digits: 1)) × \(short(k.y * 100, digits: 1)) × \(short(k.z * 100, digits: 1)) %" }
         if m.isMirrored { t += ", mirrored" }
         if !m.blockers.isEmpty { t += ", support blockers: " + m.blockerBounds.map { b in "x \(short(b.center.x)) y \(short(b.center.y)) z \(short(b.min.z)), \(short(b.size.x)) × \(short(b.size.y)) × \(short(b.size.z)) mm" }.joined(separator: "; ") }
+        if !m.enforcers.isEmpty { t += ", support enforcers: " + m.bounds(.enforcer).map { b in "x \(short(b.center.x)) y \(short(b.center.y)) z \(short(b.min.z)), \(short(b.size.x)) × \(short(b.size.y)) × \(short(b.size.z)) mm" }.joined(separator: "; ") }
+        if !m.settings.changed.isEmpty { t += ", its own settings: " + m.settings.changed.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: ", ") }
         if workspace.scene.selection.contains(m.id) { t += ", selected" }
         return t
     }

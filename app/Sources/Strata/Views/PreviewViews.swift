@@ -185,18 +185,36 @@ struct LayerBar: View {
 /// Follows the nozzle through the top layer.
 struct MoveBar: View {
     let model: AppModel
+    /// Where there's little room: only the time it has got to.
+    var compact = false
     var body: some View {
         if let d = model.drawing {
             let count = d.layers[min(model.layers.upperBound, d.layers.count - 1)].pointCount, n = model.points ?? count
             Card(radius: 10) {
                 HStack(spacing: 10) {
-                    IconView(.travel, size: 14).foregroundStyle(Color.muted)
+                    Button { model.togglePlay() } label: { IconView(model.playing ? .pause : .play, size: 14).foregroundStyle(model.timeline == nil ? Color.muted : .accent).frame(width: 22, height: 22).contentShape(Rectangle()) }
+                        .buttonStyle(.plain).focusable(false).disabled(model.timeline == nil).help(model.playing ? "Pause  P" : "Play the print  P").accessibilityLabel(model.playing ? "Pause" : "Play the print")
+                    Dropdown(label: "Playback speed", height: 24, items: { [1.0, 5, 20, 100, 500].enumerated().map { i, v in .init(id: i, title: "\(Int(v))×", icon: nil, picked: model.playSpeed == v) { model.playSpeed = v } } }) {
+                        Text("\(Int(model.playSpeed))×").font(.system(size: 11)).monospacedDigit()
+                    }
+                    .frame(width: 64).help("How much faster than the printer")
                     StrataSlider(label: "Position in the layer", value: Double(n), range: 1...Double(max(2, count)), step: 1) { v, _ in model.points = Int(v) >= count ? nil : Int(v) }
-                    Text(model.points == nil ? "Whole layer" : "\(n) of \(count)").font(.system(size: 11)).monospacedDigit().foregroundStyle(Color.muted).frame(width: 92, alignment: .trailing)
+                    if let t = model.shownTime {
+                        Text(compact ? clock(t.now) : "\(clock(t.now)) of \(clock(t.total))").font(.system(size: 11)).monospacedDigit().foregroundStyle(Color.muted).frame(width: compact ? 56 : 118, alignment: .trailing)
+                            .help(model.points == nil ? "Whole layer" : "Line \(n) of \(count)")
+                    } else {
+                        Text(model.points == nil ? "Whole layer" : "\(n) of \(count)").font(.system(size: 11)).monospacedDigit().foregroundStyle(Color.muted).frame(width: 92, alignment: .trailing)
+                    }
                 }
                 .padding(.horizontal, 12).frame(height: 36)
             }
-            .frame(maxWidth: 420).help("← and → move one line, with ⇧ ten")
+            .frame(maxWidth: 520).help("← and → move one line, with ⇧ ten. P plays the print.")
         }
     }
+}
+
+/// 1:02:03, or 2:03 under an hour.
+func clock(_ seconds: Double) -> String {
+    let s = Int(max(0, seconds).rounded()), h = s / 3600, m = s / 60 % 60
+    return h > 0 ? String(format: "%d:%02d:%02d", h, m, s % 60) : String(format: "%d:%02d", m, s % 60)
 }

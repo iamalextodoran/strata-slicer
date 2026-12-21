@@ -3,7 +3,8 @@
 cd "$(dirname "$0")/.."
 places=()
 for p in app packages tests; do [[ -d $p ]] && places+=("$p"); done
-if grep -rniE 'orca|slic3r|prusa|bambu' "${places[@]}" --include='*.swift' --include='*.h' --include='*.c' --include='*.metal' --include='*.json' --include='*.md' --exclude-dir=.build --exclude-dir=build; then
+if grep -rniE 'orca|slic3r|prusa|bambu' "${places[@]}" --include='*.swift' --include='*.h' --include='*.c' --include='*.metal' --include='*.json' --include='*.md' --exclude-dir=.build --exclude-dir=build \
+    --exclude-dir=printers; then        # printer makers' names, like Original Prusa, are fine there
   echo "✗ The lines above mention the engine outside engine/."
   exit 1
 fi

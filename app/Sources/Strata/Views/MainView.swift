@@ -5,11 +5,12 @@ import SwiftUI
 struct MainView: View {
     let model: AppModel
     var body: some View {
-        let dock = model.preferences.showsSettings ? SettingsPanel.width : 0
+        let dock = model.preferences.showsSettings ? SettingsPanel.width : 0, side = model.showsChat ? ChatPanel.width : 0
         ZStack(alignment: .top) {
-            SceneRepresentable(model: model).padding(.top, TopBar.height).padding(.leading, dock)
-            overlays.padding(.top, TopBar.height).padding(.leading, dock)
+            SceneRepresentable(model: model).padding(.top, TopBar.height).padding(.leading, dock).padding(.trailing, side)
+            overlays.padding(.top, TopBar.height).padding(.leading, dock).padding(.trailing, side)
             if dock > 0 { HStack(spacing: 0) { SettingsPanel(model: model); Spacer(minLength: 0) }.padding(.top, TopBar.height) }
+            if model.showsChat { HStack(spacing: 0) { Spacer(minLength: 0); ChatPanel(model: model) }.padding(.top, TopBar.height).transition(.move(edge: .trailing)) }
             TopBar(model: model)
             if let name = model.ai.worker { WorkingFrame().accessibilityLabel("\(name) is working") }
             Dialogs(model: model)
@@ -17,12 +18,16 @@ struct MainView: View {
             DropdownLayer()
         }
         .background(Color.surface).foregroundStyle(Color.fg).font(.system(size: 13)).ignoresSafeArea()
-        .animation(.snappy, value: model.tool).animation(.snappy, value: model.showsConnect).animation(.snappy, value: model.ai.worker).animation(.snappy, value: model.message?.id).animation(.snappy, value: model.dialog).animation(.snappy, value: model.setups.shown)
+        .animation(.snappy, value: model.tool).animation(.snappy, value: model.showsConnect).animation(.snappy, value: model.showsChat).animation(.snappy, value: model.ai.worker).animation(.snappy, value: model.message?.id).animation(.snappy, value: model.dialog).animation(.snappy, value: model.setups.shown)
     }
 
     private var overlays: some View {
         let preview = model.mode == .preview && model.drawing != nil
-        return ZStack {
+        // Takes exactly the room it gets, so nothing in it can make the window's content wider than the window.
+        return GeometryReader { g in
+        // With both side panels open, the bar goes above the view buttons and gets shorter.
+        let narrow = g.size.width < 880
+        ZStack {
             if model.workspace.scene.models.isEmpty { EmptyHint(model: model) }
             if model.dropping { DropHint() }
             VStack(spacing: 8) { StatusPills(model: model); Spacer() }.padding(.top, 12).padding(.leading, 60).padding(.trailing, 262)
@@ -44,12 +49,15 @@ struct MainView: View {
             }
             .padding(12)
             VStack { Spacer(); HStack { ViewButtons(model: model); Spacer() } }.padding(12)
-            VStack(spacing: 10) { Spacer(); Toast(model: model); if preview { MoveBar(model: model) } }.padding(.bottom, 12).padding(.leading, 210).padding(.trailing, preview ? 330 : 262)
+            VStack(spacing: 10) { Spacer(); Toast(model: model); if preview { MoveBar(model: model, compact: narrow) } }
+                .padding(.bottom, narrow && preview ? 60 : 12).padding(.leading, narrow ? 12 : 210).padding(.trailing, preview ? 330 : 262)
             if let l = model.dragLabel {
                 Text(l.text).font(.system(size: 12, weight: .semibold)).monospacedDigit().foregroundStyle(.white).padding(.horizontal, 8).frame(height: 24)
                     .background(RoundedRectangle(cornerRadius: 6).fill(Color.black.opacity(0.78))).fixedSize()
                     .position(x: l.at.x, y: max(16, l.at.y - 30)).allowsHitTesting(false)
             }
+        }
+        .frame(width: g.size.width, height: g.size.height)
         }
     }
 }
@@ -77,6 +85,7 @@ struct TopBar: View {
                     StrataButton("Update", icon: .export, kind: .ghost, help: "Strata Slicer \(r.version) is ready") { model.dialog = .update }
                         .overlay(alignment: .topTrailing) { Circle().fill(Color.accent).frame(width: 7, height: 7).offset(x: -3, y: 3).allowsHitTesting(false) }
                 }
+                StrataButton("Chat", icon: .chat, kind: .ghost, on: model.showsChat, help: "Ask Claude to set up the print  ⌘J") { model.showsChat.toggle() }
                 Button { model.showsConnect.toggle() } label: {
                     HStack(spacing: 6) {
                         IconView(.ai, size: 14); Text("AI")

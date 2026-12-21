@@ -108,19 +108,22 @@ private struct ScaleFields: View {
 private struct BlockFields: View {
     let model: AppModel
     var body: some View {
-        let w = model.workspace, count = w.scene.models.reduce(0) { $0 + $1.blockers.count }
-        Text("Click a model where supports must not grow. Click a red box to take it away.").foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
+        let w = model.workspace, kind = model.boxKind, count = w.scene.models.reduce(0) { $0 + $1.bounds(kind).count }
+        Segments(all: [(SupportBox.blocker, "Block"), (.enforcer, "Add")], picked: kind, wide: true) { model.boxKind = $0 }
+        Text(kind == .blocker ? "Click a model where supports must not grow. Click a red box to take it away."
+             : "Click a model where supports must grow. With supports off, they grow only there. Click a green box to take it away.")
+            .foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
         HStack(spacing: 8) {
             Text("Box size").foregroundStyle(Color.muted)
             Spacer()
             NumberField(label: "Box size", value: model.blockerSize, unit: "mm", digits: 1) { model.blockerSize = min(200, max(1, $0)) }.frame(width: 80)
         }
-        if !w.isOn("supports") { Text("Supports are off, so blockers do nothing until they're on.").foregroundStyle(Color.accentText).fixedSize(horizontal: false, vertical: true) }
+        if kind == .blocker, !w.isOn("supports") { Text("Supports are off, so blockers do nothing until they're on.").foregroundStyle(Color.accentText).fixedSize(horizontal: false, vertical: true) }
         if count > 0 {
             HStack {
-                Text(count == 1 ? "1 blocker" : "\(count) blockers").foregroundStyle(Color.muted)
+                Text("\(count) \(kind == .blocker ? "blocker" : "enforcer")\(count == 1 ? "" : "s")").foregroundStyle(Color.muted)
                 Spacer()
-                StrataButton("Remove all", icon: .trash, height: 26) { model.attempt { try w.removeAllBlockers() } }
+                StrataButton("Remove all", icon: .trash, height: 26) { model.attempt { try w.removeAllBoxes(kind) } }
             }
         }
     }

@@ -31,7 +31,11 @@ struct SettingsPanel: View {
         let expert = model.preferences.expert
         VStack(spacing: 0) {
             ProfileBar(model: model).padding(10)
-            Segments(all: [(false, "Simple"), (true, "Expert")], picked: expert, wide: true) { model.preferences.expert = $0 }.padding(.horizontal, 10).padding(.bottom, 10)
+            HStack(spacing: 6) {
+                Segments(all: [(false, "Simple"), (true, "Expert")], picked: expert, wide: true) { model.preferences.expert = $0 }
+                ScopeMenu(model: model).frame(width: 112)
+            }
+            .padding(.horizontal, 10).padding(.bottom, 10)
             if expert {
                 TextBox(label: "Search settings", text: search, hint: "Search settings   /", icon: .search, live: { search = $0 }).padding(.horizontal, 10).padding(.bottom, 10).id("search\(model.searches)")
                     .background(SearchFocus(count: model.searches))
@@ -74,6 +78,25 @@ struct SettingsPanel: View {
             }
             DispatchQueue.main.async { attempt(6) }
         }
+    }
+}
+
+/// The print's settings, or the selected models' own.
+struct ScopeMenu: View {
+    let model: AppModel
+    var body: some View {
+        let scene = model.workspace.scene, scoped = !model.scopedModels.isEmpty, can = model.mode == .prepare && !scene.selection.isEmpty
+        let name = scene.selection.count == 1 ? scene[scene.selection.first!]?.name ?? "Model" : "\(scene.selection.count) models"
+        Dropdown(label: "Settings for", height: 28, items: {
+            [.init(id: 0, title: "Whole print", icon: nil, picked: !scoped) { model.settingsForSelection = false },
+             .init(id: 1, title: "Only \(name)", icon: nil, picked: scoped) { model.settingsForSelection = true }]
+        }) {
+            IconView(scoped ? .box : .models, size: 13).foregroundStyle(scoped ? Color.accent : .muted)
+            Text(scoped ? name : "Whole print").lineLimit(1).foregroundStyle(scoped ? Color.accentText : .fg)
+        }
+        .disabled(!can).opacity(can ? 1 : 0.5)
+        .help(scoped ? "Changes go to \(name) alone. A dot marks its own value; click the dot to follow the print again."
+              : can ? "Settings for the whole print, or only the selected \(scene.selection.count == 1 ? "model" : "models")" : "Select a model to give it its own settings")
     }
 }
 
@@ -135,7 +158,7 @@ extension AppModel {
 struct SimpleSettings: View {
     let model: AppModel
     var body: some View {
-        let now = model.now, h = now.number("layerHeight"), walls = now.number("walls"), infill = now.number("infill"), pattern = now.choice("infillPattern")
+        let now = model.shown, h = now.number("layerHeight"), walls = now.number("walls"), infill = now.number("infill"), pattern = now.choice("infillPattern")
         VStack(spacing: 0) {
             Block(.layers, "Layer height", aside: h <= 0.14 ? "Fine detail, slow" : h <= 0.18 ? "Detailed" : h <= 0.22 ? "Standard" : h <= 0.26 ? "Faster" : "Draft, fastest") {
                 let all = [0.12, 0.16, 0.2, 0.24, 0.28, 0.32]
@@ -167,7 +190,7 @@ struct SimpleSettings: View {
             Block(.adhesion, "Adhesion") {
                 Segments(all: [("none", "None"), ("skirt", "Skirt"), ("brim", "Brim"), ("raft", "Raft")], picked: now.choice("adhesion"), wide: true) { model.set("adhesion", .choice($0)) }
             }
-            Block(.material, "\(now.setup.material.name) temperatures") {
+            if model.scopedModels.isEmpty { Block(.material, "\(now.setup.material.name) temperatures") {
                 HStack(spacing: 8) {
                     ForEach([("temp", "Nozzle"), ("bedTemp", "Bed")], id: \.0) { id, title in
                         VStack(alignment: .leading, spacing: 4) {
@@ -176,7 +199,7 @@ struct SimpleSettings: View {
                         }
                     }
                 }
-            }
+            } }
         }
         .padding(.bottom, 16)
     }
@@ -265,10 +288,11 @@ struct ExpertSettings: View {
     let model: AppModel, search: String
     @State private var closed: Set<Setting.Group> = [.acceleration, .travel, .fit, .special]
     var body: some View {
-        let now = model.now, supported = model.slicing.supported, parts = search.lowercased().split(separator: " ")
+        let now = model.shown, supported = model.slicing.supported, parts = search.lowercased().split(separator: " "), scoped = !model.scopedModels.isEmpty
         let groups: [(Setting.Group, [Setting])] = Setting.Group.allCases.compactMap { g in
             let all = Workspace.settings.filter { s in
                 guard s.group == g, g == .material || g == .cooling || supported?.contains(s.id) ?? true else { return false }
+                if scoped && !(Setting.byID[s.id]?.perModel ?? false) { return false }
                 if parts.isEmpty { return Self.matters(s.id, now) }
                 let text = "\(s.label) \(s.id) \(g.title) \(s.help)".lowercased()
                 return parts.allSatisfy { text.contains($0) }
@@ -313,8 +337,8 @@ struct SettingRow: View {
     let model: AppModel, setting: Setting, value: SettingValue, changed: Bool
     var body: some View {
         HStack(spacing: 6) {
-            Button { model.attempt { try model.workspace.reset([setting.id]) } } label: { Circle().fill(changed ? Color.accent : .clear).frame(width: 6, height: 6).frame(width: 14, height: 24).contentShape(Rectangle()) }
-                .buttonStyle(.plain).focusable(false).disabled(!changed).help(changed ? "Changed. Click to put it back" : "").accessibilityLabel(changed ? "Reset \(setting.label)" : "").accessibilityHidden(!changed)
+            Button { model.resetSetting(setting.id) } label: { Circle().fill(changed ? Color.accent : .clear).frame(width: 6, height: 6).frame(width: 14, height: 24).contentShape(Rectangle()) }
+                .buttonStyle(.plain).focusable(false).disabled(!changed).help(changed ? model.scopedModels.isEmpty ? "Changed. Click to put it back" : "This model's own value. Click to follow the print again" : "").accessibilityLabel(changed ? "Reset \(setting.label)" : "").accessibilityHidden(!changed)
             Text(setting.label).font(.system(size: 12)).foregroundStyle(changed ? Color.fg : .muted).lineLimit(1).truncationMode(.tail)
             Spacer(minLength: 4)
             switch setting.kind {

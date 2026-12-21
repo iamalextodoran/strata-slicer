@@ -16,5 +16,7 @@ std::string pause_code(const nlohmann::json &pause, const nlohmann::json &job);
 
 /// The settings of a layer range: only what's different, plus the layer height, which Orca can't do without.
 Slic3r::DynamicPrintConfig translate_range(const nlohmann::json &settings, const nlohmann::json &job);
+/// One model's settings: what its own settings change against the job's, and supports where its enforcers are.
+Slic3r::DynamicPrintConfig translate_object(const nlohmann::json &object, const nlohmann::json &job);
 /// The names of all settings the translation reads.
 std::set<std::string> known_settings();

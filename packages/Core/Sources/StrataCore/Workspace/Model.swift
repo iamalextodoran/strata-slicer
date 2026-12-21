@@ -22,6 +22,10 @@ public struct Model: Identifiable, Sendable, Equatable {
     public private(set) var bounds: Box
     /// Where supports don't grow. They move, turn and stretch with the model.
     public internal(set) var blockers: [Blocker] = []
+    /// Where supports grow even if nothing else needs them. With supports off, the only places they do.
+    public internal(set) var enforcers: [Blocker] = []
+    /// Only what's different from the print's settings, for this model alone.
+    public internal(set) var settings = PrintSettings()
 
     /// A new model, standing on the bed's front-left corner.
     public init(id: Int, name: String, mesh: Mesh) {
@@ -32,19 +36,19 @@ public struct Model: Identifiable, Sendable, Equatable {
     }
 
     /// Put back as it was, from Strata's own copy.
-    init(id: Int, name: String, mesh: Mesh, shape: simd_double3x3, middle: SIMD3<Double>, blockers: [Blocker]) {
+    init(id: Int, name: String, mesh: Mesh, shape: simd_double3x3, middle: SIMD3<Double>, blockers: [Blocker], enforcers: [Blocker] = [], settings: PrintSettings = .init()) {
         self.init(id: id, name: name, mesh: mesh)
-        self.shape = shape; self.middle = middle; self.blockers = blockers
+        self.shape = shape; self.middle = middle; self.blockers = blockers; self.enforcers = enforcers; self.settings = settings
         bounds = placement.fastBounds(of: mesh)
     }
 
     public static func == (a: Model, b: Model) -> Bool {
-        a.id == b.id && a.name == b.name && a.mesh === b.mesh && a.shape == b.shape && a.middle == b.middle && a.blockers == b.blockers
+        a.id == b.id && a.name == b.name && a.mesh === b.mesh && a.shape == b.shape && a.middle == b.middle && a.blockers == b.blockers && a.enforcers == b.enforcers && a.settings == b.settings
     }
 
     func copy(id: Int, name: String) -> Model {
         var m = Model(id: id, name: name, mesh: mesh)
-        m.shape = shape; m.middle = middle; m.bounds = bounds; m.blockers = blockers
+        m.shape = shape; m.middle = middle; m.bounds = bounds; m.blockers = blockers; m.enforcers = enforcers; m.settings = settings
         return m
     }
 
@@ -52,7 +56,7 @@ public struct Model: Identifiable, Sendable, Equatable {
     /// one), so it stays exactly where it was. Otherwise its middle stays and it stands as high as this one did.
     func with(mesh new: Mesh, id: Int, name: String, aligned: Bool) -> Model {
         var m = Model(id: id, name: name, mesh: new)
-        m.shape = shape; m.blockers = blockers
+        m.shape = shape; m.blockers = blockers; m.enforcers = enforcers; m.settings = settings
         m.middle = aligned ? middle + shape * (new.bounds.center - mesh.bounds.center) : middle
         m.bounds = m.placement.fastBounds(of: new)
         if !aligned { m.move(by: SIMD3(0, 0, bounds.min.z - m.bounds.min.z)) }

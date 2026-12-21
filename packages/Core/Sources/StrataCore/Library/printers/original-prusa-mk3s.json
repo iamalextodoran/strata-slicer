@@ -1,0 +1,68 @@
+{
+  "name": "Original Prusa MK3S+",
+  "width": 250,
+  "depth": 210,
+  "height": 210,
+  "nozzle": 0.4,
+  "filamentDiameter": 1.75,
+  "maxNozzleTemp": 300,
+  "maxBedTemp": 120,
+  "retraction": 0.8,
+  "retractionSpeed": 35,
+  "retractionMinTravel": 1,
+  "limits": {
+    "speed": [
+      200,
+      200,
+      12,
+      120
+    ],
+    "acceleration": [
+      2000,
+      2000,
+      300,
+      5000
+    ],
+    "jerk": [
+      9,
+      9,
+      0.2,
+      2.5
+    ]
+  },
+  "startGcode": [
+    "M862.3 P \"MK3S\" ; the printer checks it's the printer this was sliced for",
+    "G90 ; absolute positions",
+    "M83 ; relative extrusion",
+    "M104 S{first_layer_temp} ; start heating the nozzle",
+    "M140 S{first_layer_bed_temp} ; and the bed",
+    "M190 S{first_layer_bed_temp} ; wait for the bed",
+    "M109 S{first_layer_temp} ; wait for the nozzle",
+    "G28 W ; home, without leveling",
+    "G80 ; level: measure the bed",
+    "G1 Z0.2 F720",
+    "G1 Y-3 F1000 ; in front of the bed, for the purge line",
+    "G92 E0",
+    "G1 X60 E9 F1000 ; purge line",
+    "G1 X100 E12.5 F1000",
+    "G92 E0"
+  ],
+  "endGcode": [
+    "G1 Z{end_z} F720 ; lift the nozzle, but never past the top of the printer",
+    "G1 X0 Y200 F3600 ; park",
+    "M104 S0 ; nozzle off",
+    "M140 S0 ; bed off",
+    "M107 ; fan off",
+    "M84 ; motors off"
+  ],
+  "layerGcode": [
+    ";LAYER:{layer} of {layers}"
+  ],
+  "pauseGcode": [
+    "M601 ; pause; resume on the screen"
+  ],
+  "filamentGcode": [
+    "M600 ; park, unload, and wait for new filament"
+  ],
+  "beyondBed": 4
+}

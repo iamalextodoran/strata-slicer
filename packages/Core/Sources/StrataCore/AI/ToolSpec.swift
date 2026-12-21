@@ -78,12 +78,13 @@ public struct ToolSpec: Sendable {
             duplicate: count
             center, drop_to_bed, arrange, reset_rotation, reset_scale, remove, select: nothing else
             arrange without models spreads out everything on the bed.
-            merge: two or more models become one, where they are. split: one model becomes one model per separate solid part
-            replace: file, a newer version of one model; it keeps its place, turn and size
-            simplify: triangles, fewer for one model, keeping its shape. For files with millions of triangles
-            block_supports: boxes, where supports must not grow on one model. They stick to the model. [] removes them all
+            merge: 2 or more models become one, in place. split: one model becomes one per separate solid part
+            replace: file, a newer version of one model, keeping its place, turn and size
+            simplify: triangles, fewer for one model. For files with millions
+            block_supports / enforce_supports: boxes where supports must not / must grow on one model; with supports off, enforcers are the only places. [] removes them
+            model_settings: changes for these models only, like more walls on the part that takes load. name= goes back to the print's value, [] resets all
             """, inputs: [
-            Input("action", .choice(Action.Kind.allCases.map(\.rawValue) + ["select", "merge", "split", "replace", "simplify", "block_supports"]), required: true, "What to do."),
+            Input("action", .choice(Action.Kind.allCases.map(\.rawValue) + ["select", "merge", "split", "replace", "simplify", "block_supports", "enforce_supports", "model_settings"]), required: true, "What to do."),
             models,
             Input("x_mm", .number, "To the right, in mm."), Input("y_mm", .number, "To the back, in mm."), Input("z_mm", .number, "Up, in mm."),
             Input("axis", .choice(["x", "y", "z"]), "For turn, scale and mirror."),
@@ -94,7 +95,8 @@ public struct ToolSpec: Sendable {
             Input("count", .whole, "For duplicate: how many more. Standard: 1."),
             Input("file", .text, "For replace: full path of the new STL, 3MF or OBJ file."),
             Input("triangles", .whole, "For simplify: how many to keep."),
-            Input("boxes", .boxes, "For block_supports: every blocker of the model, replacing the ones it has. x and y are the middle of a box, z its bottom, all on the bed like positions in get_workspace; width, depth and height in mm. A box must reach into the part that hangs. They only count while supports are on."),
+            Input("boxes", .boxes, "For block_supports and enforce_supports: every box of that kind on the model, replacing the ones it has. x and y are the middle of a box, z its bottom, all on the bed like positions in get_workspace; width, depth and height in mm. A box must reach into the part that hangs. Blockers only count while supports are on."),
+            Input("changes", .texts, "For model_settings: a list of name=value, like [\"walls=5\", \"infill=40\"]. Names from find_settings. These can't differ per model: \(Setting.all.filter { !$0.perModel }.map(\.id).joined(separator: ", "))."),
         ], readOnly: false),
         ToolSpec(name: "analyze_models", title: "Measure models", summary: "For each model: its size and volume, and for the way it lies now and the best other ways: how much hangs in the air and would need supports, how much lies on the bed, whether it stands steady, and thin walls. Changes nothing.", inputs: [
             models,
@@ -245,7 +247,7 @@ struct Arguments {
             }
         }
         return try texts(name)!.map { t in
-            let parts = t.split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+            let parts = t.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
             guard parts.count == 2, !parts[0].isEmpty else { throw Refusal("\(name) has to be a list of name=value, like \"infill=20\", not \"\(t)\".") }
             return (parts[0], parts[1])
         }

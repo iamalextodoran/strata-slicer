@@ -1,0 +1,73 @@
+{
+  "name": "Original Prusa MINI+",
+  "width": 180,
+  "depth": 180,
+  "height": 180,
+  "nozzle": 0.4,
+  "filamentDiameter": 1.75,
+  "maxNozzleTemp": 280,
+  "maxBedTemp": 100,
+  "retraction": 3.2,
+  "retractionSpeed": 70,
+  "retractionMinTravel": 1.5,
+  "limits": {
+    "speed": [
+      180,
+      180,
+      12,
+      80
+    ],
+    "acceleration": [
+      1250,
+      1250,
+      400,
+      5000
+    ],
+    "jerk": [
+      8,
+      8,
+      0.2,
+      10
+    ]
+  },
+  "startGcode": [
+    "M862.3 P \"MINI\" ; the printer checks it's the printer this was sliced for",
+    "G90 ; absolute positions",
+    "M83 ; relative extrusion",
+    "M104 S170 ; warm the nozzle, but not enough to ooze while probing",
+    "M140 S{first_layer_bed_temp} ; start heating the bed",
+    "M109 R170 ; wait for the nozzle to be at 170",
+    "M190 S{first_layer_bed_temp} ; wait for the bed",
+    "G28 ; home",
+    "G29 ; level: measure the bed",
+    "M104 S{first_layer_temp} ; heat the nozzle",
+    "G92 E0",
+    "G1 Y-2 X179 F2400 ; in front of the bed, for the purge line",
+    "G1 Z3 F720",
+    "M109 S{first_layer_temp} ; wait for the nozzle",
+    "G1 X170 F1000",
+    "G1 Z0.2 F720",
+    "G1 X110 E8 F900 ; purge line",
+    "G1 X40 E10 F700",
+    "G92 E0"
+  ],
+  "endGcode": [
+    "G1 E-1 F2100 ; pull back",
+    "G1 Z{end_z} F720 ; lift the nozzle, but never past the top of the printer",
+    "G1 X178 Y178 F4200 ; park",
+    "M104 S0 ; nozzle off",
+    "M140 S0 ; bed off",
+    "M107 ; fan off",
+    "M84 ; motors off"
+  ],
+  "layerGcode": [
+    ";LAYER:{layer} of {layers}"
+  ],
+  "pauseGcode": [
+    "M601 ; pause; resume on the screen"
+  ],
+  "filamentGcode": [
+    "M600 ; park, unload, and wait for new filament"
+  ],
+  "beyondBed": 3
+}

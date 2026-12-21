@@ -176,7 +176,7 @@ public final class Renderer {
         e.setRenderPipelineState(solid); e.setDepthStencilState(depthTest)
         e.setVertexBuffer(unitCube.vertices, offset: 0, index: 0); e.setVertexBuffer(unitCube.normals, offset: 0, index: 3)
         for b in boxes {
-            var i = Item(model: b.placement.matrix.float, color: RGBA(0xE5484D, b.lit ? 0.5 : 0.3).linear)
+            var i = Item(model: b.placement.matrix.float, color: RGBA(b.color, b.lit ? 0.5 : 0.3).linear)
             e.setVertexBytes(&i, length: MemoryLayout<Item>.stride, index: 2); e.setFragmentBytes(&i, length: MemoryLayout<Item>.stride, index: 2)
             e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: unitCube.count)
         }
@@ -185,7 +185,7 @@ public final class Renderer {
         for b in boxes {
             let m = b.placement.matrix.float
             let points = [0, 1, 1, 3, 3, 2, 2, 0, 4, 5, 5, 7, 7, 6, 6, 4, 0, 4, 1, 5, 2, 6, 3, 7].flatMap { k -> [Float] in let p = m * SIMD4(c[k], 1); return [p.x, p.y, p.z] }
-            var i = Item(model: matrix_identity_float4x4, color: RGBA(0xE5484D, b.lit ? 1 : 0.75).linear)
+            var i = Item(model: matrix_identity_float4x4, color: RGBA(b.color, b.lit ? 1 : 0.75).linear)
             e.setVertexBytes(points, length: points.count * 4, index: 0); e.setFragmentBytes(&i, length: MemoryLayout<Item>.stride, index: 2)
             e.drawPrimitives(type: .line, vertexStart: 0, vertexCount: points.count / 3)
         }

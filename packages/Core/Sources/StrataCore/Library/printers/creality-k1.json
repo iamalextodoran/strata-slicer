@@ -1,0 +1,53 @@
+{
+  "name": "Creality K1",
+  "width": 220,
+  "depth": 220,
+  "height": 250,
+  "nozzle": 0.4,
+  "filamentDiameter": 1.75,
+  "maxNozzleTemp": 300,
+  "maxBedTemp": 100,
+  "retraction": 0.8,
+  "retractionSpeed": 40,
+  "retractionMinTravel": 1,
+  "limits": {
+    "speed": [
+      800,
+      800,
+      20,
+      100
+    ],
+    "acceleration": [
+      20000,
+      20000,
+      300,
+      5000
+    ],
+    "jerk": [
+      20,
+      20,
+      5,
+      10
+    ]
+  },
+  "startGcode": [
+    "START_PRINT EXTRUDER_TEMP={first_layer_temp} BED_TEMP={first_layer_bed_temp} ; the printer's own macro heats, homes, levels and purges",
+    "M109 S{first_layer_temp} ; wait for the nozzle",
+    "M83 ; relative extrusion",
+    "G92 E0",
+    "G1 Z1 F600 ; lift before the first move"
+  ],
+  "endGcode": [
+    "G1 Z{end_z} F600 ; lift the nozzle, but never past the top of the printer",
+    "END_PRINT ; the printer's own macro turns everything off"
+  ],
+  "layerGcode": [
+    ";LAYER:{layer} of {layers}"
+  ],
+  "pauseGcode": [
+    "PAUSE ; resume on the screen"
+  ],
+  "filamentGcode": [
+    "PAUSE ; change the filament, then resume on the screen"
+  ]
+}

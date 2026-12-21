@@ -5,7 +5,8 @@ placement and settings, shows you why, and you approve the print. Every control 
 
 Status: M0 and M1 are done. M2 to M6 are built and tested, except for live sessions with Claude Code and Codex (M2), the three
 real prints on the Ender-3 V2 (M3), runs of the AI test set with real AI apps (M4), a week of real use instead of Kiri (M5), and
-someone else installing it and printing (M6). 0.6.0 is out on GitHub. M7 has started. Last updated 2026-12-21.
+someone else installing it and printing (M6). 0.6.0 is out on GitHub. M7 is built and tested, not yet released, and the chat
+hasn't talked to the real API yet. Last updated 2026-12-21.
 
 ## 1. What we decided
 
@@ -116,8 +117,9 @@ A **Connect an AI** screen has the copy-paste command or config for each app, pl
 
 ### Later: AI inside the app
 
-A chat panel in Strata itself is a good second step, after MCP proves the tools. It would call the same commands. Options
-are the user's own API key, or Apple's on-device model (free and private, but small). Not in version 1.
+Built in M7: a chat panel in Strata itself, on the user's own Anthropic API key (kept in the Keychain). It runs the same
+tools as the MCP, in the same process, through the same gate, so every limit below holds for it too. Apple's on-device model
+is still an option for later.
 
 ## 3. The full stack
 
@@ -513,6 +515,29 @@ line.
   engine already has.
 - Per-model settings, support enforcers, playback of the print, more printers, in-app AI chat.
 
+**Result (built, not released):**
+- **New settings:** ironing (flow, spacing, speed), scarf seams, wipe at the seam, and acceleration for inner walls, top and
+  infill (0 means the same as printing). "Thin walls" became **Varying line width**, and lightning infill is in the list.
+  On the 20 mm cube with the V2's 800 mm/s² limit: plain 3242 s and 11.2 g. Ironing: 3637 s. Lightning with varying width:
+  2349 s and 7.5 g. Scarf seams: 2384 extrusions that move in z, against 0. Each feature's M204 never goes past the limit.
+- **Settings for one model:** "Whole print / Only <name>" next to Simple and Expert. Settings that can't differ per model
+  (first layer, skirt, travel, acceleration, vase) are hidden there and refused from the AI. Undo, merge, saving the bed and
+  quick reslice all keep them. Test: a second cube with 60 % infill and 0.1 mm layers gets about 3× the infill and 200 layers.
+- **Support enforcers:** the support tool has Block and Add. Enforcers are green and stick to the model. With supports off,
+  they're the only places supports grow: 50 to 80 % of the full support in the test.
+- **Playback:** play, pause (P) and 1× to 500× under the preview, with "0:12 of 6:01:40". Times come from the engine's own
+  layer times, so the end of playback matches the print time. Any other change to the layers stops it.
+- **Five more printers:** Ender-3 S1, Ender-3 V3 SE, Creality K1 (Klipper macros), Original Prusa MK3S+ and MINI+. Sizes and
+  limits come from the engine's profiles. The start and end G-code are our own. A printer can let the nozzle go a few mm past
+  the bed (`beyondBed`) for purge lines. Each one slices a cube with no warnings. Not printed on any of them.
+- **Chat with Claude (⌘J):** a panel on the right. Opus 5.5 by default, with Sonnet and Haiku to choose. It uses adaptive
+  thinking at medium effort and the server-side fallback when Claude declines (not on Haiku, which has none). The system
+  prompt and tools are cached, and busy answers are tried again. Stop leaves the conversation valid. Tests use a pretend
+  Anthropic. **Not done yet:** a session against the real API. That needs your key, in the panel.
+
+Checks: Core 85 tests, EngineKit 35, Render 18, the window checks and the update checks all pass. The engine boundary check
+now skips the printers folder, so printer makers' names can go there.
+
 ## 8. Updates and releases
 
 Same method as Loadie and the Kiri fork. We port Loadie's `Updater.swift`, since it's already Swift.
@@ -576,9 +601,9 @@ None of these block M0. The default is used unless you say otherwise.
 | Question | Default |
 |---|---|
 | SVG, DXF and picture import, which the fork has | Leave out of version 1 |
-| Painting supports by hand | Blockers first, painting in M7 |
+| Painting supports by hand | Blocker and enforcer boxes in M7; painting later |
 | App language | English, with text ready to translate |
-| AI chat inside the app | After version 1 |
+| AI chat inside the app | Built in M7, on your own API key |
 | Filament flow test | Print one with the M3 prints before comparing quality |
 
 ## Sources

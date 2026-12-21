@@ -11,8 +11,8 @@ extension Setting {
     private static func speed(_ id: String, _ label: String, _ standard: Double, _ help: String, perLayer: Bool = true) -> Setting {
         Setting(id: id, label: label, group: .speed, kind: .number(1...1000, unit: "mm/s"), standard: .number(standard), help: help, perLayer: perLayer)
     }
-    private static func accel(_ id: String, _ label: String, _ standard: Double, _ help: String) -> Setting {
-        Setting(id: id, label: label, group: .acceleration, kind: .number(50...30000, unit: "mm/s²"), standard: .number(standard), help: help)
+    private static func accel(_ id: String, _ label: String, _ standard: Double, _ help: String, least: Double = 50) -> Setting {
+        Setting(id: id, label: label, group: .acceleration, kind: .number(least...30000, unit: "mm/s²"), standard: .number(standard), help: help)
     }
     private static func count(_ id: String, _ label: String, _ group: Group, _ range: ClosedRange<Double>, _ standard: Double, _ help: String, simple: Bool = false, perLayer: Bool = false) -> Setting {
         Setting(id: id, label: label, group: group, kind: .whole(range), standard: .number(standard), help: help, simple: simple, perLayer: perLayer)
@@ -32,8 +32,11 @@ extension Setting {
 
         count("walls", "Walls", .walls, 0...50, 3, "Loops around the outside. The main thing that makes a part strong.", simple: true, perLayer: true),
         choice("wallOrder", "Wall order", .walls, ["innerFirst", "outerFirst", "innerOuterInner"], "innerFirst", "innerFirst handles overhangs best. outerFirst gives more exact sizes."),
-        toggle("thinWalls", "Thin walls", .walls, false, "Changes the line width to fill thin walls and small details."),
+        toggle("thinWalls", "Varying line width", .walls, false, "Walls get wider or narrower to fill thin parts and small details exactly. Off keeps every wall the same width."),
         choice("seam", "Seam", .walls, ["aligned", "nearest", "back", "random"], "aligned", "Where each wall loop starts and ends."),
+        choice("seamScarf", "Scarf seam", .walls, ["none", "outside", "all"], "none",
+               "Slopes the start and end of each loop into each other, so the seam nearly disappears. outside does only the outer wall, all does holes too."),
+        toggle("wipeOnLoops", "Wipe inward at the seam", .walls, false, "Moves a little inward before leaving a loop, which hides the seam's blob."),
 
         count("topLayers", "Top layers", .walls, 0...100, 4, "Solid layers on top.", perLayer: true),
         count("bottomLayers", "Bottom layers", .walls, 0...100, 4, "Solid layers at the bottom.", perLayer: true),
@@ -82,6 +85,9 @@ extension Setting {
         accel("acceleration", "Printing", 500, "How hard the printer speeds up. Too high shakes the print."),
         accel("outerWallAcceleration", "Outer walls", 500, "Lower leaves fewer ripples."),
         accel("travelAcceleration", "Travel", 1000, "Moves without printing."),
+        accel("innerWallAcceleration", "Inner walls", 0, "0 is the same as Printing.", least: 0),
+        accel("infillAcceleration", "Infill", 0, "0 is the same as Printing. Infill is hidden, so it can usually go higher.", least: 0),
+        accel("topAcceleration", "Top surface", 0, "0 is the same as Printing. Lower makes the top smoother.", least: 0),
         accel("firstLayerAcceleration", "First layer", 300, "Lower helps it stick."),
 
         mm("zHop", "Lift on travel", .travel, 0...5, 0, "Lifts the nozzle so it doesn't hit the print. Can add strings."),
@@ -95,6 +101,9 @@ extension Setting {
         mm("outlineSize", "Outline size", .fit, -2...2, 0, "Makes the outside bigger (above 0) or smaller."),
 
         choice("ironing", "Ironing", .special, ["none", "topSurfaces", "highestSurface"], "none", "Goes over the top again to smooth it. Adds time."),
+        percent("ironingFlow", "Ironing flow", .special, 0...100, 10, "Plastic pushed out while ironing, against a normal line. More fills gaps, too much leaves ridges."),
+        mm("ironingSpacing", "Ironing spacing", .special, 0.01...1, 0.1, "Space between ironing lines. Smaller is smoother and slower."),
+        Setting(id: "ironingSpeed", label: "Ironing speed", group: .special, kind: .number(1...1000, unit: "mm/s"), standard: .number(20), help: "Slow lets the nozzle melt the top flat."),
         toggle("vase", "Vase mode", .special, false, "One wall that rises in a spiral, with no infill, top or seam."),
     ]
 }

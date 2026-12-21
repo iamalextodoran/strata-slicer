@@ -104,7 +104,10 @@ void Slicer::load(const json &job) {
         shape += o.at("id").get<std::string>() + o.at("mesh").get<std::string>();
         for (auto &b : o.at("supportBlockers")) shape += "|" + b.dump();
         // blockers are placed on the bed but stored relative to the object, so they change when it moves
-        if (!o.at("supportBlockers").empty()) shape += o.at("placement").dump();
+        for (auto &e : o.at("supportEnforcers")) shape += "+" + e.dump();
+        // Orca doesn't redo everything a changed object config needs when the object stays, so it's loaded again
+        shape += "=" + o.at("settings").dump();
+        if (!o.at("supportBlockers").empty() || !o.at("supportEnforcers").empty()) shape += o.at("placement").dump();
         shape += ";";
     }
     if (shape != m_loaded) {
@@ -120,11 +123,12 @@ void Slicer::load(const json &job) {
             ModelVolume *volume = object->add_volume(read_mesh(*refs.at(o.at("mesh"))));
             volume->name = object->name;
             const Transform3d to_object = read_placement(o.at("placement")).inverse();
-            for (auto &b : o.at("supportBlockers")) {
-                ModelVolume *blocker = object->add_volume(read_mesh(*refs.at(b.at("mesh"))), ModelVolumeType::SUPPORT_BLOCKER);
-                // add_volume moves the mesh to its own center and keeps the way back as the volume's offset
-                blocker->set_transformation(Geometry::Transformation(Transform3d(to_object * read_placement(b.at("placement")) * blocker->get_matrix())));
-            }
+            for (auto [list, type] : { std::pair { "supportBlockers", ModelVolumeType::SUPPORT_BLOCKER }, std::pair { "supportEnforcers", ModelVolumeType::SUPPORT_ENFORCER } })
+                for (auto &b : o.at(list)) {
+                    ModelVolume *box = object->add_volume(read_mesh(*refs.at(b.at("mesh"))), type);
+                    // add_volume moves the mesh to its own center and keeps the way back as the volume's offset
+                    box->set_transformation(Geometry::Transformation(Transform3d(to_object * read_placement(b.at("placement")) * box->get_matrix())));
+                }
             object->add_instance();
         }
         m_loaded = shape;
@@ -140,6 +144,7 @@ void Slicer::load(const json &job) {
         for (auto &r : o.at("layerRanges"))
             ranges[{ r.at("from"), r.at("to") }].assign_config(translate_range(r.at("settings"), job));
         object->layer_config_ranges = std::move(ranges);
+        object->config.assign_config(translate_object(o, job));
     }
 
     CustomGCode::Info stops;

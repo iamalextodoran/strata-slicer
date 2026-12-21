@@ -1,0 +1,66 @@
+{
+  "name": "Ender-3 S1",
+  "width": 220,
+  "depth": 220,
+  "height": 270,
+  "nozzle": 0.4,
+  "filamentDiameter": 1.75,
+  "maxNozzleTemp": 260,
+  "maxBedTemp": 100,
+  "retraction": 1,
+  "retractionSpeed": 60,
+  "retractionMinTravel": 2,
+  "limits": {
+    "speed": [
+      500,
+      500,
+      10,
+      60
+    ],
+    "acceleration": [
+      500,
+      500,
+      100,
+      5000
+    ],
+    "jerk": [
+      8,
+      8,
+      0.4,
+      5
+    ]
+  },
+  "startGcode": [
+    "M140 S{first_layer_bed_temp} ; start heating the bed",
+    "M104 S150 ; warm the nozzle, but not enough to ooze while probing",
+    "M190 S{first_layer_bed_temp} ; wait for the bed",
+    "G28 ; home",
+    "G90 ; absolute positions",
+    "M83 ; relative extrusion",
+    "G1 Z5 F600",
+    "G1 X2 Y10 F3000 ; go to the left edge",
+    "M109 S{first_layer_temp} ; wait for the nozzle",
+    "G1 Z0.28 F600",
+    "G1 Y140 E10 F1500 ; purge line 1",
+    "G1 X2.3 F5000",
+    "G1 Y10 E10 F1200 ; purge line 2",
+    "G1 Z1 F600 ; lift before the first move"
+  ],
+  "endGcode": [
+    "G1 Z{end_z} F600 ; lift the nozzle, but never past the top of the printer",
+    "G1 X5 Y176 F3000 ; bring the print forward",
+    "M106 S0 ; fan off",
+    "M104 S0 ; nozzle off",
+    "M140 S0 ; bed off",
+    "M84 X Y E ; motors off, except Z"
+  ],
+  "layerGcode": [
+    ";LAYER:{layer} of {layers}"
+  ],
+  "pauseGcode": [
+    "M25 ; pause; resume on the screen"
+  ],
+  "filamentGcode": [
+    "M600 ; park, unload, and wait for new filament"
+  ]
+}

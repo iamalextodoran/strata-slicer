@@ -23,6 +23,8 @@ public final class Kept: @unchecked Sendable {
             /// The model's turn and stretch, column by column, then its middle.
             var shape: [Double], middle: [Double]
             var blockers: [Placement]
+            var enforcers: [Placement]?
+            var settings: PrintSettings?
         }
         var models: [Item] = []
         var pauses: [Pause] = []
@@ -99,7 +101,8 @@ public final class Kept: @unchecked Sendable {
     public func keep(_ scene: Scene) {
         let bed = Bed(models: scene.models.map { m in
             let c = m.shape.columns
-            return Bed.Item(name: m.name, mesh: m.mesh.id, shape: [c.0, c.1, c.2].flatMap { [$0.x, $0.y, $0.z] }, middle: [m.middle.x, m.middle.y, m.middle.z], blockers: m.blockers.map(\.inModel))
+            return Bed.Item(name: m.name, mesh: m.mesh.id, shape: [c.0, c.1, c.2].flatMap { [$0.x, $0.y, $0.z] }, middle: [m.middle.x, m.middle.y, m.middle.z], blockers: m.blockers.map(\.inModel),
+                            enforcers: m.enforcers.isEmpty ? nil : m.enforcers.map(\.inModel), settings: m.settings.changed.isEmpty ? nil : m.settings)
         }, pauses: scene.pauses, ranges: scene.ranges)
         let meshes = scene.models.map(\.mesh)
         queue.async { [self] in
@@ -112,16 +115,18 @@ public final class Kept: @unchecked Sendable {
     }
 
     /// The bed as it was, with the models whose copies are still there.
-    public func bed() -> (models: [(name: String, mesh: Mesh, shape: simd_double3x3, middle: SIMD3<Double>, blockers: [Blocker])], pauses: [Pause], ranges: [LayerRange])? {
+    public typealias KeptModel = (name: String, mesh: Mesh, shape: simd_double3x3, middle: SIMD3<Double>, blockers: [Blocker], enforcers: [Blocker], settings: PrintSettings)
+    public func bed() -> (models: [KeptModel], pauses: [Pause], ranges: [LayerRange])? {
         guard let bed = try? JSONDecoder().decode(Bed.self, from: Data(contentsOf: bedFile)) else { return nil }
         queue.sync { lastBed = bed }
-        let models = bed.models.compactMap { item -> (String, Mesh, simd_double3x3, SIMD3<Double>, [Blocker])? in
+        let models = bed.models.compactMap { item -> KeptModel? in
             guard item.shape.count == 9, item.middle.count == 3, let mesh = read(item.mesh) else { return nil }
             let s = item.shape
             return (item.name, mesh, simd_double3x3(columns: (SIMD3(s[0], s[1], s[2]), SIMD3(s[3], s[4], s[5]), SIMD3(s[6], s[7], s[8]))),
-                    SIMD3(item.middle[0], item.middle[1], item.middle[2]), item.blockers.map(Blocker.init))
+                    SIMD3(item.middle[0], item.middle[1], item.middle[2]), item.blockers.map(Blocker.init), (item.enforcers ?? []).map(Blocker.init),
+                    item.settings.map { PrintSettings($0.changed.filter { Setting.byID[$0.key]?.perModel == true }) } ?? .init())
         }
-        return (models.map { (name: $0.0, mesh: $0.1, shape: $0.2, middle: $0.3, blockers: $0.4) }, bed.pauses, bed.ranges)
+        return (models, bed.pauses, bed.ranges)
     }
 
     /// Waits until everything is written. For tests and quitting.
@@ -182,7 +187,8 @@ extension Workspace {
         var scene = self.scene
         scene.models = bed.models.prefix(Self.mostModels).map { item in
             defer { nextID += 1 }
-            return Model(id: nextID, name: item.name, mesh: item.mesh, shape: item.shape, middle: item.middle, blockers: item.blockers)
+            return Model(id: nextID, name: item.name, mesh: item.mesh, shape: item.shape, middle: item.middle, blockers: item.blockers,
+                         enforcers: item.enforcers, settings: item.settings)
         }
         scene.pauses = bed.pauses; scene.ranges = bed.ranges
         replaceWithoutUndo(scene)

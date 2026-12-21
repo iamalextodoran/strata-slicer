@@ -71,6 +71,8 @@ public:
         choice("wallOrder", "wall_sequence", { { "innerFirst", "inner wall/outer wall" }, { "outerFirst", "outer wall/inner wall" }, { "innerOuterInner", "inner-outer-inner wall" } });
         toggle("thinWalls", "wall_generator", "arachne", "classic");
         choice("seam", "seam_position", { { "aligned", "aligned" }, { "nearest", "nearest" }, { "back", "back" }, { "random", "random" } });
+        choice("seamScarf", "seam_slope_type", { { "none", "none" }, { "outside", "external" }, { "all", "all" } });
+        toggle("wipeOnLoops", "wipe_on_loops");
         number("topLayers", { "top_shell_layers" });
         number("bottomLayers", { "bottom_shell_layers" });
         const std::map<std::string, const char *> surfaces = { { "monotonicLines", "monotonicline" }, { "monotonic", "monotonic" }, { "lines", "zigzag" }, { "concentric", "concentric" } };
@@ -130,6 +132,13 @@ public:
         }
 
         acceleration("acceleration", { "default_acceleration", "inner_wall_acceleration", "top_surface_acceleration" });
+        // 0 is the same as Printing, which the line above has set already. Infill acceleration is a share of the default unless set.
+        auto unless_zero = [&](const char *name, std::initializer_list<const char *> keys) {
+            if (auto v = in.find(name); v && v->get<double>() > 0) for (auto key : keys) set(key, std::min(v->get<double>(), most_acceleration));
+        };
+        unless_zero("innerWallAcceleration", { "inner_wall_acceleration" });
+        unless_zero("topAcceleration", { "top_surface_acceleration" });
+        unless_zero("infillAcceleration", { "sparse_infill_acceleration", "internal_solid_infill_acceleration" });
         acceleration("outerWallAcceleration", { "outer_wall_acceleration" });
         acceleration("travelAcceleration", { "travel_acceleration" });
         acceleration("firstLayerAcceleration", { "initial_layer_acceleration" });
@@ -145,6 +154,9 @@ public:
         number("outlineSize", { "xy_contour_compensation" });
 
         choice("ironing", "ironing_type", { { "none", "no ironing" }, { "topSurfaces", "top" }, { "highestSurface", "topmost" } });
+        number("ironingFlow", { "ironing_flow" }, "%");
+        number("ironingSpacing", { "ironing_spacing" });
+        number("ironingSpeed", { "ironing_speed" });
         toggle("vase", "spiral_mode");
     }
 
@@ -272,6 +284,32 @@ DynamicPrintConfig translate_range(const json &values, const json &job) {
     t.all();
     settings.check_all_used();
     if (!out.has("layer_height")) t.set("layer_height", job.at("settings").at("layerHeight").get<double>());
+    return out;
+}
+
+DynamicPrintConfig translate_object(const json &object, const json &job) {
+    DynamicPrintConfig out;
+    const json &changed = object.at("settings"), &all = job.at("settings");
+    const bool enforcers = !object.at("supportEnforcers").empty();
+    if (changed.empty() && !enforcers) return out;
+    json merged = all;
+    for (auto &[name, value] : changed.items()) merged[name] = value;
+    // Translating everything twice and keeping what differs also gets settings that depend on others right, like a brim's width.
+    DynamicPrintConfig base, mine;
+    { Settings s(all); Translator(s, base).all(); }
+    { Settings s(merged); Translator(s, mine).all(); s.check_all_used(); }
+    for (const std::string &key : mine.keys()) {
+        if (base.has(key) && base.opt_serialize(key) == mine.opt_serialize(key)) continue;
+        if (key == "skirt_loops") continue;          // the skirt goes around everything on the bed
+        if (!PrintObjectConfig::defaults().has(key) && !PrintRegionConfig::defaults().has(key))
+            throw Refused("This engine can't change " + key + " for one model.");
+        out.set_key_value(key, mine.option(key)->clone());
+    }
+    // With supports off, enforcers mean supports there and nowhere else.
+    if (enforcers && !merged.at("supports").get<bool>()) {
+        out.set_deserialize_strict("enable_support", "1");
+        out.set_deserialize_strict("support_type", merged.at("supportType") == "normal" ? "normal(manual)" : "tree(manual)");
+    }
     return out;
 }
 

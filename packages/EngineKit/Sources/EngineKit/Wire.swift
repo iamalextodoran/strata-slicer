@@ -20,7 +20,10 @@ public enum Wire {
         public var mesh: UUID
         public var placement: Placement
         public var supportBlockers: [Placed]
+        public var supportEnforcers: [Placed]
         public var layerRanges: [LayerRange]
+        /// Only what's different from the job's.
+        public var settings: [String: SettingValue]
     }
     public struct Job: Codable, Sendable {
         public var id: UUID
@@ -78,7 +81,7 @@ public enum Wire {
         do {
             for o in job.objects {
                 try add(o.mesh)
-                for b in o.supportBlockers { try add(b.mesh) }
+                for b in o.supportBlockers + o.supportEnforcers { try add(b.mesh) }
             }
         } catch {
             blocks.forEach { SharedMemory.unlink($0.name) }
@@ -86,7 +89,8 @@ public enum Wire {
         }
         let objects = job.objects.map { o in
             Object(id: o.id, name: o.name, mesh: o.mesh.id, placement: o.placement,
-                   supportBlockers: o.supportBlockers.map { Placed(mesh: $0.mesh.id, placement: $0.placement) }, layerRanges: o.layerRanges)
+                   supportBlockers: o.supportBlockers.map { Placed(mesh: $0.mesh.id, placement: $0.placement) },
+                   supportEnforcers: o.supportEnforcers.map { Placed(mesh: $0.mesh.id, placement: $0.placement) }, layerRanges: o.layerRanges, settings: o.settings.changed)
         }
         return (Job(id: job.id, meshes: Array(refs.values), objects: objects, printer: job.printer, material: job.material,
                     settings: job.settings.complete, pauses: job.pauses, gcode: gcode, path: path), blocks)
@@ -107,7 +111,9 @@ public enum Wire {
         }
         let objects = try job.objects.map { o in
             PrintObject(id: o.id, name: o.name, mesh: try mesh(o.mesh), placement: o.placement,
-                        supportBlockers: try o.supportBlockers.map { PlacedMesh(mesh: try mesh($0.mesh), placement: $0.placement) }, layerRanges: o.layerRanges)
+                        supportBlockers: try o.supportBlockers.map { PlacedMesh(mesh: try mesh($0.mesh), placement: $0.placement) },
+                        supportEnforcers: try o.supportEnforcers.map { PlacedMesh(mesh: try mesh($0.mesh), placement: $0.placement) },
+                        layerRanges: o.layerRanges, settings: PrintSettings(o.settings))
         }
         return SliceJob(id: job.id, objects: objects, printer: job.printer, material: job.material, settings: PrintSettings(job.settings), pauses: job.pauses)
     }

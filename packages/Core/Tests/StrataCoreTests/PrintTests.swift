@@ -70,7 +70,7 @@ struct SettingsTests {
 
         try Data("{".utf8).write(to: folder.appending(path: "profiles/broken.json"))
         let again = try Library.load(own: folder)
-        #expect(again.broken.count == 1 && again.profiles.count == 5 && again.printers.map(\.name) == ["Ender-3 V2", "Big one"])
+        #expect(again.broken.count == 1 && again.profiles.count == 5 && again.printers.count == 7 && again.printers.first?.name == "Big one" && again.printers.contains { $0.name == "Ender-3 V2" })
         #expect(try again.profile("Mine").settings["infill"] == .number(44) && again.profile("PLA 0.2").settings["walls"] == .number(4))
 
         try w.deletePrinter("Big one"); #expect(w.printer.name == "Ender-3 V2" && w.printer.height == 250)
@@ -131,7 +131,7 @@ struct SlicingTests {
 
     @Test("Finds heat and moves the printer can't take")
     func check() throws {
-        var p = try Library.builtIn().printers[0]
+        var p = try Library.builtIn().printer("Ender-3 V2")
         func report(_ code: String) throws -> GCodeCheck.Report { let f = try temporary("x.gcode"); try Data(code.utf8).write(to: f); return try GCodeCheck.scan(f, p) }
         #expect(try report("G28\nG1 X10 Y10 Z0.2 F3000 ; X900\nM104 S210\nM140 S60\nG91\nG1 Z10\nG90\nG1 X0 Y220") == .init())
         #expect(try report("m109 s261\r\n").dangers.count == 1 && report("M104 T0 S300.5").dangers.count == 1 && report("M190 R101").dangers.count == 1)

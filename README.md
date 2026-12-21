@@ -41,6 +41,10 @@ While an AI works, the window has an orange frame and a Stop button (⌘.). It c
 120 °C, can't replace your files, profiles or printers, and can't save an outdated slice unless you say yes in Strata's window.
 It never sends anything to a printer. AI control stays off until you switch it on.
 
+Or chat with Claude in Strata itself: **Chat** (⌘J) at the top right. It needs your own Anthropic API key, from
+platform.claude.com. The key stays in your Mac's Keychain and only goes to Anthropic, who bill that account. Claude uses the same
+tools and limits, and changes things only while AI control is on.
+
 ## Keys
 
 | | |
@@ -48,18 +52,20 @@ It never sends anything to a printer. AI control stays off until you switch it o
 | Turn, slide, zoom the view | drag, right-drag, scroll or pinch |
 | Move a model | drag it, or the arrow keys |
 | Move, rotate, scale, lay flat | T, R, S, F |
-| Support blockers: click to add, click one to remove | B |
+| Support blockers and enforcers: click to add, click one to remove | B |
 | Merge, split into parts | ⌘G, ⇧⌘G |
 | Arrange, mirror, duplicate, delete | A, M, ⌘D, ⌫ |
 | Suggest setups | ⌘K |
 | Slice, stop, export | ⌘R, Stop, ⌘E |
 | Prepare or preview | Tab |
 | Move through layers | ↑ ↓ (⇧ for ten), ← → through the top one |
+| Play the print, pause | P |
 | Pause or change filament before a layer | the buttons under the layer bar |
 | Search the settings | / |
 | Show or hide the settings | ⌘\\ |
 | Save the profile | ⌘S, or ⇧⌘S for a new one |
 | Stop the AI | ⌘. |
+| Chat with Claude | ⌘J |
 
 ## Something wrong?
 

@@ -63,7 +63,13 @@ public struct Library: Sendable {
         catch DecodingError.typeMismatch(_, let c) { throw Problem("\(file.lastPathComponent) has the wrong kind of value for \"\(c.codingPath.map(\.stringValue).joined(separator: "."))\".") }
         catch { throw Problem("Couldn't read \(file.lastPathComponent): \(error.localizedDescription)") }
     }
-    private mutating func sort() { profiles.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending } }
+    /// For when a profile's printer is gone: the one the first built-in profile is for, the printer Strata starts with.
+    public var fallbackPrinter: Printer { original.profiles.lazy.compactMap { try? self.printer($0.printer) }.first ?? printers[0] }
+
+    private mutating func sort() {
+        profiles.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        printers.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
     private static func same(_ a: String, _ b: String) -> Bool { a.localizedCaseInsensitiveCompare(b) == .orderedSame }
 
     // MARK: finding

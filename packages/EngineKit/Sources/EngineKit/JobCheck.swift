@@ -8,7 +8,7 @@ extension SliceJob {
 
         for (name, value, range) in [("Bed width", p.width, 10...2000), ("Bed depth", p.depth, 10...2000), ("Print height", p.height, 10...2000),
                                      ("Nozzle size", p.nozzle, 0.1...2), ("Filament diameter", p.filamentDiameter, 1...4),
-                                     ("Retraction", p.retraction, 0...20), ("Retraction speed", p.retractionSpeed, 1...300), ("Shortest travel to retract", p.retractionMinTravel, 0...100),
+                                     ("Retraction", p.retraction, 0...20), ("Retraction speed", p.retractionSpeed, 1...300), ("Shortest travel to retract", p.retractionMinTravel, 0...100), ("Room past the bed", p.beyondBed, 0...50),
                                      ("Fan", m.fan, 0...100), ("Bridge fan", m.bridgeFan, 0...100), ("Shortest layer time", m.minLayerTime, 0...1000),
                                      ("Slowest speed", m.minSpeed, 0.1...500), ("Flow", m.flow, 0.1...3), ("Hotend flow", m.maxFlow, 0.1...200),
                                      ("Density", m.density, 0.1...25), ("Fan-off layers", Double(m.fanOffLayers), 0...1000)] as [(String, Double, ClosedRange<Double>)]
@@ -57,6 +57,10 @@ extension SliceJob {
             if b.max.z > p.height + slack { out.append("\(o.name) reaches \(Self.size(b.max.z)) mm high. \(p.name) can print \(Self.size(p.height)) mm.") }
             if b.min.z > 0.05 { out.append("\(o.name) floats \(Self.size(b.min.z)) mm above the bed.") }
             if b.max.z <= 0 { out.append("\(o.name) is under the bed.") }
+
+            out += o.settings.problems
+            out += o.settings.changed.keys.sorted().compactMap { Setting.byID[$0].flatMap { $0.perModel ? nil : "\($0.label) is the same for every model." } }
+            if case .number(let h)? = o.settings.changed["layerHeight"], tooThick(h) { out.append("Layer height can be at most \(limit) mm with a \(SettingValue.number(p.nozzle)) mm nozzle.") }
 
             var last = 0.0
             for r in o.layerRanges.sorted(by: { $0.from < $1.from }) {

@@ -4,16 +4,17 @@ import simd
 
 /// Making one model of several, several of one, and swapping or simplifying a model's triangles. Each is one undo step.
 extension Workspace {
-    /// One model of several, where they are now. It takes the first one's name and everyone's support blockers.
+    /// One model of several, where they are now. It takes the first one's name and settings, and everyone's support blockers and enforcers.
     @discardableResult
     public func merge(_ ids: [Int]) throws -> Int {
         let models = scene.models.filter { ids.contains($0.id) }
         guard models.count >= 2 else { throw Refusal("Merging needs at least two models.") }
-        var vertices: [Float] = [], indices: [UInt32] = [], blockers: [Blocker] = []
+        var vertices: [Float] = [], indices: [UInt32] = [], blockers: [Blocker] = [], enforcers: [Blocker] = []
         for m in models {
             let (v, ix) = m.placedTriangles(), base = UInt32(vertices.count / 3)
             vertices += v; indices += ix.map { $0 + base }
             blockers += m.blockers.map { Blocker(inModel: m.placement * $0.inModel) }
+            enforcers += m.enforcers.map { Blocker(inModel: m.placement * $0.inModel) }
         }
         let mesh = Mesh(vertices: vertices, indices: indices), id = nextID
         nextID += 1
@@ -22,6 +23,8 @@ extension Workspace {
             var merged = Model(id: id, name: models[0].name, mesh: mesh)
             merged.move(by: mesh.bounds.min)
             merged.blockers = blockers.map { Blocker(inModel: merged.placement.inverse * $0.inModel) }
+            merged.enforcers = enforcers.map { Blocker(inModel: merged.placement.inverse * $0.inModel) }
+            merged.settings = models[0].settings
             let at = scene.models.firstIndex { ids.contains($0.id) } ?? scene.models.count
             scene.models.removeAll { ids.contains($0.id) }
             scene.models.insert(merged, at: min(at, scene.models.count))
@@ -43,8 +46,11 @@ extension Workspace {
             for (k, part) in parts.enumerated() {
                 var p = m.with(mesh: part, id: nextID, name: "\(m.name) \(k + 1)", aligned: true)
                 let b = p.bounds
-                p.blockers = zip(m.blockers, m.blockerBounds).filter { _, bb in bb.min.x < b.max.x && bb.max.x > b.min.x && bb.min.y < b.max.y && bb.max.y > b.min.y && bb.min.z < b.max.z && bb.max.z > b.min.z }
-                    .map { blocker, _ in Blocker(inModel: p.placement.inverse * m.placement * blocker.inModel) }
+                for kind in SupportBox.allCases {
+                    p[keyPath: kind.boxes] = zip(m[keyPath: kind.boxes], m.bounds(kind))
+                        .filter { _, bb in bb.min.x < b.max.x && bb.max.x > b.min.x && bb.min.y < b.max.y && bb.max.y > b.min.y && bb.min.z < b.max.z && bb.max.z > b.min.z }
+                        .map { box, _ in Blocker(inModel: p.placement.inverse * m.placement * box.inModel) }
+                }
                 new.append(p); ids.append(nextID); nextID += 1
             }
             let at = scene.models.firstIndex { $0.id == id }!

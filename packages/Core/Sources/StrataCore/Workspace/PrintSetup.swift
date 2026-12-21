@@ -10,12 +10,12 @@ extension Workspace {
 
     public var profile: Profile { scene.profile }
     public var setup: Library.Setup { Self.setup(scene.profile, library) }
-    public var printer: Printer { (try? library.printer(scene.profile.printer)) ?? library.printers[0] }
+    public var printer: Printer { (try? library.printer(scene.profile.printer)) ?? library.fallbackPrinter }
 
     nonisolated static func setup(_ p: Profile, _ library: Library) -> Library.Setup {
         // a printer or material that was deleted since doesn't leave anything broken behind
         var p = p
-        if (try? library.printer(p.printer)) == nil { p.printer = library.printers[0].name }
+        if (try? library.printer(p.printer)) == nil { p.printer = library.fallbackPrinter.name }
         if (try? library.material(p.material)) == nil { p.material = library.materials[0].name; p.materialChanges = nil }
         p.materialChanges = p.materialChanges?.filter { key, _ in Material.settings.contains { $0.id == key } }
         return try! library.setup(for: p)
@@ -121,7 +121,7 @@ extension Workspace {
         let had = try library.printer(name).name
         if library.origin(printer: had) == .own && library.printers.count == 1 { throw Refusal("This is the only printer.") }
         try library.remove(printer: had)
-        if (try? library.printer(had)) == nil, scene.profile.printer == had { step("Use \(library.printers[0].name)") { $0.profile.printer = library.printers[0].name } }
+        if (try? library.printer(had)) == nil, scene.profile.printer == had { step("Use \(library.fallbackPrinter.name)") { $0.profile.printer = library.fallbackPrinter.name } }
     }
 
     /// The print as it is now, ready for an engine.
@@ -132,7 +132,8 @@ extension Workspace {
     }
 
     nonisolated static func job(_ models: [Model], _ scene: Scene, _ s: Library.Setup) -> SliceJob {
-        let objects = models.map { PrintObject(id: $0.objectID, name: $0.name, mesh: $0.mesh, placement: $0.placement, supportBlockers: $0.placedBlockers, layerRanges: scene.ranges) }
+        let objects = models.map { PrintObject(id: $0.objectID, name: $0.name, mesh: $0.mesh, placement: $0.placement, supportBlockers: $0.placed(.blocker),
+                                               supportEnforcers: $0.placed(.enforcer), layerRanges: scene.ranges, settings: $0.settings) }
         return SliceJob(objects: objects, printer: s.printer, material: s.material, settings: s.settings, pauses: scene.pauses)
     }
 }

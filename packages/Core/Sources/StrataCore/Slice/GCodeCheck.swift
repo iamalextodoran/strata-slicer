@@ -65,7 +65,7 @@ public enum GCodeCheck {
         let nozzleLimit = min(hottestNozzle, p.maxNozzleTemp), bedLimit = min(hottestBed, p.maxBedTemp)
         if nozzle > nozzleLimit { r.dangers.append("The G-code would heat the nozzle to \(short(nozzle)) °C. The most is \(short(nozzleLimit)) °C.") }
         if bed > bedLimit { r.dangers.append("The G-code would heat the bed to \(short(bed)) °C. The most is \(short(bedLimit)) °C.") }
-        let e = 0.05
+        let e = 0.05 + max(0, p.beyondBed)
         if low.x < -e || high.x > p.width + e { r.warnings.append("The nozzle would go \(low.x < -e ? "left of the bed, to x \(short(low.x, digits: 1))" : "right of the bed, to x \(short(high.x, digits: 1))") mm.") }
         if low.y < -e || high.y > p.depth + e { r.warnings.append("The nozzle would go \(low.y < -e ? "in front of the bed, to y \(short(low.y, digits: 1))" : "behind the bed, to y \(short(high.y, digits: 1))") mm.") }
         if low.z < -e { r.warnings.append("The nozzle would go below the bed, to z \(short(low.z)) mm.") }

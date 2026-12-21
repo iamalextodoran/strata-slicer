@@ -12,6 +12,9 @@ final class AppModel: AppSide {
     let tools: ToolRunner
     let updater = Updater()
     private(set) var ai: AIControl!
+    /// Strata's own chat with Claude, on the user's own key.
+    private(set) var chat: Chat!
+    var showsChat = false
     let renderer: Renderer
     var preferences: Preferences { didSet { if preferences != oldValue { try? preferences.save(); applyTheme() } } }
 
@@ -24,8 +27,13 @@ final class AppModel: AppSide {
     /// "+12 mm" next to the pointer while dragging.
     var dragLabel: (text: String, at: CGPoint)?
     var keepProportions = true
-    /// How big a new support blocker is, in mm.
+    /// How big a new support blocker or enforcer is, in mm.
     var blockerSize = 10.0
+    /// What the support tool puts down.
+    var boxKind: SupportBox = .blocker
+    /// The settings panel shows the selected models' own settings instead of the print's. Off again when the selection changes.
+    var settingsForSelection = false
+    @ObservationIgnored private var lastSelection: Set<Int> = []
     var showsConnect = false
     var dropping = false
     private(set) var opening = 0
@@ -34,16 +42,25 @@ final class AppModel: AppSide {
     // MARK: the print
 
     enum Mode { case prepare, preview }
-    var mode = Mode.prepare { didSet { if mode != oldValue { tool = nil; hoverPart = nil; hoverSide = nil } } }
+    var mode = Mode.prepare { didSet { if mode != oldValue { tool = nil; hoverPart = nil; hoverSide = nil; stopPlaying() } } }
     /// The settings as they are now. A copy, so that dragging a model doesn't make the settings panel work.
     private(set) var now: PrintNow
     private(set) var sliceIsCurrent = false
     /// The lines of the last slice.
     private(set) var drawing: PathDrawing?
     /// Which layers are shown, from 0.
-    var layers = 0...0 { didSet { if layers.upperBound != oldValue.upperBound { points = nil } } }
+    var layers = 0...0 { didSet { if layers.upperBound != oldValue.upperBound { points = nil }; if !moving { stopPlaying() } } }
     /// Only this many stops of the top layer.
-    var points: Int?
+    var points: Int? { didSet { if !moving { stopPlaying() } } }
+    /// When the nozzle reaches each point of the last slice, for playing it back. nil until it's worked out.
+    private(set) var timeline: Timeline?
+    /// Play was pressed before the timeline was worked out.
+    @ObservationIgnored private var waitingToPlay = false
+    /// Playing the print back in the preview, `playSpeed` times faster than the printer. Any other move through it stops.
+    private(set) var playing = false
+    var playSpeed = 20.0
+    @ObservationIgnored private var moving = false
+    @ObservationIgnored private var playTask: Task<Void, Never>?
     var pathColor = PathColor.type
     var hiddenKinds: Set<Feature> = []
     var showsTravel = false
@@ -69,6 +86,8 @@ final class AppModel: AppSide {
         renderer = try Renderer()
         tools = ToolRunner(workspace, slicing)
         ai = AIControl(tools, isOn: saved.aiControl)
+        // The test build never touches the Keychain; window checks give it a pretend Anthropic.
+        chat = Chat(keys: Home.isTest ? MemoryKeys() : KeychainKeys()) { [ai] tool, input in await ai!.use(tool, input, as: Chat.name) }
         tools.app = self
         updater.model = self
         workspace.restore(tools.kept)
@@ -95,7 +114,11 @@ final class AppModel: AppSide {
             Render.Picture.Item(id: m.id, mesh: m.mesh, placement: m.placement, selected: scene.selection.contains(m.id), side: !forAI && hoverSide?.model == m.id ? hoverSide?.normal : nil)
         }, look: isDark ? .dark : .light, handles: h, showsSpace: scene.models.contains { let b = $0.bounds; return b.min.min() < -0.01 || b.max.x > p.width + 0.01 || b.max.y > p.depth + 0.01 || b.max.z > p.height + 0.01 })
         var picture = r
-        picture.boxes = scene.models.flatMap { m in m.placedBlockers.map { Render.Picture.Box3(placement: $0.placement, lit: tool == .block) } }
+        picture.boxes = scene.models.flatMap { m in
+            SupportBox.allCases.flatMap { kind in
+                m.placed(kind).map { Render.Picture.Box3(placement: $0.placement, lit: tool == .block && boxKind == kind, color: kind == .blocker ? 0xE5484D : 0x30A46C) }
+            }
+        }
         return picture
     }
 
@@ -114,6 +137,7 @@ final class AppModel: AppSide {
         withObservationTracking { _ = workspace.scene; _ = workspace.library; _ = slicing.last?.id } onChange: { [weak self] in Task { @MainActor in self?.watchPrint() } }
         let new = PrintNow(workspace)
         if new != now { now = new; if preferences.setup != new.profile { preferences.setup = new.profile } }
+        if workspace.scene.selection != lastSelection { lastSelection = workspace.scene.selection; if settingsForSelection { settingsForSelection = false } }
         guard !workspace.isDragging else { if sliceIsCurrent { sliceIsCurrent = false }; return }
         let current = slicing.isCurrent
         if current != sliceIsCurrent { sliceIsCurrent = current }
@@ -130,7 +154,9 @@ final class AppModel: AppSide {
             guard slicing.last?.id == s.id, let d else { return }
             let keep = keepLayers
             keepLayers = nil
-            drawing = d; points = nil
+            stopPlaying()
+            stopPlaying(); drawing = d; points = nil; timeline = nil
+            Task { let t = await Task.detached(priority: .utility) { Timeline(path: s.result.path, layers: s.layers) }.value; if drawn == s.id { timeline = t; if waitingToPlay { waitingToPlay = false; playing = false; play() } } }
             if let k = keep, d.layers.count > 0 { layers = min(k.lowerBound, d.layers.count - 1)...min(k.upperBound, d.layers.count - 1) } else { layers = 0...d.layers.count - 1; hiddenKinds = [] }
             if slicing.isCurrent { mode = .preview }
         }
@@ -225,7 +251,26 @@ final class AppModel: AppSide {
 
     /// Runs something that can be refused, and says why.
     @discardableResult func attempt(_ what: () throws -> Void) -> Bool { do { try what(); return true } catch { tell(error.localizedDescription); return false } }
-    func set(_ id: String, _ v: SettingValue) { attempt { try workspace.change([id: v]) } }
+    func set(_ id: String, _ v: SettingValue) {
+        let ms = scopedModels
+        if !ms.isEmpty, Setting.byID[id]?.perModel == true { attempt { try workspace.setModelSettings([id: v], on: ms.map(\.id)) } }
+        else { attempt { try workspace.change([id: v]) } }
+    }
+    /// Back to the profile's value, or for a model, to the print's.
+    func resetSetting(_ id: String) {
+        let ms = scopedModels
+        if !ms.isEmpty { attempt { try workspace.setModelSettings([id: nil], on: ms.map(\.id)) } } else { attempt { try workspace.reset([id]) } }
+    }
+    /// The selected models, while the settings panel shows their own settings.
+    var scopedModels: [Model] { settingsForSelection && mode == .prepare ? workspace.scene.selection.sorted().compactMap { workspace.scene[$0] } : [] }
+    /// What the settings panel shows: the print's settings, or the first selected model's, with its own values as the changed ones.
+    var shown: PrintNow {
+        guard let m = scopedModels.first else { return now }
+        var n = now
+        n.setup.settings = now.setup.settings.merging(m.settings)
+        n.changed = Set(m.settings.changed.keys)
+        return n
+    }
 
     /// An AI wants to do something that can't be taken back. No answer in a minute means no.
     func ask(_ text: String, yes: String) async -> Bool { await ask(text, yes: yes, who: nil) }
@@ -244,6 +289,41 @@ final class AppModel: AppSide {
         } onCancel: { Task { @MainActor in if self.asking == id { self.question?.answer(false) } } }
     }
     @ObservationIgnored private var asking: UUID?
+
+    // MARK: playing back
+
+    func togglePlay() { playing ? stopPlaying() : play() }
+    func play() {
+        guard let d = drawing, mode == .preview, !d.layers.isEmpty else { return }
+        guard let t = timeline else { waitingToPlay = true; playing = true; return }
+        let top = min(layers.upperBound, d.layers.count - 1)
+        var at = t.time(layer: top, points: points ?? d.layers[top].pointCount)
+        if at >= t.total - 0.01 { at = 0 }          // from the start again
+        playing = true
+        playTask?.cancel()
+        playTask = Task { [weak self] in
+            var last = ContinuousClock.now
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(16))
+                guard let self, self.playing, self.mode == .preview else { break }
+                let now = ContinuousClock.now, step = now - last
+                last = now
+                at = min(t.total, at + (Double(step.components.seconds) + Double(step.components.attoseconds) / 1e18) * self.playSpeed)
+                let (l, n) = t.position(at: at)
+                self.moving = true
+                self.layers = (self.layers.count == 1 ? l : min(self.layers.lowerBound, l))...l
+                self.points = n >= d.layers[l].pointCount ? nil : n
+                self.moving = false
+                if at >= t.total { self.playing = false }
+            }
+        }
+    }
+    func stopPlaying() { waitingToPlay = false; if playing { playing = false; playTask?.cancel(); playTask = nil } }
+    /// Seconds into the print where the preview shows the nozzle, and the whole print.
+    var shownTime: (now: Double, total: Double)? {
+        guard let t = timeline, let d = drawing, d.layers.indices.contains(layers.upperBound) else { return nil }
+        return (t.time(layer: layers.upperBound, points: points ?? d.layers[layers.upperBound].pointCount), t.total)
+    }
 
     /// One layer up or down, or ten.
     func step(layers n: Int) {
