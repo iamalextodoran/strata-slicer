@@ -56,7 +56,7 @@ extension Workspace {
         var scene = Self.placed(s, in: scene, printer, gap)
         scene.profile = profile
         let setup = Self.setup(profile, library)
-        return Self.job(scene.models, scene, setup)
+        return Self.job(scene.models, scene, setup, library, gap)
     }
 
     private func check(_ s: Suggestion) throws -> (Profile, String) {

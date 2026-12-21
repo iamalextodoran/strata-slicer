@@ -1,7 +1,9 @@
 // Everything that knows Orca's setting names is in this file.
 #include "settings.hpp"
 #include <cmath>
+#include <functional>
 #include <map>
+#include <memory>
 
 using nlohmann::json;
 using namespace Slic3r;
@@ -158,6 +160,11 @@ public:
         number("ironingSpacing", { "ironing_spacing" });
         number("ironingSpeed", { "ironing_speed" });
         toggle("vase", "spiral_mode");
+
+        toggle("primeTower", "enable_prime_tower");
+        number("primeVolume", { "prime_volume" });
+        number("supportHead", { "support_filament" });
+        number("supportRoofHead", { "support_interface_filament" });
     }
 
 private:
@@ -166,12 +173,18 @@ private:
 };
 
 /// Joins G-code lines and swaps Strata's placeholders for values or Orca's own. Strata has checked the names already.
-std::string code(const json &lines, const json &material, const json &printer) {
+/// With several heads, `tool` is the Orca name of the head the nozzle temperatures are for.
+std::string code(const json &lines, const json &material, const json &printer, const std::string &tool = "") {
+    const bool heads = !tool.empty();
     const std::map<std::string, std::string> names = {
-        { "{temp}", text(material.at("temp")) },       { "{first_layer_temp}", text(material.at("firstLayerTemp")) },
+        { "{temp}", heads ? "{nozzle_temperature[" + tool + "]}" : text(material.at("temp")) },
+        { "{first_layer_temp}", heads ? "{nozzle_temperature_initial_layer[" + tool + "]}" : text(material.at("firstLayerTemp")) },
+        { "{first_tool}", "{initial_tool}" },
+        { "{chamber_temp}", text(material.value("chamberTemp", 0.)) },
         { "{bed_temp}", text(material.at("bedTemp")) }, { "{first_layer_bed_temp}", text(material.at("firstLayerBedTemp")) },
         { "{layer}", "{layer_num + 1}" },              { "{layers}", "{total_layer_count}" },
         { "{z}", "{layer_z}" },                          { "{end_z}", "{min(max_layer_z + 10, " + text(printer.at("height")) + ")}" },
+        { "{tool}", "{next_extruder}" },                 { "{previous_tool}", "{previous_extruder}" },
     };
     std::string out;
     for (const std::string line : lines) {
@@ -190,7 +203,18 @@ std::string code(const json &lines, const json &material, const json &printer) {
 
 DynamicPrintConfig translate(const json &job) {
     DynamicPrintConfig out = DynamicPrintConfig::full_print_config();
-    const json &p = job.at("printer"), &m = job.at("material");
+    const json &p = job.at("printer");
+    const json materials = job.contains("materials") && job.at("materials").is_array() && !job.at("materials").empty() ? job.at("materials") : json::array({ job.at("material") });
+    const size_t heads = materials.size();
+    // The bed is shared, so with several filaments it's as hot as the hottest one wants.
+    json m = materials[0];
+    // The chamber too, as warm as the warmest wants and its heater allows; nothing without one.
+    const double chamberMost = p.value("maxChamberTemp", 0.);
+    auto chamber = [&](const json &x) { return x.contains("chamberTemp") && x.at("chamberTemp").is_number() ? std::min(x.at("chamberTemp").get<double>(), chamberMost) : 0.; };
+    for (auto &x : materials)
+        for (const char *key : { "bedTemp", "firstLayerBedTemp" }) m[key] = std::max(m[key].get<double>(), x.at(key).get<double>());
+    m["chamberTemp"] = 0.;
+    for (auto &x : materials) m["chamberTemp"] = std::max(m["chamberTemp"].get<double>(), chamber(x));
     Settings settings(job.at("settings"));
     Translator t(settings, out);
     auto strings = [&](const char *key, const std::string &value) { out.set_key_value(key, new ConfigOptionStrings({ value })); };
@@ -224,40 +248,116 @@ DynamicPrintConfig translate(const json &job) {
     t.most_acceleration = std::min(limits.at("acceleration").at(0).get<double>(), limits.at("acceleration").at(1).get<double>());
     for (auto key : { "machine_max_acceleration_extruding", "machine_max_acceleration_retracting", "machine_max_acceleration_travel" }) t.set(key, most + "," + most);
 
-    out.set_key_value("machine_start_gcode", new ConfigOptionString(code(p.at("startGcode"), m, p)));
-    out.set_key_value("machine_end_gcode", new ConfigOptionString(code(p.at("endGcode"), m, p)));
-    const std::string layer = code(p.at("layerGcode"), m, p);
+    // With several heads, every one the print uses starts heating with the bed, so none is cold when it takes over.
+    std::string preheat;
+    if (heads > 1 && job.contains("headsUsed"))
+        for (auto &h : job.at("headsUsed")) {
+            const size_t i = h.get<size_t>();
+            if (i < heads) preheat += "M104 S" + text(materials[i].at("firstLayerTemp").get<double>()) + " T" + std::to_string(i) + " ; heat head " + std::to_string(i + 1) + "\n";
+        }
+    const std::string first = heads > 1 ? "initial_tool" : "", current = heads > 1 ? "current_extruder" : "";
+    out.set_key_value("machine_start_gcode", new ConfigOptionString(preheat + code(p.at("startGcode"), m, p, first)));
+    out.set_key_value("machine_end_gcode", new ConfigOptionString(code(p.at("endGcode"), m, p, current)));
+    const std::string layer = code(p.at("layerGcode"), m, p, current);
     out.set_key_value("layer_change_gcode", new ConfigOptionString(layer.empty() ? "G92 E0" : "G92 E0\n" + layer));      // Orca needs the reset with relative E
-    out.set_key_value("machine_pause_gcode", new ConfigOptionString(code(p.at("pauseGcode"), m, p)));
+    out.set_key_value("machine_pause_gcode", new ConfigOptionString(code(p.at("pauseGcode"), m, p, current)));
 
-    t.set("filament_nozzle_map", "0");      // what Orca works out itself with one nozzle; anything else makes a second slice look different
     t.set("gcode_label_objects", "0");
     t.set("exclude_object", "0");
 
-    // material
-    strings("filament_type", m.at("type"));
-    strings("filament_start_gcode", "");
-    strings("filament_end_gcode", "");
-    t.set("nozzle_temperature", m.at("temp").get<double>());
-    t.set("nozzle_temperature_initial_layer", m.at("firstLayerTemp").get<double>());
-    t.set("nozzle_temperature_range_low", 0);       // Strata checks temperatures against the printer itself
-    t.set("nozzle_temperature_range_high", p.at("maxNozzleTemp").get<double>());
+    // the heads: what the first one has, copied to the others, then each one's own filament
+    if (heads > 1) {
+        std::map<std::string, std::unique_ptr<ConfigOption>> first;
+        for (const std::string &key : print_config_def.extruder_option_keys())
+            if (auto *o = out.option(key); o && o->is_vector() && static_cast<const ConfigOptionVectorBase *>(o)->size() > 0) first[key].reset(o->clone());
+        out.set_num_extruders(unsigned(heads));
+        for (auto &[key, was] : first) {
+            auto *now = static_cast<ConfigOptionVectorBase *>(out.option(key));
+            const size_t n = static_cast<const ConfigOptionVectorBase *>(was.get())->size();
+            for (size_t i = n; i < now->size(); i++) now->set_at(was.get(), i, i % n);
+        }
+        out.set_num_filaments(unsigned(heads));
+        // Each head has its own nozzle, so the old filament never needs flushing out: priming on the tower is enough.
+        const size_t groups = std::max<size_t>(1, out.option<ConfigOptionFloats>("flush_multiplier")->values.size());
+        out.option<ConfigOptionFloats>("flush_volumes_matrix", true)->values.assign(heads * heads * groups, 0.);
+        // 0 lets each model's own head decide; anything else here would win over it
+        for (const char *key : { "sparse_infill_filament_id", "internal_solid_filament_id", "top_surface_filament_id", "bottom_surface_filament_id",
+                                 "outer_wall_filament_id", "inner_wall_filament_id" })
+            t.set(key, "0");
+        // a tool changer: every head has its own nozzle, so no ramming, unloading or loading, only priming the new one
+        t.set("single_extruder_multi_material", "0");
+        t.set("enable_filament_ramming", "0");
+        t.set("wipe_tower_wall_type", "cone");      // what Flashforge uses: steadier on a fast bed
+        t.set("wipe_tower_cone_angle", 12.);
+        std::string map, nozzles;
+        for (size_t i = 0; i < heads; i++) { map += (i ? "," : "") + std::to_string(i + 1); nozzles += (i ? "," : "") + std::to_string(i); }
+        // which of the loaded filaments each one is, and the same diameter for all; Orca counts heads by the diameters
+        std::string self, diameters;
+        for (size_t i = 0; i < heads; i++) { self += (i ? "," : "") + std::to_string(i + 1); diameters += (i ? "," : "") + text(p.at("filamentDiameter").get<double>()); }
+        t.set("filament_self_index", self);
+        t.set("filament_diameter", diameters);
+        t.set("filament_map_mode", "Manual");
+        t.set("filament_map", map);
+        t.set("filament_nozzle_map", nozzles);
+        const double cooling = p.value("standbyCooling", 0.);
+        t.set("ooze_prevention", "1");          // also what heats the head that takes over, cooled down or not
+        // at least 1 °C: Orca only waits for the head that takes over when the others cool down
+        t.set("standby_temperature_delta", -std::max(cooling, 1.));
+        t.set("preheat_time", p.value("reheatTime", 0.));
+        t.set("prime_tower_width", 30.);
+        t.set("prime_tower_brim_width", 3.);
+        // where Strata put it, or the back-right corner, with room for the tower's brim and depth
+        const bool placed = job.contains("tower") && job.at("tower").is_array();
+        t.set("wipe_tower_x", placed ? job.at("tower").at(0).get<double>() : std::max(0., w - 45));
+        t.set("wipe_tower_y", placed ? job.at("tower").at(1).get<double>() : std::max(0., d - 80));
+    } else
+        t.set("filament_nozzle_map", "0");      // what Orca works out itself with one nozzle; anything else makes a second slice look different
+    // A value for every head: a list for settings that have one per filament.
+    auto each = [&](const char *key, const std::function<std::string(const json &)> &value) {
+        const ConfigOption *o = out.option(key);
+        if (o && o->is_vector()) {
+            std::string all;
+            for (size_t i = 0; i < heads; i++) all += (i ? "," : "") + value(materials[i]);
+            t.set(key, all);
+        } else t.set(key, value(materials[0]));
+    };
+    auto number = [&](const char *key, const char *name) { each(key, [&](const json &x) { return text(x.at(name).get<double>()); }); };
+    auto fixed = [&](const char *key, const std::string &v) { each(key, [&](const json &) { return v; }); };
+    std::vector<std::string> types, colors, empty(heads, "");
+    for (auto &x : materials) {
+        types.push_back(x.at("type"));
+        colors.push_back(x.contains("color") && x.at("color").is_string() ? x.at("color").get<std::string>() : "#F97316");
+    }
+    out.set_key_value("filament_type", new ConfigOptionStrings(types));
+    out.set_key_value("filament_colour", new ConfigOptionStrings(colors));
+    out.set_key_value("extruder_colour", new ConfigOptionStrings(colors));
+    out.set_key_value("filament_start_gcode", new ConfigOptionStrings(empty));
+    out.set_key_value("filament_end_gcode", new ConfigOptionStrings(empty));
+    number("nozzle_temperature", "temp");
+    number("nozzle_temperature_initial_layer", "firstLayerTemp");
+    fixed("nozzle_temperature_range_low", "0");       // Strata checks temperatures against the printer itself
+    fixed("nozzle_temperature_range_high", text(p.at("maxNozzleTemp").get<double>()));
     t.set("curr_bed_type", "High Temp Plate");
-    t.set("hot_plate_temp", m.at("bedTemp").get<double>());
-    t.set("hot_plate_temp_initial_layer", m.at("firstLayerBedTemp").get<double>());
-    t.set("fan_min_speed", m.at("fan").get<double>());
-    t.set("fan_max_speed", m.at("fan").get<double>());
-    t.set("reduce_fan_stop_start_freq", "1");       // otherwise the fan only runs on quick layers
-    t.set("overhang_fan_speed", m.at("bridgeFan").get<double>());
-    t.set("close_fan_the_first_x_layers", m.at("fanOffLayers").get<double>());
-    const double layer_time = m.at("minLayerTime");
-    t.set("slow_down_for_layer_cooling", layer_time > 0 ? "1" : "0");
-    t.set("slow_down_layer_time", layer_time);
-    t.set("fan_cooling_layer_time", layer_time);
-    t.set("slow_down_min_speed", m.at("minSpeed").get<double>());
-    t.set("filament_flow_ratio", m.at("flow").get<double>());
-    t.set("filament_max_volumetric_speed", m.at("maxFlow").get<double>());
-    t.set("filament_density", m.at("density").get<double>());
+    fixed("hot_plate_temp", text(m.at("bedTemp").get<double>()));
+    fixed("hot_plate_temp_initial_layer", text(m.at("firstLayerBedTemp").get<double>()));
+    number("fan_min_speed", "fan");
+    number("fan_max_speed", "fan");
+    fixed("reduce_fan_stop_start_freq", "1");       // otherwise the fan only runs on quick layers
+    number("overhang_fan_speed", "bridgeFan");
+    number("close_fan_the_first_x_layers", "fanOffLayers");
+    each("slow_down_for_layer_cooling", [](const json &x) { return x.at("minLayerTime").get<double>() > 0 ? "1" : "0"; });
+    number("slow_down_layer_time", "minLayerTime");
+    number("fan_cooling_layer_time", "minLayerTime");
+    number("slow_down_min_speed", "minSpeed");
+    number("filament_flow_ratio", "flow");
+    number("filament_max_volumetric_speed", "maxFlow");
+    number("filament_density", "density");
+    // Orca keeps the chamber warm from the start and turns it off at the end; the start G-code may set it itself, with {chamber_temp}
+    t.set("support_chamber_temp_control", chamberMost > 0 ? "1" : "0");
+    each("chamber_temperature", [&](const json &x) { return text(std::round(chamber(x))); });
+    each("activate_chamber_temp_control", [&](const json &x) { return chamber(x) > 0 ? "1" : "0"; });
+    if (heads > 1 && p.contains("headGcode") && !p.at("headGcode").empty())
+        out.set_key_value("change_filament_gcode", new ConfigOptionString(code(p.at("headGcode"), m, p, "next_extruder")));
 
     // Orca would otherwise add solid layers until this thickness, whatever number of layers was asked for.
     t.set("top_shell_thickness", 0.);
@@ -274,7 +374,8 @@ std::string pause_code(const json &pause, const json &job) {
     const bool filament = pause.value("kind", "pause") == "filament";
     const json lines = filament ? (p.contains("filamentGcode") ? p.at("filamentGcode") : json::array({ "M600" })) : p.at("pauseGcode");
     const std::string message = pause.value("message", "");
-    return (message.empty() ? "" : "M117 " + message + "\n") + code(lines, job.at("material"), p);
+    const bool heads = job.contains("materials") && job.at("materials").is_array() && job.at("materials").size() > 1;
+    return (message.empty() ? "" : "M117 " + message + "\n") + code(lines, job.at("material"), p, heads ? "current_extruder" : "");
 }
 
 DynamicPrintConfig translate_range(const json &values, const json &job) {

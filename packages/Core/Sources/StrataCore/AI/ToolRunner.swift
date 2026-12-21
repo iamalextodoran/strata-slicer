@@ -56,6 +56,7 @@ public final class ToolRunner {
         case "add_models": return [.text(try await add(a))]
         case "edit_models": return [.text(try await edit(a))]
         case "layer_changes": return [.text(try layerChanges(a))]
+        case "filaments": return [.text(try filaments(a))]
         case "recent_files": return [.text(try await recent(a))]
         case "analyze_models": return [.text(try await analyze(a))]
         case "suggest_setups": return [.text(try await suggest(a))]
@@ -383,7 +384,8 @@ public final class ToolRunner {
 
     /// Nothing an AI does may ask for more heat than this, whatever the printer's own limit is.
     private func notTooHot(_ values: [String: SettingValue]) throws {
-        for (ids, most) in [(["temp", "firstLayerTemp", "maxNozzleTemp"], GCodeCheck.hottestNozzle), (["bedTemp", "firstLayerBedTemp", "maxBedTemp"], GCodeCheck.hottestBed)] {
+        for (ids, most) in [(["temp", "firstLayerTemp", "maxNozzleTemp"], GCodeCheck.hottestNozzle), (["bedTemp", "firstLayerBedTemp", "maxBedTemp"], GCodeCheck.hottestBed),
+                                 (["chamberTemp", "maxChamberTemp"], GCodeCheck.hottestChamber)] {
             for id in ids { if case .number(let v)? = values[id], v > most { throw Refusal("\(id) can't be \(short(v)) °C. An AI can set at most \(short(most)) °C.") } }
         }
     }
@@ -402,6 +404,65 @@ public final class ToolRunner {
         return "Done. " + (workspace.changedSettings.isEmpty ? "All settings are as in the profile." : "Different from the profile now: \(changed()).") + "\n" + sliceState()
     }
     // MARK: setups
+
+    private func filaments(_ a: Arguments) throws -> String {
+        let action = try a.choice("action")!, w = workspace
+        let uses = ["list": [String](), "load": ["head", "material"], "color": ["head", "color"], "assign": ["head", "models"], "paint": ["head", "models", "from_mm", "to_mm", "facing", "degrees"], "clear_paint": ["models"]][action]!
+        for i in a.tool.inputs where a.has(i.name) && !(uses + ["action"]).contains(i.name) {
+            throw Refusal("\(action) doesn't use \(i.name).\(uses.isEmpty ? "" : " It uses: \(uses.joined(separator: ", ")).")")
+        }
+        if action != "list" && w.heads.count < 2 { throw Refusal("\(w.printer.name) has one head. Every model prints with it; for colors partway up, use a filament change in layer_changes.") }
+        func head() throws -> Int {
+            guard let h = try a.whole("head") else { throw Refusal("\(action) needs head, from 1 to \(w.heads.count).") }
+            guard (1...w.heads.count).contains(h) else { throw Refusal("\(w.printer.name) has heads 1 to \(w.heads.count).") }
+            return h - 1
+        }
+        func models() throws -> [Int] {
+            if let ids = try ids(a) { return ids }
+            guard !w.scene.selection.isEmpty else { throw Refusal("Say which models, or pick some first.") }
+            return w.scene.selection.sorted()
+        }
+        var done = ""
+        switch action {
+        case "load":
+            guard let name = try a.text("material") else { throw Refusal("load needs material.") }
+            let m = try w.library.material(name)
+            try notTooHot(["temp": .number(m.temp), "firstLayerTemp": .number(m.firstLayerTemp), "bedTemp": .number(m.bedTemp), "firstLayerBedTemp": .number(m.firstLayerBedTemp), "chamberTemp": .number(m.chamberTemp ?? 0)])
+            try w.load(name, head: try head())
+        case "color":
+            guard let c = try a.text("color"), Head.isColor(c) else { throw Refusal("color needs a color like #E11D48.") }
+            try w.color(c, head: try head())
+        case "assign": try w.print(with: try head(), try models())
+        case "paint":
+            let h = try head(), facing = try a.choice("facing").flatMap(Facing.init(rawValue:))
+            var counts: [String] = []
+            for id in try models() {
+                let n = try w.paint(id, head: h, from: try a.number("from_mm"), to: try a.number("to_mm"), facing: facing, within: try a.number("degrees") ?? 30)
+                counts.append("\(n) triangles of \(w.scene[id]?.name ?? "\(id)")")
+            }
+            done = "Painted " + counts.joined(separator: ", ") + ". "
+        case "clear_paint": try w.clearPaint(try models())
+        default: break
+        }
+        return (action == "list" ? "" : done.isEmpty ? "Done. " : done) + headsText() + (action == "list" ? "" : "\n" + sliceState())
+    }
+    func headsText() -> String {
+        let w = workspace, heads = w.heads
+        guard heads.count > 1 else { return "\(w.printer.name) has one head, with \(w.setup.material.name)." }
+        let used = w.headsUsed
+        var t = ["\(w.printer.name) has \(heads.count) heads:"]
+        for (i, h) in heads.enumerated() {
+            let m = try? w.material(head: i)
+            let models = w.scene.models.filter { $0.head == i }.map { "\($0.id)" }
+            let painted = w.scene.models.filter { $0.head != i && ($0.paint?.contains(UInt8(i + 1)) ?? false) }.map { "\($0.id)" }
+            var line = "- head \(i + 1): \(m.map { "\($0.name), \(short($0.temp)) °C" } ?? "?"), shown \(h.color)"
+            if !models.isEmpty { line += ", prints models \(models.joined(separator: ", "))" }
+            if !painted.isEmpty { line += ", painted on \(painted.joined(separator: ", "))" }
+            if !used.contains(i) { line += ", not used" }
+            t.append(line)
+        }
+        return t.joined(separator: "\n")
+    }
 
     private func ids(_ a: Arguments) throws -> [Int]? {
         guard let ids = try a.wholes("models"), !ids.isEmpty else { return nil }
@@ -587,6 +648,7 @@ public final class ToolRunner {
         case .flow: "Colors: blue is little plastic per second, red is a lot."
         case .fan: "Colors: blue is no fan, red is full."
         case .layerTime: "Colors: blue layers are quick, red ones take long."
+        case .filament: "Colors: each line in its filament's color, as the heads list them."
         }
     }
 
@@ -618,6 +680,10 @@ public final class ToolRunner {
         if simd_reduce_max(abs(r)) > 0.01 { t += ", turned x \(short(r.x, digits: 1))° y \(short(r.y, digits: 1))° z \(short(r.z, digits: 1))°" }
         if simd_reduce_max(abs(k - 1)) > 0.0005 { t += k.max() - k.min() < 0.0005 ? ", scaled to \(short(k.x * 100, digits: 1)) %" : ", scaled to \(short(k.x * 100, digits: 1)) × \(short(k.y * 100, digits: 1)) × \(short(k.z * 100, digits: 1)) %" }
         if m.isMirrored { t += ", mirrored" }
+        if workspace.heads.count > 1 {
+            t += ", head \(m.head + 1)"
+            if let p = m.paint { let others = Set(p).subtracting([0]).sorted().map { "\($0)" }; if !others.isEmpty { t += ", painted with head \(others.joined(separator: ", "))" } }
+        }
         if !m.blockers.isEmpty { t += ", support blockers: " + m.blockerBounds.map { b in "x \(short(b.center.x)) y \(short(b.center.y)) z \(short(b.min.z)), \(short(b.size.x)) × \(short(b.size.y)) × \(short(b.size.z)) mm" }.joined(separator: "; ") }
         if !m.enforcers.isEmpty { t += ", support enforcers: " + m.bounds(.enforcer).map { b in "x \(short(b.center.x)) y \(short(b.center.y)) z \(short(b.min.z)), \(short(b.size.x)) × \(short(b.size.y)) × \(short(b.size.z)) mm" }.joined(separator: "; ") }
         if !m.settings.changed.isEmpty { t += ", its own settings: " + m.settings.changed.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: ", ") }
@@ -633,6 +699,7 @@ public final class ToolRunner {
         let p = workspace.printer, models = workspace.scene.models
         var t = ["Printer: \(p.name). Print area \(short(p.width)) × \(short(p.depth)) mm, \(short(p.height)) mm high.",
                  "Profile: \(workspace.profile.name) with \(workspace.setup.material.name), \(short(workspace.setup.material.temp)) °C nozzle, \(short(workspace.setup.material.bedTemp)) °C bed.\(workspace.changedSettings.isEmpty ? "" : " Changed: \(changed()).")"]
+        if workspace.heads.count > 1 { t.append(headsText()) }
         if models.isEmpty { t.append("The bed is empty.") } else {
             t.append(models.count == 1 ? "1 model:" : "\(models.count) models:")
             t += models.map(line)

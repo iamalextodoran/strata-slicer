@@ -4,8 +4,8 @@ import Observation
 
 /// Everything that decides what the G-code looks like. Two that are equal give the same print.
 public struct PrintKey: Sendable, Equatable {
-    struct Item: Sendable, Equatable { var id: Int, mesh: UUID, placement: Placement, blockers: [Blocker] }
-    var items: [Item], printer: Printer, material: Material, settings: [String: SettingValue], pauses: [Pause], ranges: [LayerRange]
+    struct Item: Sendable, Equatable { var id: Int, mesh: UUID, placement: Placement, blockers: [Blocker], head: Int, paint: [UInt8]? }
+    var items: [Item], printer: Printer, material: Material, settings: [String: SettingValue], pauses: [Pause], ranges: [LayerRange], materials: [Material]
 }
 
 /// A finished slice.
@@ -21,11 +21,25 @@ public struct Sliced: Sendable, Identifiable {
     public let warnings: [String]
     /// How long slicing took, in seconds.
     public let took: Double
+    /// One for each head, up to the last one used. The first is `setup.material`.
+    public var materials: [Material] = []
+
+    /// What each head used, when more than one printed.
+    public struct Filament: Sendable, Equatable { public var head: Int, material: Material, meters: Double, grams: Double }
+    public var filaments: [Filament] {
+        guard result.filamentLengths.count > 1 else { return [] }
+        return result.filamentLengths.enumerated().compactMap { i, mm in
+            guard mm > 0, let m = i < materials.count ? materials[i] : nil else { return nil }
+            return Filament(head: i, material: m, meters: mm / 1000, grams: m.weight(ofLength: mm, diameter: setup.printer.filamentDiameter))
+        }
+    }
 
     public var layers: [Layer] { result.layers }
     public var printTime: Double { result.printTime }
     public var meters: Double { result.filamentLength / 1000 }
-    public var grams: Double { setup.material.weight(ofLength: result.filamentLength, diameter: setup.printer.filamentDiameter) }
+    public var grams: Double {
+        filaments.isEmpty ? setup.material.weight(ofLength: result.filamentLength, diameter: setup.printer.filamentDiameter) : filaments.reduce(0) { $0 + $1.grams }
+    }
     public var bounds: Box { models.reduce(into: .empty) { $0.add($1.bounds.min); $0.add($1.bounds.max) } }
 }
 
@@ -51,8 +65,9 @@ public final class Slicing {
     private var key: PrintKey {
         let s = workspace.setup
         let scene = workspace.scene
-        return PrintKey(items: scene.models.map { .init(id: $0.id, mesh: $0.mesh.id, placement: $0.placement, blockers: $0.blockers) }, printer: s.printer, material: s.material,
-                        settings: s.settings.complete, pauses: scene.pauses, ranges: scene.ranges)
+        return PrintKey(items: scene.models.map { .init(id: $0.id, mesh: $0.mesh.id, placement: $0.placement, blockers: $0.blockers, head: $0.head, paint: $0.paint) },
+                        printer: s.printer, material: s.material, settings: s.settings.complete, pauses: scene.pauses, ranges: scene.ranges,
+                        materials: Workspace.materials(scene.models, scene, workspace.library))
     }
 
     /// Starts over with what's on the bed now. One that's still running is stopped.
@@ -76,8 +91,9 @@ public final class Slicing {
                 let took = ContinuousClock.now - begin
                 var warnings: [String] = []
                 for w in result.warnings.map(\.message) + check.warnings where !warnings.contains(w) { warnings.append(w) }
-                let done = Sliced(key: key, result: result, setup: setup, models: models, fileName: job.suggestedFileName, warnings: warnings,
+                var done = Sliced(key: key, result: result, setup: setup, models: models, fileName: job.suggestedFileName, warnings: warnings,
                                   took: Double(took.components.seconds) + Double(took.components.attoseconds) / 1e18)
+                done.materials = job.materials
                 if self.running?.id == id { self.last = done }
                 if self.supported == nil { self.supported = (try? await engine.capabilities())?.settings }
                 return done

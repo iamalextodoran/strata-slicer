@@ -5,8 +5,10 @@ public enum Tool: String, CaseIterable, Sendable {
     case move, rotate, scale, layFlat
     /// Support blockers: clicks put boxes on models instead of picking them.
     case block
+    /// The brush: drags paint models to print with another head.
+    case paint
     /// Tools without handles.
-    public var hasHandles: Bool { self != .layFlat && self != .block }
+    public var hasHandles: Bool { self != .layFlat && self != .block && self != .paint }
 }
 
 /// The arrows, rings and cubes you drag to change a model. They keep their size on screen.

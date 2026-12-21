@@ -12,7 +12,7 @@ public actor FakeEngine: SlicingEngine {
     /// - layerTime: makes slicing slower, to test progress and cancel.
     public init(layerTime: Duration = .zero) { self.layerTime = layerTime }
 
-    public static let capabilities = EngineCapabilities(name: "Fake", version: "1", settings: Set(Setting.all.map(\.id)), features: [.pauses])
+    public static let capabilities = EngineCapabilities(name: "Fake", version: "1", settings: Set(Setting.all.map(\.id)), features: [.pauses, .heads])
 
     public func capabilities() -> EngineCapabilities { Self.capabilities }
 
@@ -49,20 +49,21 @@ public actor FakeEngine: SlicingEngine {
         progress(SliceProgress(stage: .preparing, fraction: 0))
 
         let first = job.settings.number("firstLayerHeight"), step = job.settings.number("layerHeight")
-        let boxes = job.objects.map { $0.placement.bounds(of: $0.mesh) }
+        let boxes = job.objects.map { $0.placement.bounds(of: $0.mesh) }, heads = job.objects.map(\.head)
         let top = boxes.map(\.max.z).max()!
         let layerCount = 1 + max(0, Int(((top - first) / step - 1e-6).rounded(.up)))
         let width = 0.45, m = job.material, p = job.printer
         let filamentArea = Double.pi * p.filamentDiameter * p.filamentDiameter / 4
 
-        func fill(_ line: String, layer: Int = 0, z: Double = 0) -> String {
-            let values: [String: Double] = ["temp": m.temp, "bed_temp": m.bedTemp, "first_layer_temp": m.firstLayerTemp, "first_layer_bed_temp": m.firstLayerBedTemp,
+        func fill(_ line: String, layer: Int = 0, z: Double = 0, tool: Int = 0, previous: Int = 0) -> String {
+            let values: [String: Double] = ["tool": Double(tool), "previous_tool": Double(previous), "first_tool": Double(heads.min() ?? 0),"temp": m.temp, "bed_temp": m.bedTemp, "first_layer_temp": m.firstLayerTemp, "first_layer_bed_temp": m.firstLayerBedTemp,
+                                            "chamber_temp": job.materials.map { min($0.chamberTemp ?? 0, p.maxChamberTemp) }.max() ?? 0,
                                             "layer": Double(layer), "layers": Double(layerCount), "z": z, "end_z": min(p.height, first + Double(layerCount - 1) * step + 10)]
             return line.replacing(/\{(\w+)\}/) { "\(SettingValue.number(values[String($0.output.1)]!))" }
         }
 
         var code = p.startGcode.map { fill($0) }, points: [PathPoint] = [], layers: [Layer] = []
-        var length = 0.0, time = 0.0, pauses = job.pauses.sorted { $0.z < $1.z }[...]
+        var length = 0.0, time = 0.0, each = Array(repeating: 0.0, count: job.materials.count), head = heads.min() ?? 0, pauses = job.pauses.sorted { $0.z < $1.z }[...]
         for n in 0..<layerCount {
             if layerTime > .zero { try? await Task.sleep(for: layerTime) } else { await Task.yield() }
             if canceled.contains(job.id) { throw EngineError.canceled }
@@ -74,15 +75,20 @@ public actor FakeEngine: SlicingEngine {
             let speed = min(job.settings.number(n == 0 ? "firstLayerSpeed" : "outerWallSpeed"), m.minLayerTime > 0 ? outline / m.minLayerTime : .infinity)
             let fan = n < m.fanOffLayers ? 0 : m.fan
             code.append("M106 S\(Int((fan * 2.55).rounded()))")
-            for box in boxes where box.max.z > z - height + 1e-6 && box.min.z < z {
+            for (box, h) in zip(boxes, heads) where box.max.z > z - height + 1e-6 && box.min.z < z {
+                if h != head {
+                    code += p.headGcode.map { fill($0, tool: h, previous: head) } + ["T\(h)", "M109 S\(SettingValue.number(job.materials[h].temp)) T\(h)"]
+                    head = h
+                }
                 let i = width / 2, e = width * height / filamentArea
                 let corners = [(box.min.x + i, box.min.y + i), (box.max.x - i, box.min.y + i), (box.max.x - i, box.max.y - i), (box.min.x + i, box.max.y - i), (box.min.x + i, box.min.y + i)]
                 for (k, c) in corners.enumerated() {
                     let d = k == 0 ? 0 : hypot(c.0 - corners[k - 1].0, c.1 - corners[k - 1].1)
                     points.append(PathPoint(x: Float(c.0), y: Float(c.1), z: Float(z), width: UInt16(width * 1000), height: UInt16((height * 1000).rounded()),
-                                            feature: k == 0 ? .travel : .outerWall, flags: k == 0 ? 0 : PathPoint.extrudes, fan: UInt8(fan), speed: UInt16(speed * 10)))
+                                            feature: k == 0 ? .travel : .outerWall, flags: k == 0 ? 0 : PathPoint.extrudes, tool: UInt8(h), fan: UInt8(fan), speed: UInt16(speed * 10)))
                     code.append(String(format: k == 0 ? "G1 X%.3f Y%.3f Z%.3f" : "G1 X%.3f Y%.3f E%.5f", c.0, c.1, k == 0 ? z : d * e))
                     length += d * e
+                    each[h] += d * e
                     time += d / speed
                 }
             }
@@ -98,7 +104,8 @@ public actor FakeEngine: SlicingEngine {
         let memory = try SharedMemory.create(name: name, byteCount: bytes)
         SharedMemory.unlink(name)
         points.withUnsafeBytes { memory.pointer.copyMemory(from: $0.baseAddress!, byteCount: bytes) }
-        return SliceResult(gcode: file, path: ToolPath(memory: memory, count: points.count), layers: layers, warnings: [], printTime: time, filamentLength: length)
+        return SliceResult(gcode: file, path: ToolPath(memory: memory, count: points.count), layers: layers, warnings: [], printTime: time, filamentLength: length,
+                           filamentLengths: job.materials.count > 1 ? each : [])
     }
 }
 

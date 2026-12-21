@@ -30,6 +30,8 @@ final class SceneView: NSView, CALayerDelegate {
         case handle(HandleDrag, ids: [Int])
         /// Pressed on nothing: a click lets go of the selection, a drag turns the view.
         case empty(at: CGPoint)
+        /// The brush, on this model.
+        case paint(model: Int)
     }
     private var drag = Drag.none, last = CGPoint.zero, spaceDown = false
 
@@ -161,6 +163,14 @@ final class SceneView: NSView, CALayerDelegate {
             return
         }
         guard let hit = model(at: p) else { drag = e.modifierFlags.contains(.shift) ? .pan : .empty(at: p); return }
+        if model.tool == .paint {
+            let head = model.paintHead, radius = model.brushSize
+            if model.attempt({ try model.workspace.beginStroke(on: hit.id, head: head, radius: radius) }) {
+                model.workspace.stroke(on: hit.id, at: hit.point, head: head, radius: radius)
+                drag = .paint(model: hit.id)
+            } else { drag = .none }
+            return
+        }
         if model.tool == .layFlat {
             if let m = model.workspace.scene[hit.id] { model.perform(.layFlat(facing: m.normal(ofTriangle: hit.triangle)), on: [hit.id]); model.workspace.select([hit.id]); model.tool = nil }
             drag = .none
@@ -181,6 +191,9 @@ final class SceneView: NSView, CALayerDelegate {
         case .orbit: model.camera.orbit(dx: dx, dy: dy)
         case .pan: model.camera.pan(dx: dx, dy: dy, in: size)
         case .empty(let start): if hypot(p.x - start.x, p.y - start.y) > 3 { drag = .orbit; model.camera.orbit(dx: p.x - start.x, dy: p.y - start.y) }
+        case .paint(let id):
+            // only the model the stroke started on, and not through it
+            if let hit = model(at: p), hit.id == id { w.stroke(on: id, at: hit.point, head: model.paintHead, radius: model.brushSize) }
         case .pressed(_, let hit, let start):
             guard hypot(p.x - start.x, p.y - start.y) > 3 else { break }
             if e.modifierFlags.contains(.option) {
@@ -213,7 +226,7 @@ final class SceneView: NSView, CALayerDelegate {
                 if let a = h.part.axis, !model.keepProportions { each = .one; each[a] = f }
                 w.dragScale(each, on: ids)
                 model.dragLabel = ("\(short(f * 100, digits: 0)) %", p)
-            case .layFlat, .block: break
+            case .layFlat, .block, .paint: break
             }
         }
     }
@@ -221,6 +234,7 @@ final class SceneView: NSView, CALayerDelegate {
     override func mouseUp(with e: NSEvent) {
         switch drag {
         case .empty: if !e.modifierFlags.contains(.shift) { model.workspace.select([]) }
+        case .paint: model.workspace.endDrag()
         case .body, .handle: model.workspace.endDrag(); model.dragLabel = nil; hover(point(e)); if case .body = drag { model.hint(.arrows) }
         case .pressed(let id, _, _): model.workspace.select([id]); model.hint(.arrows)
         case .orbit: model.hint(.camera)
@@ -311,8 +325,12 @@ final class SceneView: NSView, CALayerDelegate {
         case "s": model.toggle(.scale)
         case "f": model.toggle(.layFlat)
         case "b": model.toggle(.block)
+        case "p": model.toggle(.paint)
         case "m": model.performOnSelection(.mirror(.x))
         case "a": model.performOnSelection(.arrange)
+        // 1 to 9: print the picked models with that head
+        case let k? where k.count == 1 && ("1"..."9").contains(k) && model.workspace.heads.count > 1:
+            if Int(k)! <= model.workspace.heads.count, !model.workspace.scene.selection.isEmpty { model.attempt { try model.workspace.print(with: Int(k)! - 1) } }
         default: return false
         }
         return true

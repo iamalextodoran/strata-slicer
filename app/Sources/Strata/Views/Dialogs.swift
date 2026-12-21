@@ -66,10 +66,13 @@ struct ExportDialog: View {
                     VStack(alignment: .leading, spacing: 0) {
                         Text(duration(s.printTime)).font(.system(size: 22, weight: .semibold)).monospacedDigit().padding(.bottom, 8)
                         line("Filament", "\(short(s.grams, digits: 1)) g, \(short(s.meters, digits: 1)) m", p.text(c.filament))
+                        ForEach(s.filaments, id: \.head) { f in
+                            line("   Head \(f.head + 1) · \(f.material.name)", "\(short(f.grams, digits: 1)) g, \(short(f.meters, digits: 1)) m", p.text(p.cost(grams: f.grams, seconds: 0).filament))
+                        }
                         line("Electricity", "\(short(s.printTime / 3600 * p.watts / 1000, digits: 2)) kWh", p.text(c.electricity))
                         Color.line.frame(height: 1).padding(.vertical, 5)
                         line("Together", "", p.text(c.total), bold: true)
-                        Text("\(s.setup.material.name) · \(short(s.setup.settings.number("layerHeight"))) mm · \(s.layers.count) layers · \(s.setup.printer.name)").font(.system(size: 11)).foregroundStyle(Color.muted).padding(.top, 8)
+                        Text("\(s.filaments.isEmpty ? s.setup.material.name : s.filaments.map(\.material.name).joined(separator: " + ")) · \(short(s.setup.settings.number("layerHeight"))) mm · \(s.layers.count) layers · \(s.setup.printer.name)").font(.system(size: 11)).foregroundStyle(Color.muted).padding(.top, 8)
                         Button { editsPrices.toggle() } label: { Text(editsPrices ? "Hide prices" : "Change prices").font(.system(size: 11, weight: .medium)).foregroundStyle(Color.accentText).contentShape(Rectangle()) }.buttonStyle(.plain).padding(.top, 6)
                     }
                 }

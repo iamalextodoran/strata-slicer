@@ -95,8 +95,10 @@ public struct PathView: Sendable {
     public var color = PathColor.type
     public var hidden: Set<Feature> = []
     public var travels = false
-    public init(drawing: PathDrawing, layers: Range<Int>? = nil, points: Int? = nil, color: PathColor = .type, hidden: Set<Feature> = [], travels: Bool = false) {
-        self.drawing = drawing; self.points = points; self.color = color; self.hidden = hidden; self.travels = travels
+    /// The filaments' colors, in head order, for coloring by filament.
+    public var palette: [RGBA] = []
+    public init(drawing: PathDrawing, layers: Range<Int>? = nil, points: Int? = nil, color: PathColor = .type, hidden: Set<Feature> = [], travels: Bool = false, palette: [RGBA] = []) {
+        self.drawing = drawing; self.points = points; self.color = color; self.hidden = hidden; self.travels = travels; self.palette = palette
         let n = drawing.layers.count
         self.layers = (layers ?? 0..<n).clamped(to: 0..<n)
     }
@@ -109,7 +111,7 @@ let pathSource = """
 // ── the printed lines ──
 // Each is one flat strip that always faces you, lit as if it were round.
 struct PathPoint { packed_float3 at; ushort width, height; uchar kind, flags, tool, fan; ushort speed, flow; };
-struct PathLook { uint mode, hidden, layers, thin; float low, high, tall; float4 kinds[15]; float4 scale[5]; };
+struct PathLook { uint mode, hidden, layers, thin; float low, high, tall; float4 kinds[15]; float4 scale[5]; float4 tools[16]; };
 struct PathOut { float4 pos [[position]]; float t; half3 color; float3 side, toEye; };
 
 vertex PathOut path_vertex(uint i [[vertex_id]], uint n [[instance_id]], const device PathPoint *p [[buffer(0)]], constant Frame &f [[buffer(1)]], const device uint *lines [[buffer(2)]],
@@ -135,6 +137,7 @@ vertex PathOut path_vertex(uint i [[vertex_id]], uint n [[instance_id]], const d
     o.t = t; o.side = side; o.toEye = eye;
     if (k.thin) { o.color = half3(k.kinds[0].rgb); return o; }
     if (k.mode == 0) { o.color = half3(k.kinds[kind].rgb); return o; }
+    if (k.mode == 5) { o.color = kind == 0 ? half3(k.kinds[0].rgb) : half3(k.tools[min(uint(b.tool), 15u)].rgb); return o; }
     float v = b.speed * .1;
     if (k.mode == 2) v = b.flow * .01;
     if (k.mode == 3) v = b.fan;
@@ -160,11 +163,15 @@ struct PathLook {
     var mode: UInt32 = 0, hidden: UInt32 = 0, layers: UInt32 = 0, thin: UInt32 = 0, low: Float = 0, high: Float = 0, tall: Float = 1, pad: Float = 0
     var kinds: (SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>)
     var scale: (SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>)
+    var tools: (SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>,
+                SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>)
 
     init(_ v: PathView) {
         let k = Feature.allCases.map { RGBA($0.color.hex).linear }, s = PathView.scale.map { RGBA($0).linear }
         kinds = (k[0], k[1], k[2], k[3], k[4], k[5], k[6], k[7], k[8], k[9], k[10], k[11], k[12], k[13], k[14]); scale = (s[0], s[1], s[2], s[3], s[4])
-        mode = switch v.color { case .type: 0; case .speed: 1; case .flow: 2; case .fan: 3; case .layerTime: 4 }
+        let t = (0..<16).map { i in i < v.palette.count ? v.palette[i].linear : RGBA(PathView.scale[i % 5]).linear }
+        tools = (t[0], t[1], t[2], t[3], t[4], t[5], t[6], t[7], t[8], t[9], t[10], t[11], t[12], t[13], t[14], t[15])
+        mode = switch v.color { case .type: 0; case .speed: 1; case .flow: 2; case .fan: 3; case .layerTime: 4; case .filament: 5 }
         hidden = v.hidden.reduce(0) { $0 | 1 << UInt32($1.rawValue) }
         layers = UInt32(v.drawing.layers.count)
         if let r = v.drawing.ranges[v.color] { low = Float(r.lowerBound); high = Float(r.upperBound) }

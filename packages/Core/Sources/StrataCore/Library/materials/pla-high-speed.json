@@ -1,0 +1,16 @@
+{
+  "name": "PLA High Speed",
+  "type": "PLA",
+  "temp": 210,
+  "firstLayerTemp": 215,
+  "bedTemp": 55,
+  "firstLayerBedTemp": 60,
+  "fan": 100,
+  "bridgeFan": 100,
+  "fanOffLayers": 1,
+  "minLayerTime": 8,
+  "minSpeed": 20,
+  "flow": 1,
+  "maxFlow": 21,
+  "density": 1.24
+}

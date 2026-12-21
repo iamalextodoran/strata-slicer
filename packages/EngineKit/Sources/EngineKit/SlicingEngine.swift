@@ -27,7 +27,7 @@ extension SlicingEngine {
 }
 
 public struct EngineCapabilities: Sendable, Equatable, Codable {
-    public enum Feature: String, Sendable, Codable, CaseIterable { case supports, supportBlockers, supportEnforcers, layerRanges, modelSettings, pauses }
+    public enum Feature: String, Sendable, Codable, CaseIterable { case supports, supportBlockers, supportEnforcers, layerRanges, modelSettings, pauses, heads, painting }
     public var name: String
     public var version: String
     /// Names from `Setting.all`.
@@ -68,10 +68,12 @@ public struct SliceResult: Sendable {
     public var printTime: Double
     /// Millimeters of filament, everything included.
     public var filamentLength: Double
+    /// The same for each head, counting from 0. Empty when only one head printed.
+    public var filamentLengths: [Double]
 
-    public init(gcode: GCodeFile, path: ToolPath, layers: [Layer], warnings: [PrintWarning], printTime: Double, filamentLength: Double) {
+    public init(gcode: GCodeFile, path: ToolPath, layers: [Layer], warnings: [PrintWarning], printTime: Double, filamentLength: Double, filamentLengths: [Double] = []) {
         self.gcode = gcode; self.path = path; self.layers = layers; self.warnings = warnings
-        self.printTime = printTime; self.filamentLength = filamentLength
+        self.printTime = printTime; self.filamentLength = filamentLength; self.filamentLengths = filamentLengths
     }
 }
 

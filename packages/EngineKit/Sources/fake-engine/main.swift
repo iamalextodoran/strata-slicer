@@ -53,7 +53,7 @@ func work(_ job: Wire.Job) async -> Wire.Reply {
         memory.pointer.copyMemory(from: result.path.memory.pointer, byteCount: bytes)
         var done = Wire.Reply(type: .done, id: job.id)
         done.points = result.path.count; done.layers = result.layers; done.warnings = result.warnings
-        done.printTime = result.printTime; done.filamentLength = result.filamentLength
+        done.printTime = result.printTime; done.filamentLength = result.filamentLength; done.filamentLengths = result.filamentLengths.isEmpty ? nil : result.filamentLengths
         return done
     } catch { return stopped(job.id, error) }
 }

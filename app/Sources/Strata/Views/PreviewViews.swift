@@ -42,6 +42,16 @@ struct SliceCard: View {
             VStack(spacing: 7) {
                 row(.time, "Time", duration(r.printTime), big: true)
                 row(.weight, "Filament", "\(short(r.grams, digits: 1)) g · \(short(r.meters, digits: 1)) m")
+                // with several heads, what each one uses
+                ForEach(r.filaments, id: \.head) { f in
+                    HStack(spacing: 8) {
+                        Circle().fill(Color(filament: f.material.color, head: f.head)).frame(width: 9, height: 9).padding(.leading, 3)
+                        Text("Head \(f.head + 1) · \(f.material.name)").foregroundStyle(Color.muted).lineLimit(1)
+                        Spacer()
+                        Text("\(short(f.grams, digits: 1)) g").monospacedDigit()
+                    }
+                    .font(.system(size: 11))
+                }
                 row(.cost, "Cost", prices.text(c.total)).help("Filament \(prices.text(c.filament)), electricity \(prices.text(c.electricity))")
                 row(.layers, "Layers", "\(r.layers.count)")
             }
@@ -67,7 +77,8 @@ struct Legend: View {
                 VStack(alignment: .leading, spacing: 0) {
                     let open = model.preferences.colorsOpen
                     HStack(spacing: 6) {
-                        Dropdown(label: "Colors", height: 26, items: { PathColor.allCases.enumerated().map { i, c in .init(id: i, title: c.title, icon: nil, picked: c == model.pathColor) { model.pathColor = c } } }) { Text(model.pathColor.title).fontWeight(.medium) }
+                        let several = (model.slicing.last?.filaments.count ?? 0) > 1
+                        Dropdown(label: "Colors", height: 26, items: { PathColor.allCases.filter { $0 != .filament || several }.enumerated().map { i, c in .init(id: i, title: c.title, icon: nil, picked: c == model.pathColor) { model.pathColor = c } } }) { Text(model.pathColor.title).fontWeight(.medium) }
                         StrataButton(icon: .right, kind: .ghost, height: 26, on: open, help: open ? "Fold the colors away" : "What the colors mean") { withAnimation(.snappy) { model.preferences.colorsOpen.toggle() } }
                             .rotationEffect(.degrees(open ? 90 : 0))
                     }
@@ -85,6 +96,13 @@ struct Legend: View {
                                 }
                             }
                             .padding(.horizontal, 8).padding(.bottom, 7)
+                        } else if model.pathColor == .filament {
+                            HStack(spacing: 4) {
+                                ForEach(model.slicing.last?.filaments ?? [], id: \.head) { f in
+                                    RoundedRectangle(cornerRadius: 2.5).fill(Color(filament: f.material.color, head: f.head)).frame(width: 10, height: 10).padding(2).help("Head \(f.head + 1): \(f.material.name)")
+                                }
+                            }
+                            .padding(.horizontal, 8).padding(.bottom, 7)
                         } else if d.ranges[model.pathColor] != nil {
                             LinearGradient(colors: PathView.scale.map { Color(hex: $0) }, startPoint: .leading, endPoint: .trailing).frame(height: 6).clipShape(Capsule()).padding(.horizontal, 10).padding(.bottom, 9)
                         }
@@ -96,6 +114,14 @@ struct Legend: View {
                                     .help("\(percent(s.seconds / total)) of the printing time. Click to \(model.hiddenKinds.contains(s.feature) ? "show" : "hide")")
                             }
                             Kind(color: Color(hex: Feature.travel.color.hex), title: "Travel", value: "", on: model.showsTravel) { model.showsTravel.toggle() }.help("Moves without printing")
+                        }
+                        .padding(4)
+                    } else if model.pathColor == .filament, let s = model.slicing.last {
+                        VStack(spacing: 0) {
+                            ForEach(s.filaments, id: \.head) { f in
+                                Kind(color: Color(filament: f.material.color, head: f.head), title: "Head \(f.head + 1) · \(f.material.name)", value: "\(short(f.grams, digits: 1)) g", on: true) {}
+                                    .help("\(short(f.meters, digits: 2)) m of \(f.material.name)")
+                            }
                         }
                         .padding(4)
                     } else if let r = d.ranges[model.pathColor] {
@@ -131,11 +157,18 @@ struct Legend: View {
     }
 }
 
+extension Color {
+    /// A filament's color, like #F97316, or the head's standard one.
+    init(filament hex: String?, head: Int) {
+        let text = hex.flatMap { Head.isColor($0) ? $0 : nil } ?? Head.standard(head).color
+        self.init(hex: UInt32(text.dropFirst(), radix: 16) ?? 0xA9ADB8)
+    }
+}
 extension Color { init(hex: UInt32) { self.init(.sRGB, red: Double(hex >> 16 & 255) / 255, green: Double(hex >> 8 & 255) / 255, blue: Double(hex & 255) / 255) } }
 extension PathColor {
-    var title: String { switch self { case .type: "Kind of line"; case .speed: "Speed"; case .flow: "Flow"; case .fan: "Fan"; case .layerTime: "Layer time" } }
+    var title: String { switch self { case .type: "Kind of line"; case .speed: "Speed"; case .flow: "Flow"; case .fan: "Fan"; case .layerTime: "Layer time"; case .filament: "Filament" } }
     func text(_ v: Double) -> String {
-        switch self { case .type: ""; case .speed: "\(short(v, digits: 0)) mm/s"; case .flow: "\(short(v, digits: 1)) mm³/s"; case .fan: "\(short(v, digits: 0)) %"; case .layerTime: duration(v) }
+        switch self { case .type, .filament: ""; case .speed: "\(short(v, digits: 0)) mm/s"; case .flow: "\(short(v, digits: 1)) mm³/s"; case .fan: "\(short(v, digits: 0)) %"; case .layerTime: duration(v) }
     }
 }
 

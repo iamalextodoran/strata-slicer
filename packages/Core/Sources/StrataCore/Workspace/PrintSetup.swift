@@ -88,7 +88,10 @@ extension Workspace {
     }
     public func use(printer name: String) throws {
         let new = try library.printer(name)
-        step("Use \(new.name)") { $0.profile.printer = new.name }
+        step("Use \(new.name)") { scene in
+            scene.profile.printer = new.name
+            Self.fit(&scene, heads: new.heads)
+        }
     }
 
     // MARK: saving. This writes files, so undo doesn't take it back.
@@ -128,12 +131,18 @@ extension Workspace {
     public func job() throws -> SliceJob {
         guard !scene.models.isEmpty else { throw Refusal("The bed is empty. Add a model first.") }
         let s = setup
-        return Self.job(scene.models, scene, s)
+        return Self.job(scene.models, scene, s, library, gap)
     }
 
-    nonisolated static func job(_ models: [Model], _ scene: Scene, _ s: Library.Setup) -> SliceJob {
+    nonisolated static func job(_ models: [Model], _ scene: Scene, _ s: Library.Setup, _ library: Library, _ gap: Double) -> SliceJob {
         let objects = models.map { PrintObject(id: $0.objectID, name: $0.name, mesh: $0.mesh, placement: $0.placement, supportBlockers: $0.placed(.blocker),
-                                               supportEnforcers: $0.placed(.enforcer), layerRanges: scene.ranges, settings: $0.settings) }
-        return SliceJob(objects: objects, printer: s.printer, material: s.material, settings: s.settings, pauses: scene.pauses)
+                                               supportEnforcers: $0.placed(.enforcer), layerRanges: scene.ranges, settings: $0.settings, head: $0.head, paint: $0.paint) }
+        var materials = materials(models, scene, library)
+        if materials.isEmpty { materials = [s.material] }
+        materials[0] = s.material
+        materials[0].color = heads(scene, s.printer)[0].color
+        var job = SliceJob(objects: objects, printer: s.printer, material: materials[0], more: Array(materials.dropFirst()), settings: s.settings, pauses: scene.pauses)
+        if job.headsUsed.count > 1 { job.tower = tower(models, s.printer, gap: gap) }
+        return job
     }
 }

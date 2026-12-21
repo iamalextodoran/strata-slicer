@@ -130,6 +130,26 @@ public struct ToolSpec: Sendable {
             Input("to_mm", .number, "For set_range and remove_range."),
             Input("changes", .texts, "For set_range: a list of name=value, like [\"infill=40\", \"walls=4\"]. Names from find_settings; these can change partway up: \(Setting.all.filter(\.perLayer).map(\.id).joined(separator: ", "))."),
         ], readOnly: false),
+        ToolSpec(name: "filaments", title: "Heads, filaments and painting", summary: """
+            For printers with several heads (tool changers): each head holds its own filament, and each model prints with one head, or several where it's painted. Each a step the user can undo. The actions:
+            list: the heads, their filament and color, and which models use which
+            load: puts the filament called material in head (from 1). Head 1 holds the profile's filament
+            color: sets the color the head's filament shows in, as #RRGGBB, like the real spool
+            assign: models print with head
+            paint: part of a model prints with head: what's between from_mm and to_mm above the bed (a band, like a colored stripe or top), what faces facing (up, down, left, right, front, back, within degrees), or both. Painting with the model's own head takes painting away there
+            clear_paint: takes all painting off models
+            Slice again afterwards. A tower next to the models wipes each head after a change.
+            """, inputs: [
+            Input("action", .choice(["list", "load", "color", "assign", "paint", "clear_paint"]), required: true, "What to do."),
+            Input("head", .whole, "For load, color, assign and paint: the head, from 1."),
+            Input("material", .text, "For load: a filament's name, like PETG. find_settings with words \"material\" lists them."),
+            Input("color", .text, "For color: like #E11D48."),
+            Input("models", .wholes, "For assign, paint and clear_paint: model numbers. Leave out for the picked ones."),
+            Input("from_mm", .number, "For paint: the bottom of the band, in mm above the bed."),
+            Input("to_mm", .number, "For paint: the top of the band."),
+            Input("facing", .choice(Facing.allCases.map(\.rawValue)), "For paint: only the sides facing this way."),
+            Input("degrees", .number, "For paint with facing: how far a side may lean away from it and still count. Standard: 30."),
+        ], readOnly: false),
         ToolSpec(name: "recent_files", title: "Recent files", summary: "The model files opened before, which Strata keeps its own copy of, so they open even if the file is gone. list them, open one onto the bed, rename one, or forget one (only when the user asks; they're asked in Strata first).", inputs: [
             Input("action", .choice(["list", "open", "rename", "forget"]), required: true, "What to do."),
             Input("name", .text, "For open, rename and forget: the name from list."),

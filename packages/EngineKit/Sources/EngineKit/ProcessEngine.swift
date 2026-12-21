@@ -152,7 +152,7 @@ public actor ProcessEngine: SlicingEngine {
               FileManager.default.fileExists(atPath: gcode.url.path) else { throw EngineError.failed("The engine said it was done, but its result is incomplete.") }
         let memory = try SharedMemory.open(name: path, byteCount: count * MemoryLayout<PathPoint>.stride)
         return SliceResult(gcode: gcode, path: ToolPath(memory: memory, count: count), layers: layers, warnings: reply.warnings ?? [],
-                           printTime: reply.printTime ?? 0, filamentLength: reply.filamentLength ?? 0)
+                           printTime: reply.printTime ?? 0, filamentLength: reply.filamentLength ?? 0, filamentLengths: reply.filamentLengths ?? [])
     }
 
     // MARK: Turns

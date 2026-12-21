@@ -17,6 +17,7 @@ struct TransformCard: View {
                     case .layFlat:
                         Text("Click the side that should lie on the bed.").foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
                     case .block: BlockFields(model: model)
+                    case .paint: PaintFields(model: model)
                     }
                 }
                 .font(.system(size: 12)).padding(12)
@@ -124,6 +125,43 @@ private struct BlockFields: View {
                 Text("\(count) \(kind == .blocker ? "blocker" : "enforcer")\(count == 1 ? "" : "s")").foregroundStyle(Color.muted)
                 Spacer()
                 StrataButton("Remove all", icon: .trash, height: 26) { model.attempt { try w.removeAllBoxes(kind) } }
+            }
+        }
+    }
+}
+
+private struct PaintFields: View {
+    let model: AppModel
+    var body: some View {
+        let w = model.workspace, heads = w.heads, picked = w.scene.selection.sorted()
+        Text("Drag over a model to print that part with head \(model.paintHead + 1). With the model's own head, it takes painting away.")
+            .foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
+        HStack(spacing: 4) {
+            ForEach(Array(heads.enumerated()), id: \.offset) { i, h in
+                Button { model.paintHead = i } label: {
+                    ZStack {
+                        Circle().fill(Color(filament: h.color, head: i))
+                        Text("\(i + 1)").font(.system(size: 10, weight: .bold)).foregroundStyle(.white).shadow(color: .black.opacity(0.4), radius: 1)
+                    }
+                    .frame(width: 24, height: 24)
+                    .overlay(Circle().inset(by: -3).strokeBorder(model.paintHead == i ? Color.accent : .clear, lineWidth: 2))
+                    .padding(3).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).focusable(false).help("Head \(i + 1): \((try? w.material(head: i))?.name ?? "?")").accessibilityLabel("Paint with head \(i + 1)")
+                .accessibilityAddTraits(model.paintHead == i ? .isSelected : [])
+            }
+        }
+        HStack(spacing: 8) {
+            Text("Brush").foregroundStyle(Color.muted)
+            Spacer()
+            NumberField(label: "Brush", value: model.brushSize, unit: "mm", digits: 1) { model.brushSize = min(50, max(0.5, $0)) }.frame(width: 80)
+        }
+        .help("How far from the pointer it paints")
+        if !picked.isEmpty {
+            HStack {
+                StrataButton("All of it", height: 26) { model.attempt { try w.print(with: model.paintHead, picked) } }.help("The picked models print with head \(model.paintHead + 1)")
+                Spacer()
+                StrataButton("Clear", icon: .trash, height: 26) { model.attempt { try w.clearPaint(picked) } }.disabled(!picked.contains { w.scene[$0]?.paint != nil })
             }
         }
     }

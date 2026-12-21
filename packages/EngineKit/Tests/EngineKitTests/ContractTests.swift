@@ -165,8 +165,8 @@ struct ChangeTests {
                     let engine = which.make(), object = workout()
                     for (id, other) in cases.enumerated().filter({ $0.offset % lanes == lane }).map(\.element) {
                         let before = Self.base.merging(Self.needs[id] ?? [:]) { $1 }
-                        let a = try await engine.result(of: job([object], before)).moves
-                        let b = try await engine.result(of: job([object], before.merging([id: other]) { $1 })).moves
+                        let a = try await engine.result(of: Self.heads(id, job([object], before))).moves
+                        let b = try await engine.result(of: Self.heads(id, job([object], before.merging([id: other]) { $1 }))).moves
                         // the fake engine only lists most settings
                         #expect(which == .real ? a != b : true, "\(id) = \(other) changes nothing")
                     }
@@ -184,7 +184,20 @@ struct ChangeTests {
         // 0 is "the same as Printing", and a little above 0 rounds to nothing
         "innerWallAcceleration": ["innerWallAcceleration": .number(300)], "infillAcceleration": ["infillAcceleration": .number(300)],
         "topAcceleration": ["topAcceleration": .number(300)],
+        // supports from the first head while the model prints with the second: two heads, so a prime tower
+        "primeTower": ["supportHead": .number(1)], "primeVolume": ["supportHead": .number(1)],
     ]
+    /// Settings that only matter with more than one head.
+    static let twoHeads: Set<String> = ["primeTower", "primeVolume", "supportHead", "supportRoofHead"]
+    /// The job on a printer with two heads, the model printing with the second, for settings that need it.
+    static func heads(_ id: String, _ j: SliceJob) -> SliceJob {
+        guard twoHeads.contains(id) else { return j }
+        var j = j
+        j.printer.heads = 2
+        j.materials.append(.test)
+        for i in j.objects.indices { j.objects[i].head = 1 }
+        return j
+    }
     /// For choices, every other one: that catches a choice the engine doesn't know.
     static func others(_ s: Setting, _ now: SettingValue) -> [SettingValue] {
         switch (s.kind, now) {
@@ -339,5 +352,73 @@ struct ControlTests {
         part.layerRanges = [LayerRange(from: 10, to: 20, settings: .init(["layerHeight": .number(0.1)]))]
         let thin = try await engine.result(of: job([part]))
         #expect((147...153).contains(thin.layers.count), "\(thin.layers.count) layers")
+    }
+
+    @Test("Prints each model with its own head", arguments: TestEngine.all)
+    func heads(_ which: TestEngine) async throws {
+        var j = job([cube(x: 40, y: 100), { var b = cube(x: 140, y: 100); b.head = 1; return b }()])
+        j.printer.heads = 2
+        j.printer.headGcode = ["M117 HEAD {previous_tool} TO {tool}"]
+        j.materials.append(Material(name: "Test PETG", type: "PETG", temp: 240, firstLayerTemp: 240, bedTemp: 60, firstLayerBedTemp: 65, minLayerTime: 0, color: "#2563EB"))
+        j.tower = SIMD2(90, 160)
+        #expect(j.problems.isEmpty, "\(j.problems)")
+        let r = try await which.make().result(of: j), text = try r.text
+        #expect(text.contains("M117 HEAD 0 TO 1"), "the printer's head change G-code runs")
+        #expect(text.split(separator: "\n").contains { $0.hasPrefix("T1") })
+        #expect(text.split(separator: "\n").contains { $0.hasPrefix("M10") && $0.contains("S240") }, "the second head heats to its own filament's temperature")
+        r.path.withPoints { p in
+            let walls = p.filter { $0.extrudes && $0.feature == Feature.outerWall.rawValue }
+            #expect(walls.filter { $0.x < 60 }.allSatisfy { $0.tool == 0 } && walls.filter { $0.x > 130 }.allSatisfy { $0.tool == 1 })
+            #expect(walls.contains { $0.tool == 1 })
+        }
+        #expect(r.filamentLengths.count == 2 && r.filamentLengths.allSatisfy { $0 > 10 }, "\(r.filamentLengths)")
+        #expect(abs(r.filamentLengths.reduce(0, +) - r.filamentLength) < r.filamentLength * 0.01)
+    }
+
+    @Test("Prints painted triangles with their head", arguments: TestEngine.all)
+    func painting(_ which: TestEngine) async throws {
+        let engine = which.make()
+        guard try await engine.capabilities().features.contains(.painting) else { return }
+        var painted = PrintObject(name: "Painted", mesh: .box(20, 20, 10), placement: Placement(x: 60, y: 60))
+        painted.paint = Array(repeating: 0, count: 12)
+        painted.paint![6] = 2; painted.paint![7] = 2          // the right side
+        var j = job([painted])
+        j.printer.heads = 2
+        j.materials.append(.test)
+        #expect(j.headsUsed == [0, 1])
+        let r = try await engine.result(of: j)
+        r.path.withPoints { p in
+            let walls = p.filter { $0.extrudes && $0.feature == Feature.outerWall.rawValue && $0.z > 1 }
+            #expect(walls.contains { $0.tool == 1 && $0.x > 79 }, "the painted side")
+            #expect(walls.filter { $0.x < 61 }.allSatisfy { $0.tool == 0 }, "the left side isn't painted")
+        }
+        #expect(r.filamentLengths.count == 2 && r.filamentLengths[1] > 5, "\(r.filamentLengths)")
+    }
+
+    @Test("A model can't print with a head that has no filament")
+    func missingHead() {
+        var j = job([{ var b = cube(); b.head = 2; return b }()])
+        j.printer.heads = 4
+        #expect(j.problems.contains { $0.contains("head 3") })
+        j.printer.heads = 1
+        j.materials += [.test, .test]
+        #expect(j.problems.contains { $0.contains("one head") })
+    }
+
+    @Test("Warms the chamber for filaments that want it, only on printers with a heater, and never past it", arguments: TestEngine.all)
+    func chamber(_ which: TestEngine) async throws {
+        var j = job()
+        j.printer.startGcode += ["M141 S{chamber_temp}", "M191 S{chamber_temp}"]
+        j.material.chamberTemp = 60
+        func lines(_ j: SliceJob) async throws -> [String] { try await which.make().result(of: j).text.split(separator: "\n").map { String($0.split(separator: ";").first ?? "").trimmingCharacters(in: .whitespaces) } }
+        var l = try await lines(j)
+        #expect(l.contains("M141 S0") && !l.contains { $0.hasPrefix("M19") && $0.contains("S60") }, "no heater: no warm chamber")
+        j.printer.maxChamberTemp = 50
+        #expect(j.problems.contains { $0.contains("Chamber temperature can't be 60") })
+        j.printer.maxChamberTemp = 65
+        #expect(j.problems.isEmpty, "\(j.problems)")
+        l = try await lines(j)
+        #expect(l.contains("M141 S60") && l.contains("M191 S60"), "the start G-code warms it")
+        if which == .real { #expect(l.last { $0.hasPrefix("M141") } == "M141 S0", "and the engine turns it off at the end") }
     }
 }

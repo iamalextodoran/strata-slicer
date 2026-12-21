@@ -54,6 +54,20 @@ struct SettingsTests {
         try w.use(material: "PLA"); #expect(w.setup.material.temp == 210 && !w.profileIsChanged)
     }
 
+    @Test("Every printer that comes with Strata passes the checks a saved printer gets, with every material")
+    func builtInPrinters() throws {
+        let l = try Library.builtIn()
+        #expect(l.printers.contains { $0.name == "Flashforge Creator 5 Pro" && $0.width == 256 && $0.height == 256 })
+        let w = try table()
+        for p in l.printers {
+            for m in l.materials where max(m.temp, m.firstLayerTemp) <= p.maxNozzleTemp && max(m.bedTemp, m.firstLayerBedTemp) <= p.maxBedTemp {
+                let job = SliceJob(objects: [PrintObject(name: "Test", mesh: .box(1, 1, 1), placement: Placement(x: p.width / 2, y: p.depth / 2, z: 0))], printer: p, material: m, settings: w.setup.settings)
+                #expect(job.problems.isEmpty, "\(p.name) with \(m.name): \(job.problems)")
+            }
+            for code in [p.startGcode, p.endGcode, p.pauseGcode, p.layerGcode, p.filamentGcode] { #expect(GCodeCheck.tooHot(code, p) == nil, "\(p.name)") }
+        }
+    }
+
     @Test("Saves profiles and printers, and finds them again")
     func save() throws {
         let folder = try temporary("Library"), w = try table(folder)
@@ -70,14 +84,14 @@ struct SettingsTests {
 
         try Data("{".utf8).write(to: folder.appending(path: "profiles/broken.json"))
         let again = try Library.load(own: folder)
-        #expect(again.broken.count == 1 && again.profiles.count == 5 && again.printers.count == 7 && again.printers.first?.name == "Big one" && again.printers.contains { $0.name == "Ender-3 V2" })
+        #expect(again.broken.count == 1 && again.profiles.count == 6 && again.printers.count == 8 && again.printers.first?.name == "Big one" && again.printers.contains { $0.name == "Ender-3 V2" })
         #expect(try again.profile("Mine").settings["infill"] == .number(44) && again.profile("PLA 0.2").settings["walls"] == .number(4))
 
         try w.deletePrinter("Big one"); #expect(w.printer.name == "Ender-3 V2" && w.printer.height == 250)
         try w.deletePrinter("Ender-3 V2"); #expect(w.printer.height == 180)
         #expect(throws: Library.Problem.self) { try w.deletePrinter("Ender-3 V2") }
         try w.deleteProfile("PLA 0.2"); #expect(w.library.origin(profile: "PLA 0.2") == .builtIn)
-        try w.use(profile: "Mine"); try w.deleteProfile("Mine"); #expect(w.library.profiles.count == 4 && w.profile.name == w.library.profiles[0].name)
+        try w.use(profile: "Mine"); try w.deleteProfile("Mine"); #expect(w.library.profiles.count == 5 && w.profile.name == w.library.profiles[0].name)
     }
 
     @Test("Starts with last time's settings, if they still make sense")
@@ -245,5 +259,15 @@ struct AIPrintTests {
         let t = Task { try await runner(w, engine: FakeEngine(layerTime: .milliseconds(20))).run("slice", [:]) }
         try await Task.sleep(for: .milliseconds(50)); t.cancel()
         await #expect(throws: CancellationError.self) { try await t.value }
+    }
+
+    @Test("The chamber is warmed only where there's a heater, and never past it")
+    func chamber() throws {
+        let l = try Library.builtIn(), ender = try l.printer("Ender-3 V2"), flashforge = try l.printer("Flashforge Creator 5 Pro")
+        #expect(GCodeCheck.tooHot(["M191 S60"], ender) != nil && GCodeCheck.tooHot(["M141 S0"], ender) == nil)
+        #expect(GCodeCheck.tooHot(["M141 S60", "M191 S60"], flashforge) == nil && GCodeCheck.tooHot(["M191 S66"], flashforge) != nil)
+        #expect(try l.material("ABS").chamberTemp == 60 && l.material("PLA").chamberTemp == nil)
+        var m = try l.material("PLA"); m["chamberTemp"] = 45
+        #expect(m.chamberTemp == 45); m["chamberTemp"] = 0; #expect(m.chamberTemp == nil)
     }
 }

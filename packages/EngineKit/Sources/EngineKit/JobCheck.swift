@@ -18,13 +18,35 @@ extension SliceJob {
         if [p.limits.speed, p.limits.acceleration, p.limits.jerk].contains(where: { $0.count != 4 || !$0.allSatisfy { $0 > 0 && $0.isFinite } }) {
             out.append("The printer's motion limits need four numbers above 0 each: x, y, z and filament.")
         }
-        for (name, temp, limit) in [("Nozzle temperature", m.temp, p.maxNozzleTemp), ("First layer nozzle temperature", m.firstLayerTemp, p.maxNozzleTemp),
-                                    ("Bed temperature", m.bedTemp, p.maxBedTemp), ("First layer bed temperature", m.firstLayerBedTemp, p.maxBedTemp)]
-        where !(temp >= 0 && temp <= limit) {
-            out.append("\(name) can't be \(SettingValue.number(temp)) °C. \(p.name) allows 0 to \(SettingValue.number(limit)) °C.")
+        for (i, m) in materials.enumerated() {
+            let head = materials.count > 1 ? " (head \(i + 1))" : ""
+            for (name, temp, limit) in [("Nozzle temperature", m.temp, p.maxNozzleTemp), ("First layer nozzle temperature", m.firstLayerTemp, p.maxNozzleTemp),
+                                        ("Bed temperature", m.bedTemp, p.maxBedTemp), ("First layer bed temperature", m.firstLayerBedTemp, p.maxBedTemp)]
+            where !(temp >= 0 && temp <= limit) {
+                out.append("\(name)\(head) can't be \(SettingValue.number(temp)) °C. \(p.name) allows 0 to \(SettingValue.number(limit)) °C.")
+            }
+            // without a chamber heater, a chamber temperature only means "close the door": nothing to check
+            if let c = m.chamberTemp, p.maxChamberTemp > 0, !(c >= 0 && c <= p.maxChamberTemp) {
+                out.append("Chamber temperature\(head) can't be \(SettingValue.number(c)) °C. \(p.name) allows 0 to \(SettingValue.number(p.maxChamberTemp)) °C.")
+            }
+            if let c = m.color, c.wholeMatch(of: /#[0-9A-Fa-f]{6}/) == nil { out.append("A filament color must look like #F97316, not \(c).") }
         }
-        for (name, code, names) in [("start", p.startGcode, Self.placeholders), ("end", p.endGcode, Self.placeholders + Self.endPlaceholders), ("pause", p.pauseGcode, Self.placeholders),
-                                    ("filament change", p.filamentGcode, Self.placeholders), ("layer", p.layerGcode, Self.placeholders + Self.layerPlaceholders)] {
+        if !(p.maxChamberTemp >= 0 && p.maxChamberTemp <= 100) { out.append("A chamber heater reaches 0 to 100 °C, not \(SettingValue.number(p.maxChamberTemp)).") }
+        if !(1...16).contains(p.heads) { out.append("A printer has 1 to 16 heads, not \(p.heads).") }
+        if materials.count > max(1, p.heads) { out.append("\(p.name) has \(p.heads == 1 ? "one head" : "\(p.heads) heads"), but \(materials.count) filaments were given.") }
+        if !(p.standbyCooling >= 0 && p.standbyCooling <= 300) { out.append("A waiting head cools 0 to 300 °C, not \(SettingValue.number(p.standbyCooling)).") }
+        if !(p.reheatTime >= 0 && p.reheatTime <= 600) { out.append("Reheating starts 0 to 600 seconds ahead, not \(SettingValue.number(p.reheatTime)).") }
+        for head in headsUsed.sorted() where head >= materials.count {
+            out.append("Something prints with head \(head + 1), but \(materials.count == 1 ? "only one filament is" : "only \(materials.count) filaments are") loaded.")
+        }
+        for id in ["supportHead", "supportRoofHead"] {
+            let h = Int(settings.number(id))
+            if h > materials.count { out.append("\(Setting.byID[id]!.label) is \(h), but only \(materials.count) \(materials.count == 1 ? "head is" : "heads are") loaded.") }
+        }
+        if let t = tower, !(t.x >= 0 && t.y >= 0 && t.x <= p.width && t.y <= p.depth) { out.append("The prime tower must stand on the bed.") }
+        for (name, code, names) in [("start", p.startGcode, Self.placeholders + Self.startPlaceholders), ("end", p.endGcode, Self.placeholders + Self.endPlaceholders), ("pause", p.pauseGcode, Self.placeholders),
+                                    ("filament change", p.filamentGcode, Self.placeholders), ("layer", p.layerGcode, Self.placeholders + Self.layerPlaceholders),
+                                    ("head change", p.headGcode, Self.placeholders + Self.headPlaceholders)] {
             for line in code {
                 if line.contains("\n") { out.append("Each line of the \(name) G-code must be its own entry."); break }
                 if line.contains("[") || line.contains("]") { out.append("The \(name) G-code can't contain square brackets: \(line)") }
@@ -51,6 +73,8 @@ extension SliceJob {
             if o.mesh.triangleCount == 0 || b.isEmpty { out.append("\(o.name) is empty."); continue }
             if !(b.size.x.isFinite && b.size.y.isFinite && b.size.z.isFinite) { out.append("\(o.name) has broken coordinates."); continue }
             if o.mesh.indices.contains(where: { Int($0) >= o.mesh.vertexCount }) { out.append("\(o.name) is damaged: a triangle points at a corner that isn't there."); continue }
+            if o.head < 0 { out.append("\(o.name) can't print with head \(o.head + 1).") }
+            if let paint = o.paint, paint.count != o.mesh.triangleCount { out.append("\(o.name)'s paint doesn't match its triangles.") }
             if b.min.x < -slack || b.min.y < -slack || b.max.x > p.width + slack || b.max.y > p.depth + slack {
                 out.append("\(o.name) is off the bed (\(Self.size(p.width)) × \(Self.size(p.depth)) mm).")
             }
@@ -75,10 +99,14 @@ extension SliceJob {
         return out
     }
 
-    public static let placeholders = ["temp", "bed_temp", "first_layer_temp", "first_layer_bed_temp"]
+    public static let placeholders = ["temp", "bed_temp", "first_layer_temp", "first_layer_bed_temp", "chamber_temp"]
     /// 10 mm above the print, or as high as the printer goes.
     public static let endPlaceholders = ["end_z"]
     public static let layerPlaceholders = ["layer", "layers", "z"]
+    /// The head that prints first, counting from 0.
+    public static let startPlaceholders = ["first_tool"]
+    /// The next head and the one before, counting from 0.
+    public static let headPlaceholders = ["tool", "previous_tool"]
 
     private static func size(_ v: Double) -> String { SettingValue.number((v * 10).rounded() / 10).description }
 }

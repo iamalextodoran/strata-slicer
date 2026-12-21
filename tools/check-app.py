@@ -100,7 +100,7 @@ class AI:
             m = json.loads(self.p.stdout.readline())
             if m.get('id') == self.n: return m.get('result') or m
 
-    def tool(self, name, **a): r = self.ask('tools/call', name=name, arguments=a); return r, ' '.join(c.get('text', '') for c in r['content'])
+    def tool(self, tool, **a): r = self.ask('tools/call', name=tool, arguments=a); return r, ' '.join(c.get('text', '') for c in r['content'])
     def quit(self): self.p.stdin.close(); return self.p.wait(5)
 
 
@@ -214,6 +214,26 @@ try:
     a('menu z'); check('one ⌘Z takes it all back', 'undo takes back: Add mushroom' in a.state and 'changed []' in a.state, a.state)
     a.quit()
 
+    print('Tool changer')
+    a = App(theme='light', aiControl=True); a('size 1280 820'); c = AI(a.home)
+    r, t = c.tool('manage_printers', action='use', name='Flashforge Creator 5 Pro'); check('the Creator 5 Pro has four heads', '4 heads' in a.state, a.state)
+    a(f'open {model}', 'key p'); check('P is the paint brush', 'tool paint' in a.state, a.state); a.picture('brush')
+    a('drag 760 345 800 345'); s = a.state; check('a drag paints it with head 2, as one step', 'painted with head 2' in s and 'undo takes back: Paint mushroom' in s, s)
+    a('key esc', f'open {model}', 'key 2'); s = a.state
+    check('key 2 prints the picked model with head 2', 'undo takes back: Print with Head 2' in s and ', head 2' in s and ', head 1' in s, s)
+    r, t = c.tool('edit_models', action='arrange'); check('arranged, both fit on the bed', 'No problems' in a.state, a.state)
+    r, t = c.tool('filaments', action='load', head=2, material='PETG'); check('an AI loads PETG in head 2', 'head 2: PETG' in t, t)
+    r, t = c.tool('filaments', action='color', head=2, color='#16A34A'); check('and colors it', 'shown #16A34A' in t, t)
+    r, t = c.tool('filaments', action='paint', head=3, models=[1], from_mm=45, to_mm=55); check('and paints a band on the other one', t.startswith('Painted ') and re.search(r'head 3: [^\n]*painted on 1', t), t)
+    r, t = c.tool('filaments', action='load', head=3, material='ASA'); check('ASA in head 3', 'head 3: ASA' in t, t)
+    r, t = c.tool('manage_profiles', action='use', name='PLA 0.2 Fast'); check('the fast profile keeps the printer and its heads', 'Flashforge' in a.state and 'head 3: ASA' in a.state, a.state)
+    a.picture('heads')
+    a('menu r'); r = a('sliced'); s = a.state; check('slices with three heads, shown by filament', 'Sliced, up to date' in s and 'color filament' in s, r + s); a.picture('heads-preview')
+    out = TMP + '/heads.gcode'; a(f'export {out}'); text = open(out).read() if os.path.exists(out) else ''; tools = re.findall(r'^T(\d)\b', text, re.M)
+    check('the G-code heats each head and changes between them on the tower', {'0', '1', '2'} <= set(tools) and 'M104 S' in text and re.search(r'^M104 S2\d\d T1', text, re.M) and re.search(r'^M109 S\d+ T[12]', text, re.M), sorted(set(tools)))
+    check('and warms the chamber for the ASA, then turns it off', re.search(r'^M191 S60', text, re.M) and re.findall(r'^M141 S(\d+)', text, re.M)[-1:] == ['0'], re.findall(r'^M1[49]1 .*', text, re.M))
+    c.quit(); a.quit()
+
     print('Tips and guides')
     a = App(theme='light'); a('size 1280 820', 'tips on', f'open {model}', 'wait 900')
     check('a tip comes once a model is on the bed', a('tip') == 'tools', a('tip')); a.picture('tip')
@@ -230,7 +250,7 @@ try:
     c.quit(); a.quit()
     a = App(theme='dark', aiControl=True); a('size 1280 820')
     for v in ['2024-11-05', '2025-03-26', '2025-06-18', '2025-11-25']:
-        c = AI(a.home, v); ok = c.hello['protocolVersion'] == v and len(c.ask('tools/list')['tools']) == 19 and 'bed is empty' in c.tool('get_workspace')[1]
+        c = AI(a.home, v); ok = c.hello['protocolVersion'] == v and len(c.ask('tools/list')['tools']) == 20 and 'bed is empty' in c.tool('get_workspace')[1]
         check(f'protocol {v}', ok and c.quit() == 0, c.hello)
     c = AI(a.home)
     r, t = c.tool('add_models', files=[model]); check('opens a model', '100 × 100 × 70' in t and 'mushroom' in a.state, t)

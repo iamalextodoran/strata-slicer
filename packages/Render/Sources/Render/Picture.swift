@@ -7,6 +7,12 @@ public struct RGBA: Sendable, Equatable {
     public var r, g, b, a: Double
     public init(_ hex: UInt32, _ a: Double = 1) { r = Double(hex >> 16 & 255) / 255; g = Double(hex >> 8 & 255) / 255; b = Double(hex & 255) / 255; self.a = a }
     public init(r: Double, g: Double, b: Double, a: Double = 1) { self.r = r; self.g = g; self.b = b; self.a = a }
+    /// From something like #F97316. nil if it isn't one.
+    public init?(hex: String) {
+        guard hex.wholeMatch(of: /#[0-9A-Fa-f]{6}/) != nil, let v = UInt32(hex.dropFirst(), radix: 16) else { return nil }
+        self.init(v)
+    }
+    public func mixed(with o: RGBA, _ t: Double) -> RGBA { RGBA(r: r + (o.r - r) * t, g: g + (o.g - g) * t, b: b + (o.b - b) * t, a: a + (o.a - a) * t) }
     /// For light calculations, which need even steps of brightness.
     var linear: SIMD4<Float> {
         func l(_ v: Double) -> Float { Float(v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4)) }
@@ -30,8 +36,13 @@ public struct Picture: Sendable {
         public var id: Int, mesh: Mesh, placement: Placement, selected: Bool
         /// Lights up the flat side that faces this way.
         public var side: SIMD3<Double>?
-        public init(id: Int, mesh: Mesh, placement: Placement, selected: Bool = false, side: SIMD3<Double>? = nil) {
-            self.id = id; self.mesh = mesh; self.placement = placement; self.selected = selected; self.side = side
+        /// Its own color, like its filament's. nil for the look's.
+        public var color: RGBA?
+        /// A byte for each triangle: 0 for the model's color, otherwise a color of the picture's palette, counting from 1.
+        public var paint: [UInt8]?
+        public init(id: Int, mesh: Mesh, placement: Placement, selected: Bool = false, side: SIMD3<Double>? = nil, color: RGBA? = nil, paint: [UInt8]? = nil) {
+            self.id = id; self.mesh = mesh; self.placement = placement; self.selected = selected; self.side = side; self.color = color
+            self.paint = paint?.count == mesh.triangleCount ? paint : nil
         }
     }
     public var bed: SIMD3<Double>
@@ -44,6 +55,8 @@ public struct Picture: Sendable {
     public var path: PathView?
     /// Nothing but the models on one color, for the printer's screen.
     public var plain: RGBA?
+    /// The colors painted triangles have: the filaments, in head order. 16 at most.
+    public var palette: [RGBA] = []
     /// See-through boxes, like support blockers: a 1 mm cube around 0, placed.
     public var boxes: [Box3] = []
     public struct Box3: Sendable {

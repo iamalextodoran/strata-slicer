@@ -13,7 +13,7 @@ struct Frame {
     float4 shadow;                      // where the shadow picture lies: x, y, 1 / width, 1 / height
     float4 look;                        // shadow strength, dark theme
 };
-struct Item { float4x4 model; float4 color; float4 flags; };     // flags: check the print area, side to light up (normal, 1 + offset)
+struct Item { float4x4 model; float4 color; float4 flags; };     // flags: check the print area, mirrored, painted, how much of the selection color
 struct Side { float4 plane; };
 
 // ── background ──
@@ -32,13 +32,18 @@ vertex MeshOut mesh_vertex(uint i [[vertex_id]], const device packed_float3 *p [
     MeshOut o; float4 w = m.model * float4(p[i], 1); o.world = w.xyz; o.pos = f.viewProj * w; return o;
 }
 fragment half4 mesh_fragment(MeshOut in [[stage_in]], uint tri [[primitive_id]], const device packed_float3 *p [[buffer(0)]], constant Frame &f [[buffer(1)]],
-                             constant Item &m [[buffer(2)]], const device uint *ix [[buffer(3)]], constant Side &side [[buffer(4)]]) {
+                             constant Item &m [[buffer(2)]], const device uint *ix [[buffer(3)]], constant Side &side [[buffer(4)]],
+                             const device uchar *paint [[buffer(5)]], constant float4 *palette [[buffer(6)]]) {
     float3x3 turn = float3x3(m.model[0].xyz, m.model[1].xyz, m.model[2].xyz);
     float3 a = p[ix[tri * 3]], b = p[ix[tri * 3 + 1]], c = p[ix[tri * 3 + 2]];
     float3 raw = cross(turn * (b - a), turn * (c - a)), toEye = normalize(f.eye.xyz - in.world);
     float3 n = normalize(raw + 1e-20);
     if (dot(n, toEye) < 0) n = -n;                                                          // holes and flipped triangles still look solid
     float3 base = m.color.rgb;
+    if (m.flags.z > 0) {                                                                    // painted: palette[16] is the selection color
+        uchar v = paint[tri];
+        if (v > 0) base = mix(palette[min(int(v), 16) - 1].rgb, palette[16].rgb, m.flags.w);
+    }
     if (side.plane.w > 0) {                                                                 // the side that would go down
         float3 s = normalize(raw * m.flags.y + 1e-20);
         if (dot(s, side.plane.xyz) > .9995) base = mix(base, float3(1), .55);

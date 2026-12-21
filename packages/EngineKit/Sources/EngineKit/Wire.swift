@@ -24,6 +24,10 @@ public enum Wire {
         public var layerRanges: [LayerRange]
         /// Only what's different from the job's.
         public var settings: [String: SettingValue]
+        /// From 0. Left out for the first head.
+        public var head: Int?
+        /// Shared memory with a byte for each triangle, as in `PrintObject.paint`.
+        public var paint: String?
     }
     public struct Job: Codable, Sendable {
         public var id: UUID
@@ -31,8 +35,14 @@ public enum Wire {
         public var objects: [Object]
         public var printer: Printer
         public var material: Material
+        /// Every head's, when there's more than one; the first is `material`.
+        public var materials: [Material]?
         public var settings: [String: SettingValue]
         public var pauses: [Pause]
+        /// x and y of the prime tower's front-left corner.
+        public var tower: [Double]?
+        /// The heads something prints with, from 0, when there's more than one.
+        public var headsUsed: [Int]?
         /// Where the results go. Empty when validating.
         public var gcode: String
         public var path: String
@@ -61,6 +71,7 @@ public enum Wire {
         public var warnings: [PrintWarning]?
         public var printTime: Double?
         public var filamentLength: Double?
+        public var filamentLengths: [Double]?
         public var reason: StopReason?
         public var message: String?
         public init(type: Kind, id: UUID? = nil) { self.type = type; self.id = id }
@@ -78,10 +89,17 @@ public enum Wire {
             mesh.indices.withUnsafeBytes { if let p = $0.baseAddress { (block.pointer + vertexBytes).copyMemory(from: p, byteCount: indexBytes) } }
             refs[mesh.id] = MeshRef(id: mesh.id, memory: block.name, vertices: mesh.vertexCount, triangles: mesh.triangleCount)
         }
+        var paints: [UUID: String] = [:]
         do {
             for o in job.objects {
                 try add(o.mesh)
                 for b in o.supportBlockers + o.supportEnforcers { try add(b.mesh) }
+                if let paint = o.paint, paint.count == o.mesh.triangleCount, paint.contains(where: { $0 != 0 }) {
+                    let block = try SharedMemory.create(name: SharedMemory.uniqueName(), byteCount: paint.count)
+                    blocks.append(block)
+                    paint.withUnsafeBytes { if let p = $0.baseAddress { block.pointer.copyMemory(from: p, byteCount: paint.count) } }
+                    paints[o.id] = block.name
+                }
             }
         } catch {
             blocks.forEach { SharedMemory.unlink($0.name) }
@@ -90,10 +108,12 @@ public enum Wire {
         let objects = job.objects.map { o in
             Object(id: o.id, name: o.name, mesh: o.mesh.id, placement: o.placement,
                    supportBlockers: o.supportBlockers.map { Placed(mesh: $0.mesh.id, placement: $0.placement) },
-                   supportEnforcers: o.supportEnforcers.map { Placed(mesh: $0.mesh.id, placement: $0.placement) }, layerRanges: o.layerRanges, settings: o.settings.changed)
+                   supportEnforcers: o.supportEnforcers.map { Placed(mesh: $0.mesh.id, placement: $0.placement) }, layerRanges: o.layerRanges, settings: o.settings.changed,
+                   head: o.head == 0 ? nil : o.head, paint: paints[o.id])
         }
         return (Job(id: job.id, meshes: Array(refs.values), objects: objects, printer: job.printer, material: job.material,
-                    settings: job.settings.complete, pauses: job.pauses, gcode: gcode, path: path), blocks)
+                    materials: job.materials.count > 1 ? job.materials : nil, settings: job.settings.complete, pauses: job.pauses,
+                    tower: job.tower.map { [$0.x, $0.y] }, headsUsed: job.materials.count > 1 ? job.headsUsed.sorted() : nil, gcode: gcode, path: path), blocks)
     }
 
     /// The other way around, for engines written in Swift.
@@ -110,11 +130,19 @@ public enum Wire {
             return m
         }
         let objects = try job.objects.map { o in
-            PrintObject(id: o.id, name: o.name, mesh: try mesh(o.mesh), placement: o.placement,
-                        supportBlockers: try o.supportBlockers.map { PlacedMesh(mesh: try mesh($0.mesh), placement: $0.placement) },
-                        supportEnforcers: try o.supportEnforcers.map { PlacedMesh(mesh: try mesh($0.mesh), placement: $0.placement) },
-                        layerRanges: o.layerRanges, settings: PrintSettings(o.settings))
+            let m = try mesh(o.mesh)
+            var paint: [UInt8]?
+            if let name = o.paint {
+                let block = try SharedMemory.open(name: name, byteCount: m.triangleCount)
+                paint = withExtendedLifetime(block) { Array(UnsafeBufferPointer(start: block.pointer.assumingMemoryBound(to: UInt8.self), count: m.triangleCount)) }
+            }
+            return PrintObject(id: o.id, name: o.name, mesh: m, placement: o.placement,
+                               supportBlockers: try o.supportBlockers.map { PlacedMesh(mesh: try mesh($0.mesh), placement: $0.placement) },
+                               supportEnforcers: try o.supportEnforcers.map { PlacedMesh(mesh: try mesh($0.mesh), placement: $0.placement) },
+                               layerRanges: o.layerRanges, settings: PrintSettings(o.settings), head: o.head ?? 0, paint: paint)
         }
-        return SliceJob(id: job.id, objects: objects, printer: job.printer, material: job.material, settings: PrintSettings(job.settings), pauses: job.pauses)
+        let materials = job.materials ?? [job.material]
+        return SliceJob(id: job.id, objects: objects, printer: job.printer, material: materials[0], more: Array(materials.dropFirst()), settings: PrintSettings(job.settings),
+                        pauses: job.pauses, tower: job.tower.flatMap { $0.count == 2 ? SIMD2($0[0], $0[1]) : nil })
     }
 }

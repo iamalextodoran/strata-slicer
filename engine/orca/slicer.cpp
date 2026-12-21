@@ -3,6 +3,10 @@
 #include "libslic3r/CustomGCode.hpp"
 #include "libslic3r/GCode/GCodeProcessor.hpp"
 #include "libslic3r/TriangleMesh.hpp"
+#include "libslic3r/TriangleSelector.hpp"
+#include "libslic3r/Model.hpp"
+#include <functional>
+#include <string_view>
 #include <fcntl.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
@@ -39,6 +43,14 @@ TriangleMesh read_mesh(const json &ref) {
     mesh.vertices.assign(v, v + vertices);
     mesh.indices.assign(t, t + triangles);
     return TriangleMesh(std::move(mesh));
+}
+
+/// A byte for each triangle: 0 for the object's own head, otherwise the head counting from 1.
+std::vector<uint8_t> read_paint(const json &object, size_t triangles) {
+    if (!object.contains("paint") || !object.at("paint").is_string()) return {};
+    Memory memory(object.at("paint"), triangles, false);
+    auto bytes = static_cast<const uint8_t *>(memory.data);
+    return std::vector<uint8_t>(bytes, bytes + triangles);
 }
 
 Transform3d read_placement(const json &rows) {
@@ -100,8 +112,15 @@ Slicer::Slicer() : m_print(std::make_unique<Print>()) {
 /// Puts the job's objects in the model. Objects that only moved or got other layer ranges stay, so Orca can tell what changed.
 void Slicer::load(const json &job) {
     std::string shape;
+    std::map<std::string, const json *> refs;
+    for (auto &ref : job.at("meshes")) refs[ref.at("id")] = &ref;
+    std::vector<std::vector<uint8_t>> paints;
     for (auto &o : job.at("objects")) {
         shape += o.at("id").get<std::string>() + o.at("mesh").get<std::string>();
+        // painting changes what Orca slices, so a different one means loading again; the memory's name is new every time
+        paints.push_back(read_paint(o, refs.at(o.at("mesh"))->at("triangles")));
+        if (!paints.back().empty()) shape += "#" + std::to_string(std::hash<std::string_view>()(std::string_view(reinterpret_cast<const char *>(paints.back().data()), paints.back().size())));
+        shape += "@" + std::to_string(o.value("head", 0));
         for (auto &b : o.at("supportBlockers")) shape += "|" + b.dump();
         // blockers are placed on the bed but stored relative to the object, so they change when it moves
         for (auto &e : o.at("supportEnforcers")) shape += "+" + e.dump();
@@ -113,8 +132,7 @@ void Slicer::load(const json &job) {
     if (shape != m_loaded) {
         m_loaded.clear();
         m_model.clear_objects();
-        std::map<std::string, const json *> refs;
-        for (auto &ref : job.at("meshes")) refs[ref.at("id")] = &ref;
+        size_t n = 0;
         for (auto &o : job.at("objects")) {
             check_canceled();
             ModelObject *object = m_model.add_object();
@@ -122,6 +140,12 @@ void Slicer::load(const json &job) {
             object->module_name = o.at("id");
             ModelVolume *volume = object->add_volume(read_mesh(*refs.at(o.at("mesh"))));
             volume->name = object->name;
+            if (const auto &paint = paints[n++]; !paint.empty()) {
+                TriangleSelector selector(volume->mesh());
+                for (size_t f = 0; f < paint.size(); f++)
+                    if (paint[f]) selector.set_facet(int(f), EnforcerBlockerType(std::min<int>(paint[f], int(EnforcerBlockerType::ExtruderMax))));
+                volume->mmu_segmentation_facets.set(selector);
+            }
             const Transform3d to_object = read_placement(o.at("placement")).inverse();
             for (auto [list, type] : { std::pair { "supportBlockers", ModelVolumeType::SUPPORT_BLOCKER }, std::pair { "supportEnforcers", ModelVolumeType::SUPPORT_ENFORCER } })
                 for (auto &b : o.at(list)) {
@@ -145,6 +169,7 @@ void Slicer::load(const json &job) {
             ranges[{ r.at("from"), r.at("to") }].assign_config(translate_range(r.at("settings"), job));
         object->layer_config_ranges = std::move(ranges);
         object->config.assign_config(translate_object(o, job));
+        object->config.set("extruder", o.value("head", 0) + 1);
     }
 
     CustomGCode::Info stops;
@@ -237,9 +262,17 @@ json Slicer::slice(const json &job, const Progress &progress) {
     if (layers.empty()) throw Refused("There's nothing to print at these settings.");
     layers.back()["pointCount"] = count - layers.back()["firstPoint"].get<size_t>();     // what comes after the last layer
 
+    const double diameter = job.at("printer").at("filamentDiameter"), area = M_PI * diameter * diameter / 4;
     double volume = 0;
-    for (auto &[tool, v] : result.print_statistics.total_volumes_per_extruder) volume += v;
-    const double diameter = job.at("printer").at("filamentDiameter");
-    return { { "points", count }, { "layers", layers }, { "warnings", m_warnings },
-             { "printTime", result.print_statistics.modes[0].time }, { "filamentLength", volume / (M_PI * diameter * diameter / 4) } };
+    const size_t heads = job.contains("materials") && job.at("materials").is_array() ? std::max<size_t>(1, job.at("materials").size()) : 1;
+    json each = json::array();
+    for (size_t h = 0; h < heads; h++) each.push_back(0.);
+    for (auto &[tool, v] : result.print_statistics.total_volumes_per_extruder) {
+        volume += v;
+        if (tool < heads) each[tool] = each[tool].get<double>() + v / area;
+    }
+    json out = { { "points", count }, { "layers", layers }, { "warnings", m_warnings },
+                 { "printTime", result.print_statistics.modes[0].time }, { "filamentLength", volume / area } };
+    if (heads > 1) out["filamentLengths"] = each;
+    return out;
 }

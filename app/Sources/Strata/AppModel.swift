@@ -29,6 +29,9 @@ final class AppModel: AppSide {
     var keepProportions = true
     /// How big a new support blocker or enforcer is, in mm.
     var blockerSize = 10.0
+    /// The brush: which head it paints with, from 0, and how far it reaches, in mm.
+    var paintHead = 1
+    var brushSize = 3.0
     /// What the support tool puts down.
     var boxKind: SupportBox = .blocker
     /// The settings panel shows the selected models' own settings instead of the print's. Off again when the selection changes.
@@ -110,10 +113,14 @@ final class AppModel: AppSide {
         if !forAI, mode == .preview, let v = pathView { return picture(of: v) }
         var h: Handles?
         if !forAI, let tool, tool.hasHandles, !scene.selection.isEmpty { h = Handles(tool: tool, center: scene.bounds(of: scene.selection).center, active: hoverPart) }
+        // with several heads, every model shows its filament's color
+        let colors = headColors, colored = colors.count > 1
         let r = Render.Picture(bed: SIMD3(p.width, p.depth, p.height), items: scene.models.map { m in
-            Render.Picture.Item(id: m.id, mesh: m.mesh, placement: m.placement, selected: scene.selection.contains(m.id), side: !forAI && hoverSide?.model == m.id ? hoverSide?.normal : nil)
+            Render.Picture.Item(id: m.id, mesh: m.mesh, placement: m.placement, selected: scene.selection.contains(m.id), side: !forAI && hoverSide?.model == m.id ? hoverSide?.normal : nil,
+                                color: colored ? colors[min(m.head, colors.count - 1)] : nil, paint: colored ? m.paint : nil)
         }, look: isDark ? .dark : .light, handles: h, showsSpace: scene.models.contains { let b = $0.bounds; return b.min.min() < -0.01 || b.max.x > p.width + 0.01 || b.max.y > p.depth + 0.01 || b.max.z > p.height + 0.01 })
         var picture = r
+        picture.palette = colors
         picture.boxes = scene.models.flatMap { m in
             SupportBox.allCases.flatMap { kind in
                 m.placed(kind).map { Render.Picture.Box3(placement: $0.placement, lit: tool == .block && boxKind == kind, color: kind == .blocker ? 0xE5484D : 0x30A46C) }
@@ -123,11 +130,17 @@ final class AppModel: AppSide {
     }
 
     private var pathView: PathView? {
-        drawing.map { PathView(drawing: $0, layers: layers.lowerBound..<layers.upperBound + 1, points: points, color: pathColor, hidden: hiddenKinds, travels: showsTravel) }
+        drawing.map { PathView(drawing: $0, layers: layers.lowerBound..<layers.upperBound + 1, points: points, color: pathColor, hidden: hiddenKinds, travels: showsTravel, palette: slicedColors) }
     }
+    /// The heads' filament colors, as the bed shows them.
+    var headColors: [RGBA] { workspace.heads.enumerated().map { i, h in RGBA(hex: h.color) ?? RGBA(hex: Head.standard(i).color)! } }
+    /// The same, as they were for the last slice.
+    var slicedColors: [RGBA] { (slicing.last?.materials ?? []).enumerated().map { i, m in m.color.flatMap { RGBA(hex: $0) } ?? RGBA(hex: Head.standard(i).color)! } }
     private func picture(of v: PathView) -> Render.Picture {
         let p = slicing.last?.setup.printer ?? workspace.printer
         var r = Render.Picture(bed: SIMD3(p.width, p.depth, p.height), items: (slicing.last?.models ?? []).map { .init(id: $0.id, mesh: $0.mesh, placement: $0.placement) }, look: isDark ? .dark : .light)
+        var v = v
+        if v.palette.isEmpty { v.palette = slicedColors }
         r.path = v
         return r
     }
@@ -158,10 +171,16 @@ final class AppModel: AppSide {
             stopPlaying(); drawing = d; points = nil; timeline = nil
             Task { let t = await Task.detached(priority: .utility) { Timeline(path: s.result.path, layers: s.layers) }.value; if drawn == s.id { timeline = t; if waitingToPlay { waitingToPlay = false; playing = false; play() } } }
             if let k = keep, d.layers.count > 0 { layers = min(k.lowerBound, d.layers.count - 1)...min(k.upperBound, d.layers.count - 1) } else { layers = 0...d.layers.count - 1; hiddenKinds = [] }
+            // several filaments: show which is which, until someone picks other colors; back to kinds of line when there's one again
+            let several = s.filaments.count > 1
+            if several && !(sawSeveral ?? false) && pathColor == .type { pathColor = .filament }
+            if !several && pathColor == .filament { pathColor = .type }
+            sawSeveral = several
             if slicing.isCurrent { mode = .preview }
         }
     }
     @ObservationIgnored private var drawn: UUID?
+    @ObservationIgnored private var sawSeveral: Bool?
     /// After adding a pause in the preview, the next slice shows the same layers.
     @ObservationIgnored private var keepLayers: ClosedRange<Int>?
     /// When the slicer was done, to see how long the preview takes.
@@ -357,7 +376,11 @@ final class AppModel: AppSide {
     func performOnSelection(_ a: Action) { if mode == .prepare, a.kind == .arrange || !workspace.scene.selection.isEmpty { perform(a) } }
     func undo() { workspace.undo() }
     func redo() { workspace.redo() }
-    func toggle(_ t: Tool) { mode = .prepare; tool = tool == t ? nil : t }
+    func toggle(_ t: Tool) {
+        if t == .paint && workspace.heads.count < 2 { tell("Painting needs a printer with several heads, like the Flashforge Creator 5 Pro."); return }
+        mode = .prepare; tool = tool == t ? nil : t
+        if tool == .paint { paintHead = min(max(paintHead, 0), workspace.heads.count - 1) }
+    }
 
     func open(_ files: [URL]) {
         guard !files.isEmpty else { return }

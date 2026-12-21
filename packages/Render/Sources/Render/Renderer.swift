@@ -26,6 +26,15 @@ public final class Renderer {
 
     private struct Loaded { var vertices: MTLBuffer, indices: MTLBuffer, count: Int }
     private var loaded: [UUID: Loaded] = [:]
+    /// Painting, by model: kept while it stays the same.
+    private var painted: [Int: (paint: [UInt8], buffer: MTLBuffer)] = [:]
+    private func paintBuffer(_ item: Picture.Item) -> MTLBuffer? {
+        guard let p = item.paint, !p.isEmpty else { return nil }
+        if let had = painted[item.id], had.paint == p { return had.buffer }
+        guard let b = p.withUnsafeBytes({ device.makeBuffer(bytes: $0.baseAddress!, length: $0.count, options: .storageModeShared) }) else { return nil }
+        painted[item.id] = (p, b)
+        return b
+    }
     private struct Shape { var vertices: MTLBuffer, normals: MTLBuffer, count: Int }
     private let arrow, cube, ring: Shape
 
@@ -130,10 +139,18 @@ public final class Renderer {
 
         e.setRenderPipelineState(mesh); e.setDepthStencilState(depthOn)
         e.setVertexBytes(&f, length: length, index: 1); e.setFragmentBytes(&f, length: length, index: 1)
+        var colors = (0..<17).map { i in i == 16 ? look.selected.linear : i < picture.palette.count ? picture.palette[i].linear : look.model.linear }
+        if painted.count > picture.items.count * 2 { painted = painted.filter { id, _ in picture.items.contains { $0.id == id } } }
         for item in picture.path == nil ? picture.items : [] {
             guard let m = loaded[item.mesh.id] else { continue }
             let model = item.placement.matrix
-            var i = Item(model: model.float, color: (item.selected ? look.selected : look.model).linear, flags: SIMD4(1, model.determinant < 0 ? -1 : 1, 0, 0))
+            // a model with its own color keeps a little of it while picked
+            let tint: Float = item.color == nil ? 1 : 0.5, own = item.color ?? look.model
+            let paint = paintBuffer(item)
+            var i = Item(model: model.float, color: (item.selected ? own.mixed(with: look.selected, Double(tint)) : own).linear,
+                         flags: SIMD4(1, model.determinant < 0 ? -1 : 1, paint == nil ? 0 : 1, item.selected ? tint : 0))
+            e.setFragmentBuffer(paint ?? m.indices, offset: 0, index: 5)
+            e.setFragmentBytes(&colors, length: MemoryLayout<SIMD4<Float>>.stride * 17, index: 6)
             var side = item.side.map { SIMD4<Float>(SIMD3<Float>($0), 1) } ?? .zero
             e.setVertexBuffer(m.vertices, offset: 0, index: 0); e.setVertexBytes(&i, length: MemoryLayout<Item>.stride, index: 2)
             e.setFragmentBuffer(m.vertices, offset: 0, index: 0); e.setFragmentBytes(&i, length: MemoryLayout<Item>.stride, index: 2)
@@ -264,7 +281,7 @@ public final class Renderer {
                 if abs(dot(camera.back, a)) > 0.97 { continue }
                 draw(arrow, at(h.center, u, v, a), color)
                 if h.tool == .scale { draw(cube, at(h.center + a * Handles.reach * s, u, v, a), color) } else { draw(cone, at(h.center + a * Handles.reach * s, u, v, a), color) }
-            case .layFlat, .block: break
+            case .layFlat, .block, .paint: break
             }
         }
         if h.tool == .scale { draw(cube, at(h.center, SIMD3(1.35, 0, 0), SIMD3(0, 1.35, 0), SIMD3(0, 0, 1.35)), h.active == .all ? RGBA(0xFDBA3B) : RGBA(0xE4E4E9)) }

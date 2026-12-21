@@ -26,6 +26,10 @@ public struct Model: Identifiable, Sendable, Equatable {
     public internal(set) var enforcers: [Blocker] = []
     /// Only what's different from the print's settings, for this model alone.
     public internal(set) var settings = PrintSettings()
+    /// The head it prints with, from 0.
+    public internal(set) var head = 0
+    /// Painted triangles, a byte for each: 0 for the model's own head, otherwise the head counting from 1. nil if nothing is painted.
+    public internal(set) var paint: [UInt8]?
 
     /// A new model, standing on the bed's front-left corner.
     public init(id: Int, name: String, mesh: Mesh) {
@@ -36,19 +40,22 @@ public struct Model: Identifiable, Sendable, Equatable {
     }
 
     /// Put back as it was, from Strata's own copy.
-    init(id: Int, name: String, mesh: Mesh, shape: simd_double3x3, middle: SIMD3<Double>, blockers: [Blocker], enforcers: [Blocker] = [], settings: PrintSettings = .init()) {
+    init(id: Int, name: String, mesh: Mesh, shape: simd_double3x3, middle: SIMD3<Double>, blockers: [Blocker], enforcers: [Blocker] = [], settings: PrintSettings = .init(),
+         head: Int = 0, paint: [UInt8]? = nil) {
         self.init(id: id, name: name, mesh: mesh)
         self.shape = shape; self.middle = middle; self.blockers = blockers; self.enforcers = enforcers; self.settings = settings
+        self.head = max(0, head); self.paint = paint?.count == mesh.triangleCount && paint!.contains { $0 != 0 } ? paint : nil
         bounds = placement.fastBounds(of: mesh)
     }
 
     public static func == (a: Model, b: Model) -> Bool {
-        a.id == b.id && a.name == b.name && a.mesh === b.mesh && a.shape == b.shape && a.middle == b.middle && a.blockers == b.blockers && a.enforcers == b.enforcers && a.settings == b.settings
+        a.id == b.id && a.name == b.name && a.mesh === b.mesh && a.shape == b.shape && a.middle == b.middle && a.blockers == b.blockers && a.enforcers == b.enforcers && a.settings == b.settings && a.head == b.head && a.paint == b.paint
     }
 
     func copy(id: Int, name: String) -> Model {
         var m = Model(id: id, name: name, mesh: mesh)
         m.shape = shape; m.middle = middle; m.bounds = bounds; m.blockers = blockers; m.enforcers = enforcers; m.settings = settings
+        m.head = head; m.paint = paint
         return m
     }
 
@@ -57,6 +64,7 @@ public struct Model: Identifiable, Sendable, Equatable {
     func with(mesh new: Mesh, id: Int, name: String, aligned: Bool) -> Model {
         var m = Model(id: id, name: name, mesh: new)
         m.shape = shape; m.blockers = blockers; m.enforcers = enforcers; m.settings = settings
+        m.head = head          // painting is on triangles these don't have
         m.middle = aligned ? middle + shape * (new.bounds.center - mesh.bounds.center) : middle
         m.bounds = m.placement.fastBounds(of: new)
         if !aligned { m.move(by: SIMD3(0, 0, bounds.min.z - m.bounds.min.z)) }

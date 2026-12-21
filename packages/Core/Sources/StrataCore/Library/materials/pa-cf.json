@@ -1,0 +1,17 @@
+{
+  "name": "PA-CF",
+  "type": "PA-CF",
+  "temp": 290,
+  "firstLayerTemp": 290,
+  "bedTemp": 100,
+  "firstLayerBedTemp": 100,
+  "fan": 20,
+  "bridgeFan": 40,
+  "fanOffLayers": 3,
+  "minLayerTime": 8,
+  "minSpeed": 10,
+  "flow": 1,
+  "maxFlow": 6,
+  "density": 1.2,
+  "chamberTemp": 60
+}

@@ -6,13 +6,13 @@ extension Setting.Group {
     var title: String {
         switch self {
         case .layers: "Layers"; case .walls: "Walls, top and bottom"; case .infill: "Infill"; case .supports: "Supports"; case .adhesion: "Adhesion"; case .material: "Material"; case .cooling: "Cooling"
-        case .speed: "Speed"; case .acceleration: "Acceleration"; case .travel: "Travel"; case .fit: "Exact sizes"; case .special: "Special"; case .printer: "Printer"
+        case .speed: "Speed"; case .acceleration: "Acceleration"; case .travel: "Travel"; case .fit: "Exact sizes"; case .special: "Special"; case .heads: "Heads"; case .printer: "Printer"
         }
     }
     var icon: Icon {
         switch self {
         case .layers: .layers; case .walls: .walls; case .infill: .infill; case .supports: .supports; case .adhesion: .adhesion; case .material: .material; case .cooling: .fan
-        case .speed: .speed; case .acceleration: .accel; case .travel: .travel; case .fit: .fit; case .special: .special; case .printer: .printer
+        case .speed: .speed; case .acceleration: .accel; case .travel: .travel; case .fit: .fit; case .special: .special; case .heads: .filament; case .printer: .printer
         }
     }
 }
@@ -117,6 +117,7 @@ struct ProfileBar: View {
                 Dropdown(label: "Material", items: materials) { IconView(.material, size: 13).foregroundStyle(Color.muted); Text(now.setup.material.name).lineLimit(1) }.frame(width: 100)
                 Dropdown(label: "Printer", items: printers) { IconView(.printer, size: 13).foregroundStyle(Color.muted); Text(now.setup.printer.name).lineLimit(1) }
             }
+            if model.workspace.heads.count > 1 { HeadsRow(model: model) }
         }
     }
     private func profiles() -> [DropdownList.Item] {
@@ -276,6 +277,7 @@ struct ExpertSettings: View {
         let groups: [(Setting.Group, [Setting])] = Setting.Group.allCases.compactMap { g in
             let all = Workspace.settings.filter { s in
                 guard s.group == g, g == .material || g == .cooling || supported?.contains(s.id) ?? true else { return false }
+                if g == .heads && model.workspace.heads.count < 2 { return false }       // only for tool changers
                 if scoped && !(Setting.byID[s.id]?.perModel ?? false) { return false }
                 if parts.isEmpty { return Self.matters(s.id, now) }
                 let text = "\(s.label) \(s.id) \(g.title) \(s.help)".lowercased()
@@ -340,5 +342,91 @@ struct SettingRow: View {
     }
     @ViewBuilder private func field(_ unit: String) -> some View {
         if case .number(let v) = value { NumberField(label: setting.label, value: v, unit: v == 0 && setting.id.hasSuffix("ineWidth") ? "auto" : unit, digits: 3) { model.set(setting.id, .number($0)) }.frame(width: unit.count > 3 ? 96 : 80) }
+    }
+}
+
+/// What's loaded in each head of a tool changer: click one to change its filament or color, or to print the picked models with it.
+struct HeadsRow: View {
+    let model: AppModel
+    var body: some View {
+        let heads = model.workspace.heads, used = model.workspace.headsUsed
+        HStack(spacing: 4) {
+            ForEach(Array(heads.enumerated()), id: \.offset) { i, h in HeadChip(model: model, head: i, info: h, used: used.contains(i)) }
+        }
+    }
+}
+
+private struct HeadChip: View {
+    let model: AppModel, head: Int, info: Head, used: Bool
+    @State private var open = false
+    @State private var over = false
+    var body: some View {
+        let material = (try? model.workspace.material(head: head))?.name ?? "?"
+        Button { open.toggle() } label: {
+            HStack(spacing: 5) {
+                ZStack {
+                    Circle().fill(Color(filament: info.color, head: head))
+                    Text("\(head + 1)").font(.system(size: 9, weight: .bold)).foregroundStyle(Self.dark(info.color) ? .white : .black)
+                }
+                .frame(width: 16, height: 16)
+                Text(material).font(.system(size: 11, weight: used ? .semibold : .regular)).foregroundStyle(used ? Color.fg : .muted).lineLimit(1)
+            }
+            .padding(.horizontal, 6).frame(maxWidth: .infinity, minHeight: 26, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(over || open ? Color.surface2 : .surface))
+            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Color.line))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).focusable(false).onHover { over = $0 }
+        .help("Head \(head + 1): \(material)\(used ? ", printing" : ", not used yet")")
+        .accessibilityLabel("Head \(head + 1), \(material)")
+        .popover(isPresented: $open, arrowEdge: .bottom) { HeadEditor(model: model, head: head, info: info) }
+    }
+    /// Light text on dark filaments.
+    static func dark(_ hex: String) -> Bool {
+        guard let v = UInt32(hex.dropFirst(), radix: 16) else { return true }
+        return 0.299 * Double(v >> 16 & 255) + 0.587 * Double(v >> 8 & 255) + 0.114 * Double(v & 255) < 150
+    }
+}
+
+private struct HeadEditor: View {
+    let model: AppModel, head: Int, info: Head
+    var body: some View {
+        let w = model.workspace, now = (try? w.material(head: head))?.name
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Head \(head + 1)").font(.system(size: 13, weight: .semibold))
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Filament").font(.system(size: 11)).foregroundStyle(Color.muted)
+                ForEach(w.library.materials, id: \.name) { m in
+                    Button { model.attempt { try w.load(m.name, head: head) } } label: {
+                        HStack {
+                            Text(m.name).fontWeight(m.name == now ? .semibold : .regular)
+                            Spacer()
+                            Text("\(short(m.temp))°").foregroundStyle(Color.muted).monospacedDigit()
+                            if m.name == now { IconView(.check, size: 12).foregroundStyle(Color.accentText) }
+                        }
+                        .font(.system(size: 12)).frame(height: 22).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).focusable(false)
+                }
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Color").font(.system(size: 11)).foregroundStyle(Color.muted)
+                LazyVGrid(columns: Array(repeating: GridItem(.fixed(20), spacing: 6), count: 8), spacing: 6) {
+                    ForEach(Head.colors, id: \.self) { c in
+                        Button { model.attempt { try w.color(c, head: head) } } label: {
+                            Circle().fill(Color(filament: c, head: head)).overlay(Circle().strokeBorder(c == info.color ? Color.accent : Color.line, lineWidth: c == info.color ? 2 : 1)).frame(width: 20, height: 20)
+                        }
+                        .buttonStyle(.plain).focusable(false).help(c)
+                    }
+                }
+            }
+            let picked = w.scene.selection.count
+            StrataButton(picked == 0 ? "Pick models to print with it" : "Print \(picked == 1 ? "the picked model" : "\(picked) models") with head \(head + 1)", kind: .primary, height: 28) {
+                model.attempt { try w.print(with: head) }
+            }
+            .wide().disabled(picked == 0)
+            if head < 9 { Text("Or pick models and press \(head + 1).").font(.system(size: 11)).foregroundStyle(Color.muted) }
+        }
+        .padding(14).frame(width: 240)
     }
 }

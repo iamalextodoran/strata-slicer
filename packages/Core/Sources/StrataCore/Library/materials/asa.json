@@ -1,0 +1,17 @@
+{
+  "name": "ASA",
+  "type": "ASA",
+  "temp": 265,
+  "firstLayerTemp": 265,
+  "bedTemp": 100,
+  "firstLayerBedTemp": 100,
+  "fan": 30,
+  "bridgeFan": 60,
+  "fanOffLayers": 3,
+  "minLayerTime": 8,
+  "minSpeed": 15,
+  "flow": 0.95,
+  "maxFlow": 16,
+  "density": 1.07,
+  "chamberTemp": 60
+}

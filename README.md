@@ -32,6 +32,13 @@ quit, or right away with **Restart to update**. Never during a slice. **Strata S
    everything in one step, and ⌘Z takes it back.
 4. **Slice** (⌘R), look through the layers, then **Export G-code** (⌘E) and put it on the printer's card.
 
+### Several heads
+
+On a tool changer like the Flashforge Creator 5 Pro, a row of heads shows under the printer. Click one to load a filament and
+pick the color it shows in. Pick models and press 1 to 4 to print them with that head, or paint parts of a model with **Paint**
+(P). Slices then show each filament in its color, with the grams of each. ABS, ASA and PA-CF warm the Creator's chamber to
+60 °C on their own, and **PLA 0.2 Fast** uses its full speed with PLA High Speed.
+
 ## Let an AI drive it
 
 Click **AI** at the top right, switch on AI control and pick your app: Claude Code, the Claude app, Codex, or Other for any app
@@ -54,13 +61,15 @@ tools and limits, and changes things only while AI control is on.
 | Copy a model | ⌥-drag it |
 | Move, rotate, scale, lay flat | T, R, S, F |
 | Support blockers and enforcers: click to add, click one to remove | B |
+| Paint with another head (printers with several heads) | P, then drag over a model |
+| Print the picked models with head 1 to 9 | 1 to 9 |
 | Merge, split into parts | ⌘G, ⇧⌘G |
 | Arrange, mirror, duplicate, delete | A, M, ⌘D, ⌫ |
 | Suggest setups | ⌘K |
 | Slice, stop, export | ⌘R, Stop, ⌘E |
 | Prepare or preview | Tab |
 | Move through layers | ↑ ↓ (⇧ for ten), ← → through the top one |
-| Play the print, pause | P |
+| Play the print, pause (in the preview) | P |
 | Pause or change filament before a layer | the buttons under the layer bar |
 | Search the settings | / |
 | Show or hide the settings | ⌘\\ |

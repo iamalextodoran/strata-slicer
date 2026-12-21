@@ -5,7 +5,7 @@ placement and settings, shows you why, and you approve the print. Every control 
 
 Status: M0 and M1 are done. M2 to M6 are built and tested, except for live sessions with Claude Code and Codex (M2), the three
 real prints on the Ender-3 V2 (M3), runs of the AI test set with real AI apps (M4), a week of real use instead of Kiri (M5), and
-someone else installing it and printing (M6). 0.6.0, 0.7.0 (M7), 0.7.1, 0.7.2 and 0.7.3 are out on GitHub. The chat
+someone else installing it and printing (M6). 0.6.0, 0.7.0 (M7), 0.7.1, 0.7.2, 0.7.3 and 0.8.0 (M8a and most of M8b) are out on GitHub; M8 hasn't been printed yet. The chat
 hasn't talked to the real API yet. Last updated 2026-12-21.
 
 ## 1. What we decided
@@ -538,6 +538,71 @@ line.
 Checks: Core 85 tests, EngineKit 35, Render 18, the window checks and the update checks all pass. The engine boundary check
 now skips the printers folder, so printer makers' names can go there.
 
+### M8: Multi-material
+Strata slices one material at a time, so a printer with several heads uses only the first. M8 makes all of them useful, the
+Flashforge Creator 5 Pro's four heads first. The engine already handles tool changers, painted colors and prime towers, and
+every preview point already carries the head it was printed with. What's missing is all on Strata's side: the job carries
+one material, the adapter sets up one extruder, and the app has nowhere to pick or paint filaments. Three steps, each
+released on its own.
+
+**M8a: A filament for each part (0.8.0)**
+- **Printers:** a number of heads (1 to 16) and what they are: a tool changer or, later, one nozzle with a filament switcher.
+  New G-code for a head change, with `{tool}`, `{previous_tool}` and `{temp}`; offsets per head, 0 when the firmware handles
+  them (the Creator 5 Pro does). The Creator 5 Pro gets 4 heads.
+- **Filament slots:** the one material becomes a slot per head, each with a material and a color. They sit in a row under the
+  material dropdown. A click on one changes it. With one head, nothing looks different from today.
+- **A slot per model or part:** every model prints with slot 1 unless picked otherwise, and is drawn in its slot's color in
+  Prepare. Keys 1 to 9 put the selected models on that slot; the objects list shows a swatch. Split a model and give its
+  parts different slots. Saved with the bed, one undo step each.
+- **Engine:** the job gets a list of materials and each object a slot. The adapter sets the per-head values (temperatures,
+  retraction, colors), the head change G-code, and a lower standby temperature for heads that wait. Skirt, brim and supports
+  print with any head that's already hot, or a chosen one. No prime tower on tool changers unless asked for.
+- **Checks:** every slot that's used needs a material the printer allows; the head change G-code may only use its names.
+- **Preview:** a new color mode, **Filament**, from each point's head, and the default when more than one slot is used. The
+  folded colors show the slots.
+- **Numbers:** time, length, grams and cost for each filament, from the engine's volume per head. The slice card gets a line
+  per filament.
+- **Partway up:** next to pause and filament change, **switch head** before a layer.
+- **AI:** tools to set the slots and put models on them; the workspace and Suggest know about slots.
+- **Tests:** a two-head contract test (the G-code changes head where it should, at each head's temperature, and the preview
+  points carry the right head), slots and keys in the window checks.
+- **Done when:** a model split into four parts prints on the Creator 5 Pro with each part from its own head, without purging,
+  and the print time is within 10 % of the estimate.
+
+**M8b: Painting colors with a brush (0.9.0)**
+- **Paint tool:** a brush with a size, fill (spreads over faces until the angle between them is too big), color between two
+  heights, and erase. It works on the selected model in Prepare. Each stroke is one undo step.
+- **Painted data:** Strata's own format, a slot per triangle with finer pieces where a stroke cuts across a triangle, saved
+  with the bed. The adapter turns it into the engine's painted regions. Nothing outside engine/ learns the engine's format.
+- **Drawing:** painted models are drawn in their slot colors, with a brush outline under the pointer. Target: painting a
+  1 million triangle model stays at 60 fps.
+- **Painting supports:** the same brush paints support blockers and enforcers, which settles "Painting supports by hand".
+- **AI:** geometric tools rather than freehand: "faces pointing up in red", "above 40 mm in white", "this part in slot 3".
+- **Done when:** a figure painted in three colors prints on the Creator 5 Pro with clean borders between the colors.
+
+**Built in 0.8.0 (not printed yet)**
+- Heads: a filament and color per head in a row under the printer, keys 1 to 9, a swatch per model, models drawn in their
+  filament's color, saved with the bed. Skirt and supports print with any head that's hot, or the one picked in the Heads
+  settings. The preview's **Filament** colors are the default once a slice uses several heads; the slice card and the export
+  window give grams per filament.
+- Engine: one Orca extruder per head, each heated before it's needed (Flashforge's standby of 80 °C cooler, 20 s ahead), no
+  ramming, no purging between separate nozzles. Orca needs a prime tower whenever more than one head prints, so there always
+  is one, as a cone, in a free corner. Painted triangles go to the engine as its painted regions; nothing outside engine/ knows.
+- Painting: the **Paint** tool (P) paints with a brush of any size, each stroke one undo step, and a model's own head erases.
+  Painting splits triangles until they're small enough for the brush, without cracks. The AI paints by height and by the way
+  sides face, and loads, colors and assigns heads with the `filaments` tool.
+- The Creator 5 Pro: a heated chamber, warmed with M141 and M191 for filaments that want it (ABS, ASA and PA-CF at 60 °C, at
+  most 65 °C), new filaments (ABS, ASA, PA-CF, PLA High Speed), and **PLA 0.2 Fast** with Flashforge's own speeds and
+  accelerations. Strata still never goes past 300 °C, though the printer allows 320 °C.
+- Not built yet: switch head before a layer, fill and colors between heights in the brush, a brush outline under the pointer,
+  painting supports with the brush, and offsets per head (the Creator 5 Pro's firmware handles those).
+- Not done yet: the prints on the Creator 5 Pro that the "done when" lines ask for.
+
+**M8c: One nozzle, many filaments (later)**
+- For printers with a filament switcher on one nozzle (Bambu AMS, Prusa MMU): a prime tower, how much to purge between each
+  pair of filaments, purging into infill or supports, and the change G-code with ramming. Only when someone with such a
+  printer asks: your printers don't need it.
+
 ## 8. Updates and releases
 
 Same method as Loadie and the Kiri fork. We port Loadie's `Updater.swift`, since it's already Swift.
@@ -593,6 +658,9 @@ strata-slicer/
 | AI apps change how they connect | Official SDK, basics only, tested on several apps per release |
 | Orca updates break the adapter | Pinned version. Upgrade only when all contract and G-code tests pass |
 | Custom UI takes longer than native controls | Build the design system once in M2, from the fork's colors and sizes |
+| Tool changers behave differently per firmware | Each printer's own head change G-code; the first real print on each one is watched |
+| Painting is slow or makes huge files on big models | Pick with the existing triangle index, store strokes compactly, measure on a 1M-triangle model |
+| Multi-material clutters the simple case | With one head, the app looks exactly as it does now |
 
 ## 12. Still open
 
@@ -601,7 +669,8 @@ None of these block M0. The default is used unless you say otherwise.
 | Question | Default |
 |---|---|
 | SVG, DXF and picture import, which the fork has | Leave out of version 1 |
-| Painting supports by hand | Blocker and enforcer boxes in M7; painting later |
+| Painting supports by hand | Blocker and enforcer boxes in M7; painted with the color brush in M8b |
+| Order of multi-material work | A filament per part first (M8a), then painting (M8b); one nozzle with a switcher only when asked |
 | App language | English, with text ready to translate |
 | AI chat inside the app | Built in M7, on your own API key |
 | Filament flow test | Print one with the M3 prints before comparing quality |

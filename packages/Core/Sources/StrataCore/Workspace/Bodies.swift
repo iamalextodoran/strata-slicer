@@ -25,6 +25,17 @@ extension Workspace {
             merged.blockers = blockers.map { Blocker(inModel: merged.placement.inverse * $0.inModel) }
             merged.enforcers = enforcers.map { Blocker(inModel: merged.placement.inverse * $0.inModel) }
             merged.settings = models[0].settings
+            // models that printed with other heads keep their colors, as painting
+            merged.head = models[0].head
+            if models.contains(where: { $0.head != merged.head || $0.paint != nil }) {
+                var paint: [UInt8] = []
+                let mine = UInt8(merged.head + 1)
+                for m in models {
+                    let own: UInt8 = m.head == merged.head ? 0 : UInt8(m.head + 1)
+                    paint += (m.paint ?? Array(repeating: 0, count: m.mesh.triangleCount)).map { $0 == 0 ? own : $0 == mine ? 0 : $0 }
+                }
+                merged.paint = paint.contains { $0 != 0 } ? paint : nil
+            }
             let at = scene.models.firstIndex { ids.contains($0.id) } ?? scene.models.count
             scene.models.removeAll { ids.contains($0.id) }
             scene.models.insert(merged, at: min(at, scene.models.count))

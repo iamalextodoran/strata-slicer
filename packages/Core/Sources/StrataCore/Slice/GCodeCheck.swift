@@ -4,7 +4,7 @@ import Foundation
 /// Reads finished G-code the way the printer will, and looks for what could hurt it.
 public enum GCodeCheck {
     /// No matter what a printer's settings say.
-    public static let hottestNozzle = 300.0, hottestBed = 120.0
+    public static let hottestNozzle = 300.0, hottestBed = 120.0, hottestChamber = 70.0
 
     public struct Report: Sendable, Equatable {
         /// Too hot. Never saved.
@@ -20,7 +20,7 @@ public enum GCodeCheck {
     static func tooHot(_ lines: [String], _ p: Printer) -> String? { Array(lines.joined(separator: "\n").utf8).withUnsafeBufferPointer { scan($0, p).dangers.first } }
 
     private static func scan(_ b: UnsafeBufferPointer<UInt8>, _ p: Printer) -> Report {
-        var i = 0, at = SIMD3<Double>.zero, low = SIMD3<Double>.zero, high = SIMD3<Double>.zero, nozzle = 0.0, bed = 0.0, relative = false
+        var i = 0, at = SIMD3<Double>.zero, low = SIMD3<Double>.zero, high = SIMD3<Double>.zero, nozzle = 0.0, bed = 0.0, chamber = 0.0, relative = false
         let n = b.count
         guard let base = b.baseAddress else { return Report() }
 
@@ -43,14 +43,14 @@ public enum GCodeCheck {
             var j = i + 1
             let kind = b[i] & 0xDF                              // capitals or not
             if kind == 71 || kind == 77, let code = number(&j) {
-                let isMove = kind == 71 && code >= 0 && code <= 3 && code == code.rounded(), isHeat = kind == 77 && [104, 109, 140, 190].contains(code)
+                let isMove = kind == 71 && code >= 0 && code <= 3 && code == code.rounded(), isHeat = kind == 77 && [104, 109, 140, 190, 141, 191].contains(code)
                 if isMove || isHeat || (kind == 71 && code == 92) {
                     var target = at
                     while j < n, b[j] != 10, b[j] != 59 {
                         let letter = b[j] & 0xDF
                         j += 1
                         guard letter >= 65 && letter <= 90, let v = number(&j) else { continue }
-                        if isHeat { if letter == 83 || letter == 82 { if code < 140 { nozzle = max(nozzle, v) } else { bed = max(bed, v) } }; continue }
+                        if isHeat { if letter == 83 || letter == 82 { if code < 140 { nozzle = max(nozzle, v) } else if code == 141 || code == 191 { chamber = max(chamber, v) } else { bed = max(bed, v) } }; continue }
                         if letter >= 88 && letter <= 90 { let a = Int(letter) - 88; target[a] = relative && isMove ? at[a] + v : v }
                     }
                     at = target
@@ -64,6 +64,8 @@ public enum GCodeCheck {
         var r = Report()
         let nozzleLimit = min(hottestNozzle, p.maxNozzleTemp), bedLimit = min(hottestBed, p.maxBedTemp)
         if nozzle > nozzleLimit { r.dangers.append("The G-code would heat the nozzle to \(short(nozzle)) °C. The most is \(short(nozzleLimit)) °C.") }
+        let chamberLimit = min(hottestChamber, p.maxChamberTemp)
+        if chamber > chamberLimit { r.dangers.append(p.maxChamberTemp == 0 ? "The G-code would heat a chamber to \(short(chamber)) °C, but \(p.name) has no chamber heater." : "The G-code would heat the chamber to \(short(chamber)) °C. The most is \(short(chamberLimit)) °C.") }
         if bed > bedLimit { r.dangers.append("The G-code would heat the bed to \(short(bed)) °C. The most is \(short(bedLimit)) °C.") }
         let e = 0.05 + max(0, p.beyondBed)
         if low.x < -e || high.x > p.width + e { r.warnings.append("The nozzle would go \(low.x < -e ? "left of the bed, to x \(short(low.x, digits: 1))" : "right of the bed, to x \(short(high.x, digits: 1))") mm.") }

@@ -91,7 +91,11 @@ public final class GCodeFile: Sendable {
 }
 
 /// What the preview's colors mean.
-public enum PathColor: String, Sendable, Codable, CaseIterable { case type, speed, flow, fan, layerTime = "layer_time" }
+public enum PathColor: String, Sendable, Codable, CaseIterable {
+    case type, speed, flow, fan, layerTime = "layer_time"
+    /// The filament each line is printed with.
+    case filament
+}
 
 extension Feature {
     public var title: String {

@@ -105,5 +105,10 @@ extension Setting {
         mm("ironingSpacing", "Ironing spacing", .special, 0.01...1, 0.1, "Space between ironing lines. Smaller is smoother and slower."),
         Setting(id: "ironingSpeed", label: "Ironing speed", group: .special, kind: .number(1...1000, unit: "mm/s"), standard: .number(20), help: "Slow lets the nozzle melt the top flat."),
         toggle("vase", "Vase mode", .special, false, "One wall that rises in a spiral, with no infill, top or seam."),
+
+        toggle("primeTower", "Prime tower", .heads, true, "With more than one head: a small tower where each head primes after it takes over, so the first line in the new color comes out clean."),
+        Setting(id: "primeVolume", label: "Priming", group: .heads, kind: .number(0...500, unit: "mm³"), standard: .number(40), help: "How much a head pushes into the tower after it takes over. More gets the color cleaner."),
+        Setting(id: "supportHead", label: "Supports from head", group: .heads, kind: .whole(0...16), standard: .number(0), help: "0 is whichever head is printing that layer. Pick a head with breakaway or soluble filament to print supports with it."),
+        Setting(id: "supportRoofHead", label: "Support tops from head", group: .heads, kind: .whole(0...16), standard: .number(0), help: "The layers that touch the model. Soluble filament here alone gets a clean surface for much less of it."),
     ]
 }

@@ -5,13 +5,35 @@ public struct SliceJob: Sendable, Identifiable {
     public var id: UUID
     public var objects: [PrintObject]
     public var printer: Printer
-    public var material: Material
+    /// One for each head that's loaded, in head order. The first is the main one.
+    public var materials: [Material]
     public var settings: PrintSettings
     public var pauses: [Pause]
+    /// Where the prime tower stands, its front-left corner on the bed, when more than one head prints.
+    public var tower: SIMD2<Double>?
 
-    public init(id: UUID = UUID(), objects: [PrintObject], printer: Printer, material: Material, settings: PrintSettings = .init(), pauses: [Pause] = []) {
-        self.id = id; self.objects = objects; self.printer = printer; self.material = material
-        self.settings = settings; self.pauses = pauses
+    /// The first head's material.
+    public var material: Material {
+        get { materials[0] }
+        set { materials[0] = newValue }
+    }
+
+    public init(id: UUID = UUID(), objects: [PrintObject], printer: Printer, material: Material, more: [Material] = [], settings: PrintSettings = .init(),
+                pauses: [Pause] = [], tower: SIMD2<Double>? = nil) {
+        self.id = id; self.objects = objects; self.printer = printer; self.materials = [material] + more
+        self.settings = settings; self.pauses = pauses; self.tower = tower
+    }
+
+    /// The heads something prints with, counting from 0.
+    public var headsUsed: Set<Int> {
+        var used: Set<Int> = []
+        for o in objects {
+            used.insert(o.head)
+            if let paint = o.paint { for v in Set(paint) where v > 0 { used.insert(Int(v) - 1) } }
+        }
+        let supports = objects.contains { settings.merging($0.settings).isOn("supports") || !$0.supportEnforcers.isEmpty }
+        if supports { for id in ["supportHead", "supportRoofHead"] where settings.number(id) > 0 { used.insert(Int(settings.number(id)) - 1) } }
+        return used
     }
 }
 
@@ -27,11 +49,16 @@ public struct PrintObject: Sendable, Identifiable {
     public var layerRanges: [LayerRange]
     /// Only what's different for this model. Its layer ranges go on top.
     public var settings: PrintSettings
+    /// The head it prints with, counting from 0.
+    public var head: Int
+    /// Painted triangles, one byte for each: 0 for the model's own head, otherwise the head counting from 1.
+    public var paint: [UInt8]?
 
     public init(id: UUID = UUID(), name: String, mesh: Mesh, placement: Placement = .init(), supportBlockers: [PlacedMesh] = [], supportEnforcers: [PlacedMesh] = [],
-                layerRanges: [LayerRange] = [], settings: PrintSettings = .init()) {
+                layerRanges: [LayerRange] = [], settings: PrintSettings = .init(), head: Int = 0, paint: [UInt8]? = nil) {
         self.id = id; self.name = name; self.mesh = mesh; self.placement = placement
         self.supportBlockers = supportBlockers; self.supportEnforcers = supportEnforcers; self.layerRanges = layerRanges; self.settings = settings
+        self.head = head; self.paint = paint
     }
 }
 
@@ -96,6 +123,15 @@ public struct Printer: Sendable, Equatable, Codable {
     public var filamentGcode: [String]
     /// How far past the printable area the nozzle can go, in mm, for purge lines at the edge. 0 for most printers.
     public var beyondBed: Double = 0
+    /// Separate nozzles, each with its own filament. A tool changer has several; most printers have one.
+    public var heads: Int = 1
+    /// Runs before switching heads, with `{tool}` (the next head, from 0) and `{previous_tool}`. Empty: just `T` and the head.
+    public var headGcode: [String] = []
+    /// A head that waits cools down this many °C, and starts heating again `reheatTime` seconds before it's needed.
+    public var standbyCooling: Double = 0
+    public var reheatTime: Double = 0
+    /// The hottest its chamber heater can make the air inside, in °C. 0: it has none.
+    public var maxChamberTemp: Double = 0
 
     /// What the printer's firmware allows. Used to work out the print time.
     public struct MotionLimits: Sendable, Equatable, Codable {
@@ -117,7 +153,7 @@ public struct Printer: Sendable, Equatable, Codable {
 
     private enum CodingKeys: String, CodingKey {
         case name, width, depth, height, nozzle, filamentDiameter, maxNozzleTemp, maxBedTemp, retraction, retractionSpeed, retractionMinTravel, limits
-        case startGcode, endGcode, layerGcode, pauseGcode, filamentGcode, beyondBed
+        case startGcode, endGcode, layerGcode, pauseGcode, filamentGcode, beyondBed, heads, headGcode, standbyCooling, reheatTime, maxChamberTemp
     }
     /// Printers saved before there was a filament change get M600.
     public init(from d: Decoder) throws {
@@ -130,6 +166,11 @@ public struct Printer: Sendable, Equatable, Codable {
                   layerGcode: try c.decodeIfPresent([String].self, forKey: .layerGcode) ?? [], pauseGcode: try c.decode([String].self, forKey: .pauseGcode),
                   filamentGcode: try c.decodeIfPresent([String].self, forKey: .filamentGcode) ?? ["M600"])
         beyondBed = try c.decodeIfPresent(Double.self, forKey: .beyondBed) ?? 0
+        heads = try c.decodeIfPresent(Int.self, forKey: .heads) ?? 1
+        headGcode = try c.decodeIfPresent([String].self, forKey: .headGcode) ?? []
+        standbyCooling = try c.decodeIfPresent(Double.self, forKey: .standbyCooling) ?? 0
+        reheatTime = try c.decodeIfPresent(Double.self, forKey: .reheatTime) ?? 0
+        maxChamberTemp = try c.decodeIfPresent(Double.self, forKey: .maxChamberTemp) ?? 0
     }
 }
 
@@ -156,12 +197,16 @@ public struct Material: Sendable, Equatable, Codable {
     public var maxFlow: Double
     /// g/cm³
     public var density: Double
+    /// Like #F97316. What the preview and the engine show it as.
+    public var color: String?
+    /// How warm the air in a closed, heated printer should be, in °C, for filaments that warp, like ABS. nil: no heating.
+    public var chamberTemp: Double?
 
     public init(name: String, type: String, temp: Double, firstLayerTemp: Double, bedTemp: Double, firstLayerBedTemp: Double, fan: Double = 100, bridgeFan: Double = 100,
-                fanOffLayers: Int = 1, minLayerTime: Double = 10, minSpeed: Double = 10, flow: Double = 1, maxFlow: Double = 10, density: Double = 1.24) {
+                fanOffLayers: Int = 1, minLayerTime: Double = 10, minSpeed: Double = 10, flow: Double = 1, maxFlow: Double = 10, density: Double = 1.24, color: String? = nil) {
         self.name = name; self.type = type; self.temp = temp; self.firstLayerTemp = firstLayerTemp; self.bedTemp = bedTemp
         self.firstLayerBedTemp = firstLayerBedTemp; self.fan = fan; self.bridgeFan = bridgeFan; self.fanOffLayers = fanOffLayers
-        self.minLayerTime = minLayerTime; self.minSpeed = minSpeed; self.flow = flow; self.maxFlow = maxFlow; self.density = density
+        self.minLayerTime = minLayerTime; self.minSpeed = minSpeed; self.flow = flow; self.maxFlow = maxFlow; self.density = density; self.color = color
     }
 
     /// Grams in this much filament.

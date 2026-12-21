@@ -9,7 +9,7 @@ struct LibraryTests {
     @Test("Every profile that comes with Strata makes a job without mistakes")
     func builtIn() async throws {
         let library = try Library.builtIn()
-        #expect(library.profiles.map(\.name) == ["PLA 0.2", "PLA 0.2 Strong", "PLA 0.12 Fine", "PLA 0.28 Draft"])
+        #expect(library.profiles.map(\.name) == ["PLA 0.2", "PLA 0.2 Fast", "PLA 0.2 Strong", "PLA 0.12 Fine", "PLA 0.28 Draft"])
         for p in library.profiles {
             let s = try library.setup(for: p)
             let job = SliceJob(objects: [.centered(.box(20, 20, 10), name: "Box", on: s.printer)], printer: s.printer, material: s.material, settings: s.settings)

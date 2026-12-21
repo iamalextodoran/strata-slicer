@@ -1,0 +1,75 @@
+{
+  "name": "Flashforge Creator 5 Pro",
+  "width": 256,
+  "depth": 256,
+  "height": 256,
+  "nozzle": 0.4,
+  "filamentDiameter": 1.75,
+  "heads": 4,
+  "standbyCooling": 80,
+  "reheatTime": 20,
+  "maxNozzleTemp": 300,
+  "maxBedTemp": 120,
+  "maxChamberTemp": 65,
+  "retraction": 0.8,
+  "retractionSpeed": 30,
+  "retractionMinTravel": 2,
+  "limits": {
+    "speed": [
+      600,
+      600,
+      20,
+      30
+    ],
+    "acceleration": [
+      20000,
+      20000,
+      300,
+      5000
+    ],
+    "jerk": [
+      9,
+      9,
+      3,
+      2.5
+    ]
+  },
+  "startGcode": [
+    "M140 S{first_layer_bed_temp} ; start heating the bed",
+    "M141 S{chamber_temp} ; and the chamber, for ABS, ASA and nylon (0: off)",
+    "M106 P101 S0 ; side fans off",
+    "M106 P2 S0 ; chamber air intake off",
+    "M106 S0 ; part fan off",
+    "M106 P3 S0 ; filter fan off",
+    "M104 S{first_layer_temp} ; start heating the nozzle",
+    "G90",
+    "M83 ; relative extrusion",
+    "G1 Z5 F2400",
+    "T{first_tool} ; the head that prints first",
+    "M109 S{first_layer_temp} T{first_tool} ; wait for its nozzle",
+    "M190 S{first_layer_bed_temp} ; wait for the bed",
+    "M191 S{chamber_temp} ; wait for the chamber, warmed by the bed meanwhile",
+    "G1 X256 Y0 Z0.2 F6000 ; to the front right corner",
+    "G1 E5 F300 ; prime",
+    "G1 X216 E10 F600 ; purge line along the front edge",
+    "G92 E0"
+  ],
+  "endGcode": [
+    "G1 E-1.2 F1800 ; pull the filament back a little",
+    "G1 Z{end_z} F600 ; lift the nozzle, but never past the top of the printer",
+    "G1 X150 Y150 F12000 ; move the head out of the way",
+    "M104 S0 ; nozzle off",
+    "M141 S0 ; chamber off",
+    "M140 S0 ; bed off",
+    "M106 S0 ; part fan off"
+  ],
+  "layerGcode": [
+    ";LAYER:{layer} of {layers}"
+  ],
+  "pauseGcode": [
+    "M25 ; pause, resume on the screen"
+  ],
+  "filamentGcode": [
+    "M25 ; change the filament, then resume on the screen"
+  ]
+}

@@ -13,6 +13,8 @@ public struct Scene: Sendable, Equatable {
     public internal(set) var pauses: [Pause] = []
     /// Other settings between two heights, for every model.
     public internal(set) var ranges: [LayerRange] = []
+    /// What's loaded in the printer's heads, as far as it was changed. `Workspace.heads` has all of them.
+    public internal(set) var heads: [Head] = []
 
     public subscript(id: Int) -> Model? { models.first { $0.id == id } }
     public func bounds(of ids: some Sequence<Int>) -> Box {
@@ -113,7 +115,7 @@ public final class Workspace {
 
     private func commit(_ title: String, _ new: Scene, before: Scene) {
         scene = new
-        guard new.models != before.models || new.profile != before.profile || new.pauses != before.pauses || new.ranges != before.ranges else { return }            // selecting isn't a step
+        guard new.models != before.models || new.profile != before.profile || new.pauses != before.pauses || new.ranges != before.ranges || new.heads != before.heads else { return }            // selecting isn't a step
         past.append(Step(title: title, before: before))
         if past.count > Self.mostSteps { past.removeFirst() }
         future = []
@@ -151,6 +153,13 @@ public final class Workspace {
         guard let d = dragging else { return }
         var new = d.start
         for i in new.models.indices where ids.contains(new.models[i].id) { guard (try? new.models[i].stretch(f)) != nil else { return } }
+        if new != scene { scene = new }
+    }
+    /// For the brush: each change goes on top of the last, all one undo step when the drag ends.
+    func dragChange(_ change: (inout Scene) -> Void) {
+        guard dragging != nil else { return }
+        var new = scene
+        change(&new)
         if new != scene { scene = new }
     }
     public func endDrag() {

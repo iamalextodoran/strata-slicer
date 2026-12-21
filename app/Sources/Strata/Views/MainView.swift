@@ -134,7 +134,7 @@ struct ToolRail: View {
     var body: some View {
         Card {
             VStack(spacing: 2) {
-                ForEach(Tool.allCases, id: \.self) { t in
+                ForEach(Tool.allCases.filter { $0 != .paint || model.workspace.heads.count > 1 }, id: \.self) { t in
                     StrataButton(icon: t.icon, kind: .ghost, height: 36, on: model.tool == t, help: "\(t.title)  \(t.key)") { model.toggle(t) }
                         .disabled(model.workspace.scene.models.isEmpty)
                 }
@@ -192,6 +192,15 @@ struct ObjectsPanel: View {
                     IconView(bad ? .warning : .box, size: 14).foregroundStyle(bad ? Color.danger : on ? .accentText : .muted)
                     Text(item.name).lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 4)
+                    let heads = model.workspace.heads
+                    if heads.count > 1 {
+                        // its head, and the others it's painted with
+                        let painted = Set(item.paint ?? []).subtracting([0]).map { Int($0) - 1 }.filter { $0 != item.head && $0 < heads.count }.sorted()
+                        HStack(spacing: -3) {
+                            ForEach([item.head] + painted, id: \.self) { h in Circle().fill(Color(filament: heads[min(h, heads.count - 1)].color, head: h)).overlay(Circle().strokeBorder(Color.surface, lineWidth: 1)).frame(width: 11, height: 11) }
+                        }
+                        .help("Prints with head \(item.head + 1)\(painted.isEmpty ? "" : ", painted with \(painted.map { "\($0 + 1)" }.joined(separator: ", "))"). Keys 1 to \(min(9, heads.count)) change it.")
+                    }
                 }
                 .font(.system(size: 12, weight: on ? .semibold : .regular)).padding(.horizontal, 8).frame(height: 30)
                 .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(on ? Color.accent.opacity(0.14) : over ? .surface2 : .clear)).contentShape(Rectangle())

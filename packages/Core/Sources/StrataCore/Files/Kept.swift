@@ -25,10 +25,13 @@ public final class Kept: @unchecked Sendable {
             var blockers: [Placement]
             var enforcers: [Placement]?
             var settings: PrintSettings?
+            var head: Int?
+            var paint: Data?
         }
         var models: [Item] = []
         var pauses: [Pause] = []
         var ranges: [LayerRange] = []
+        var heads: [Head]?
     }
 
     public static let mostRecents = 20
@@ -102,8 +105,9 @@ public final class Kept: @unchecked Sendable {
         let bed = Bed(models: scene.models.map { m in
             let c = m.shape.columns
             return Bed.Item(name: m.name, mesh: m.mesh.id, shape: [c.0, c.1, c.2].flatMap { [$0.x, $0.y, $0.z] }, middle: [m.middle.x, m.middle.y, m.middle.z], blockers: m.blockers.map(\.inModel),
-                            enforcers: m.enforcers.isEmpty ? nil : m.enforcers.map(\.inModel), settings: m.settings.changed.isEmpty ? nil : m.settings)
-        }, pauses: scene.pauses, ranges: scene.ranges)
+                            enforcers: m.enforcers.isEmpty ? nil : m.enforcers.map(\.inModel), settings: m.settings.changed.isEmpty ? nil : m.settings,
+                            head: m.head == 0 ? nil : m.head, paint: m.paint.map { Data($0) })
+        }, pauses: scene.pauses, ranges: scene.ranges, heads: scene.heads.isEmpty ? nil : scene.heads)
         let meshes = scene.models.map(\.mesh)
         queue.async { [self] in
             guard bed != lastBed else { return }
@@ -115,8 +119,9 @@ public final class Kept: @unchecked Sendable {
     }
 
     /// The bed as it was, with the models whose copies are still there.
-    public typealias KeptModel = (name: String, mesh: Mesh, shape: simd_double3x3, middle: SIMD3<Double>, blockers: [Blocker], enforcers: [Blocker], settings: PrintSettings)
-    public func bed() -> (models: [KeptModel], pauses: [Pause], ranges: [LayerRange])? {
+    public typealias KeptModel = (name: String, mesh: Mesh, shape: simd_double3x3, middle: SIMD3<Double>, blockers: [Blocker], enforcers: [Blocker], settings: PrintSettings,
+                                  head: Int, paint: [UInt8]?)
+    public func bed() -> (models: [KeptModel], pauses: [Pause], ranges: [LayerRange], heads: [Head])? {
         guard let bed = try? JSONDecoder().decode(Bed.self, from: Data(contentsOf: bedFile)) else { return nil }
         queue.sync { lastBed = bed }
         let models = bed.models.compactMap { item -> KeptModel? in
@@ -124,9 +129,10 @@ public final class Kept: @unchecked Sendable {
             let s = item.shape
             return (item.name, mesh, simd_double3x3(columns: (SIMD3(s[0], s[1], s[2]), SIMD3(s[3], s[4], s[5]), SIMD3(s[6], s[7], s[8]))),
                     SIMD3(item.middle[0], item.middle[1], item.middle[2]), item.blockers.map(Blocker.init), (item.enforcers ?? []).map(Blocker.init),
-                    item.settings.map { PrintSettings($0.changed.filter { Setting.byID[$0.key]?.perModel == true }) } ?? .init())
+                    item.settings.map { PrintSettings($0.changed.filter { Setting.byID[$0.key]?.perModel == true }) } ?? .init(),
+                    min(max(item.head ?? 0, 0), 15), item.paint.map { [UInt8]($0) })
         }
-        return (models, bed.pauses, bed.ranges)
+        return (models, bed.pauses, bed.ranges, (bed.heads ?? []).filter { Head.isColor($0.color) }.prefix(16).map { $0 })
     }
 
     /// Waits until everything is written. For tests and quitting.
@@ -188,9 +194,10 @@ extension Workspace {
         scene.models = bed.models.prefix(Self.mostModels).map { item in
             defer { nextID += 1 }
             return Model(id: nextID, name: item.name, mesh: item.mesh, shape: item.shape, middle: item.middle, blockers: item.blockers,
-                         enforcers: item.enforcers, settings: item.settings)
+                         enforcers: item.enforcers, settings: item.settings, head: item.head, paint: item.paint)
         }
-        scene.pauses = bed.pauses; scene.ranges = bed.ranges
+        scene.pauses = bed.pauses; scene.ranges = bed.ranges; scene.heads = bed.heads
+        Self.fit(&scene, heads: printer.heads)
         replaceWithoutUndo(scene)
     }
 }
