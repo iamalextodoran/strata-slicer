@@ -45,11 +45,14 @@ struct ProcessTests {
     @Test("An engine that ignores cancel is ended")
     func hang() async throws {
         let engine = fake("--slow", "20", "--hang"), big = bigJob(), stream = engine.slice(big)
-        try await Task.sleep(for: .milliseconds(400))
+        // The first progress says the engine has the job. A cancel that comes sooner ends the job before the engine gets it,
+        // and an engine that never got it is fine and stays for the next job.
+        var events = stream.makeAsyncIterator()
+        _ = try await events.next()
         let pid = try #require(await engine.processIdentifier), t = ContinuousClock.now
         await engine.cancel(big.id)
         #expect(ContinuousClock.now - t < .milliseconds(600))
-        await #expect(throws: EngineError.canceled) { for try await _ in stream {} }
+        await #expect(throws: EngineError.canceled) { while try await events.next() != nil {} }
         await Self.eventually("process is gone") { !Self.exists(pid) }
     }
 

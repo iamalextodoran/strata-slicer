@@ -110,10 +110,10 @@ public final class LinkServer: Sendable {
         if try LinkChannel.connect(path) != nil { throw Refusal("Another Strata is already open.") }
         unlink(path)                                        // left over from a crash
         let f = socket(AF_UNIX, SOCK_STREAM, 0)
-        let old = umask(0o177)                              // only this user, from the very first moment
+        // Only this user. Not with umask: that's for the whole process, so a folder made on another thread meanwhile would
+        // lose its permissions too. Nobody can connect before listen, so chmod in between leaves no gap.
         let bound = withUnsafePointer(to: &a) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(f, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) } }
-        umask(old)
-        guard bound == 0, listen(f, 16) == 0 else {
+        guard bound == 0, chmod(path, 0o600) == 0, listen(f, 16) == 0 else {
             let why = String(cString: strerror(errno))
             close(f)
             throw Refusal("Couldn't open the connection for AI apps: \(why).")
