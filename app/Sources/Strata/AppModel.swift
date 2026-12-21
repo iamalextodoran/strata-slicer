@@ -384,6 +384,7 @@ final class AppModel: AppSide {
         if wasEmpty && !models.isEmpty { fit() }
         if !wrong.isEmpty { tell(wrong.joined(separator: "\n")) }
         offerSimpler(ids)
+        if !ids.isEmpty { hint(.tools) }
     }
 
     /// Files with millions of triangles slice and draw slowly, and printers can't show that much detail anyway.
@@ -459,6 +460,29 @@ final class AppModel: AppSide {
         Task { try? await Task.sleep(for: .seconds(max(4, Double(text.count) / 14))); if message?.id == id { message = nil } }
     }
     func dismissMessage() { message = nil }
+
+    // MARK: tips
+
+    private(set) var tip: Tip?
+    /// The pointer is over the tip, so it stays.
+    var tipHeld = false
+    /// Off in the test build unless a check turns them on, so they don't get in the way of its clicks.
+    var tipsOn = !Home.isTest
+    /// Shows a tip the first time it's useful, unless another one is showing.
+    func hint(_ t: Tip) {
+        guard tipsOn, tip == nil, !preferences.seenTips.contains(t.rawValue) else { return }
+        Task {
+            try? await Task.sleep(for: .seconds(0.7))
+            guard tip == nil, !preferences.seenTips.contains(t.rawValue) else { return }
+            tip = t
+            preferences.seenTips.append(t.rawValue)
+            var left = t.seconds
+            while left > 0 { try? await Task.sleep(for: .seconds(0.5)); if !tipHeld { left -= 0.5 } }
+            if tip == t { tip = nil }
+        }
+    }
+    func dismissTip() { tip = nil; tipHeld = false }
+    func showTipsAgain() { preferences.seenTips = []; tell("Tips will show again as you go.") }
 }
 
 /// How the print is set up, for the settings panel.

@@ -28,6 +28,10 @@ public struct Preferences: Codable, Sendable, Equatable {
     /// A version you said to skip: it isn't offered again until a newer one.
     public var skippedVersion: String?
     public var lastUpdateCheck: Date?
+    /// Tips already shown, so each comes once.
+    public var seenTips: [String] = []
+    /// The preview's color list is open, not just its title.
+    public var colorsOpen = false
     public init() {}
 
     public init(from d: Decoder) throws {
@@ -41,6 +45,8 @@ public struct Preferences: Codable, Sendable, Equatable {
         checksUpdates = (try? c.decode(Bool.self, forKey: .checksUpdates)) ?? true
         skippedVersion = try? c.decode(String.self, forKey: .skippedVersion)
         lastUpdateCheck = try? c.decode(Date.self, forKey: .lastUpdateCheck)
+        seenTips = (try? c.decode([String].self, forKey: .seenTips)) ?? []
+        colorsOpen = (try? c.decode(Bool.self, forKey: .colorsOpen)) ?? false
     }
     private static var file: URL { Home.folder.appending(path: "preferences.json") }
     public static func load() -> Preferences { (try? JSONDecoder().decode(Preferences.self, from: Data(contentsOf: file))) ?? Preferences() }

@@ -217,8 +217,9 @@ final class SceneView: NSView, CALayerDelegate {
     override func mouseUp(with e: NSEvent) {
         switch drag {
         case .empty: if !e.modifierFlags.contains(.shift) { model.workspace.select([]) }
-        case .body, .handle: model.workspace.endDrag(); model.dragLabel = nil; hover(point(e))
-        case .pressed(let id, _, _): model.workspace.select([id])
+        case .body, .handle: model.workspace.endDrag(); model.dragLabel = nil; hover(point(e)); if case .body = drag { model.hint(.arrows) }
+        case .pressed(let id, _, _): model.workspace.select([id]); model.hint(.arrows)
+        case .orbit: model.hint(.camera)
         default: break
         }
         drag = .none

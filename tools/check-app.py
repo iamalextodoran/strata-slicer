@@ -153,8 +153,8 @@ try:
     check('opens the preview', 'mode preview layers 1-350' in s and 'Sliced, up to date' in s, s); a.picture('preview')
     a('key down', 'key shift+down'); check('arrow keys move through layers', 'layers 1-339' in a.state, a.state)
     a('key left'); check('and through the lines of one', 'points all' not in a.state, a.state); a.picture('layers')
-    a('drag 985 278 985 450'); check('the layer bar', re.search(r'layers 1-(1|2)\d\d ', a.state), a.state)
-    a('click 1140 161'); check('a click hides a kind of line', 'Infill' in a.state.split('hidden ')[1].split(' travel')[0], a.state); a.picture('no-infill'); a('click 1140 161')
+    a('drag 1243 115 1243 300'); check('the layer bar', re.search(r'layers 1-(1|2)\d\d ', a.state), a.state)
+    a('click 1082 97'); check('a click hides a kind of line', 'Infill' in a.state.split('hidden ')[1].split(' travel')[0], a.state); a.picture('no-infill'); a('click 1082 97')
     a('click 1140 73', 'click 1140 128'); check('colors by speed', 'color speed' in a.state, a.state)
     a('play 500', 'wait 700'); h1 = a('playhead'); a('wait 700'); h2 = a('playhead'); s = a.state; a.picture('playing')
     check('plays the print back, here 500 times faster', 'playing true' in s and ' of ' in h1 and int(h2.split()[0]) > int(h1.split()[0]), f'{h1} → {h2}')
@@ -181,13 +181,13 @@ try:
     a('menu shift+g'); s = a.state; check('splits the cap from the stem', '2 models' in s and 'mushroom 1' in s and 'mushroom 2' in s and 'undo takes back: Split' in s, s)
     a('menu g'); s = a.state; check('merges them again', '1 model:' in s and 'undo takes back: Merge' in s and 'support blockers: x' in s, s)
     a('menu r'); a('sliced'); a('key shift+down', 'key shift+down', 'key shift+down', 'key shift+down', 'key shift+down')
-    a('click 986 609'); a('sliced'); s = a.state
+    a('click 1243 526'); a('sliced'); s = a.state
     check('a pause before the layer shown, sliced again', 'Pause at ' in s and 'layers 1-300' in s and 'Sliced, up to date' in s, s); a.picture('pause')
-    a('key shift+down', 'key shift+down', 'key shift+down', 'key shift+down', 'key shift+down', 'click 986 639'); a('sliced'); s = a.state
+    a('key shift+down', 'key shift+down', 'key shift+down', 'key shift+down', 'key shift+down', 'click 1243 555'); a('sliced'); s = a.state
     check('and a filament change lower down', 'Filament change at ' in s and 'Pause at ' in s, s)
     out = TMP + '/pauses.gcode'; a(f'export {out}'); text = open(out).read()
     check('the G-code parks and pauses, and asks for new filament', text.count('\nM125') == 1 and text.count('\nM600') == 1 and 'M117 Change filament at ' in text and text.index('M600') < text.index('M125'), [l for l in text.split('\n') if l.startswith(('M125', 'M600', 'M117'))])
-    a('click 986 639'); a('sliced'); check('a second click takes it away', 'Filament change' not in a.state and 'Pause at' in a.state, a.state)
+    a('click 1243 555'); a('sliced'); check('a second click takes it away', 'Filament change' not in a.state and 'Pause at' in a.state, a.state)
     home = a.home; a.quit()
     a = App(home=home); a('size 1280 820'); s = a.state
     check('the bed is there again after a restart', '1 model:' in s and 'support blockers: x' in s and 'Pause at ' in s and 'undo takes back' not in s, s)
@@ -210,6 +210,16 @@ try:
     a('menu k'); r = a('setups'); check('asking again gets numbers again', r.count(' g') == 3, r)
     a('wait 400', 'click 1082 280'); s = a.state; check('Use this turns it and changes the settings, as one step', 'undo takes back: Use Setup A' in s and 'turned' in s, s)
     a('menu z'); check('one ⌘Z takes it all back', 'undo takes back: Add mushroom' in a.state and 'changed []' in a.state, a.state)
+    a.quit()
+
+    print('Tips and guides')
+    a = App(theme='light'); a('size 1280 820', 'tips on', f'open {model}', 'wait 900')
+    check('a tip comes once a model is on the bed', a('tip') == 'tools', a('tip')); a.picture('tip')
+    a('wait 9000'); check('and goes away on its own', a('tip') == 'none', a('tip'))
+    a(f'open {model}', 'wait 900'); check('each tip comes only once', a('tip') == 'none', a('tip'))
+    for g in ('infill', 'supports', 'adhesion'):
+        r = a(f'guide {g} {TMP}/guide.png'); check(f'the {g} guide', r == 'ok' and os.path.getsize(TMP + '/guide.png') > 20000, r)
+    a('menu r'); a('sliced'); a.picture('colors-folded')
     a.quit()
 
     print('By an AI')

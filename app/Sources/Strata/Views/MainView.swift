@@ -32,11 +32,22 @@ struct MainView: View {
             if model.dropping { DropHint() }
             VStack(spacing: 8) { StatusPills(model: model); Spacer() }.padding(.top, 12).padding(.leading, 60).padding(.trailing, 262)
             if !preview { HStack { ToolRail(model: model); Spacer() }.padding(.leading, 12) }
+            if preview {
+                // the colors and the layer bar stay at the edge, out of the way of the print
+                VStack(alignment: .trailing, spacing: 10) {
+                    HStack(alignment: .top, spacing: 8) {
+                        Spacer()
+                        Legend(model: model)
+                        LayerBar(model: model).frame(maxHeight: .infinity, alignment: .top)
+                    }
+                    SliceCard(model: model).frame(width: 244)
+                }
+                .padding(12)
+            } else {
             HStack(alignment: .top, spacing: 10) {
                 Spacer()
-                if preview { LayerBar(model: model).frame(maxHeight: .infinity) }
                 VStack(spacing: 10) {
-                    if preview { Legend(model: model) } else if model.setups.shown {
+                    if model.setups.shown {
                         SetupPanel(model: model).transition(.opacity.combined(with: .offset(y: 6)))
                     } else {
                         ObjectsPanel(model: model)
@@ -48,9 +59,11 @@ struct MainView: View {
                 .frame(width: 244)
             }
             .padding(12)
+            }
             VStack { Spacer(); HStack { ViewButtons(model: model); Spacer() } }.padding(12)
-            VStack(spacing: 10) { Spacer(); Toast(model: model); if preview { MoveBar(model: model, compact: narrow) } }
-                .padding(.bottom, narrow && preview ? 60 : 12).padding(.leading, narrow ? 12 : 210).padding(.trailing, preview ? 330 : 262)
+            VStack(spacing: 10) { Spacer(); TipView(model: model); Toast(model: model); if preview { MoveBar(model: model, compact: narrow) } }
+                .animation(.easeOut(duration: 0.3), value: model.tip)
+                .padding(.bottom, narrow && preview ? 60 : 12).padding(.leading, narrow ? 12 : 210).padding(.trailing, 262)
             if let l = model.dragLabel {
                 Text(l.text).font(.system(size: 12, weight: .semibold)).monospacedDigit().foregroundStyle(.white).padding(.horizontal, 8).frame(height: 24)
                     .background(RoundedRectangle(cornerRadius: 6).fill(Color.black.opacity(0.78))).fixedSize()

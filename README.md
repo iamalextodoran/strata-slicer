@@ -50,7 +50,7 @@ tools and limits, and changes things only while AI control is on.
 | | |
 |---|---|
 | Turn, slide, zoom the view | drag, right-drag, scroll or pinch |
-| Move a model | drag it, or the arrow keys |
+| Move a model | drag it, or the arrow keys (1 mm, ⇧ for 10 mm) |
 | Move, rotate, scale, lay flat | T, R, S, F |
 | Support blockers and enforcers: click to add, click one to remove | B |
 | Merge, split into parts | ⌘G, ⇧⌘G |
@@ -66,6 +66,9 @@ tools and limits, and changes things only while AI control is on.
 | Save the profile | ⌘S, or ⇧⌘S for a new one |
 | Stop the AI | ⌘. |
 | Chat with Claude | ⌘J |
+
+Tips like these show up once, when they're useful, and go away on their own. **Help > Show Tips Again** brings them back.
+Not sure which infill, supports or adhesion to pick? **Which one?** next to each says what every choice is good for.
 
 ## Something wrong?
 

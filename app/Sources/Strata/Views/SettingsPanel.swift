@@ -168,7 +168,7 @@ struct SimpleSettings: View {
                 let all = [2.0, 3, 4, 5, 6]
                 Segments(all: (all.contains(walls) ? all : ([walls] + all).sorted()).map { ($0, short($0)) }, picked: walls, wide: true) { model.set("walls", .number($0)) }
             }
-            Block(.infill, "Infill", aside: patterns.contains { $0.id == pattern } ? nil : words(pattern)) {
+            Block(.infill, "Infill", aside: patterns.contains { $0.id == pattern } ? nil : words(pattern), guide: .infill) {
                 HStack(spacing: 10) {
                     LiveSlider(label: "Infill", value: infill, range: 0...100, step: 5) { model.set("infill", .number($0)) }
                     NumberField(label: "Infill", value: infill, unit: "%", digits: 1) { model.set("infill", .number($0)) }.frame(width: 62)
@@ -180,8 +180,8 @@ struct SimpleSettings: View {
                 }
                 if let p = patterns.first(where: { $0.id == pattern }) { About(text: p.about, key: p.id) }
             }
-            Block(.supports, "Supports") { SupportsPicker(model: model) }
-            Block(.adhesion, "Adhesion") { AdhesionPicker(model: model) }
+            Block(.supports, "Supports", guide: .supports) { SupportsPicker(model: model) }
+            Block(.adhesion, "Adhesion", guide: .adhesion) { AdhesionPicker(model: model) }
             if model.scopedModels.isEmpty { Block(.material, "\(now.setup.material.name) temperatures") {
                 HStack(spacing: 8) {
                     ForEach([("temp", "Nozzle"), ("bedTemp", "Bed")], id: \.0) { id, title in
@@ -204,8 +204,8 @@ struct SimpleSettings: View {
     ]
 
     private struct Block<C: View>: View {
-        var icon: Icon, title: String, aside: String?, toggle: Bool?, set: (Bool) -> Void, content: C
-        init(_ icon: Icon, _ title: String, aside: String? = nil, toggle: Bool? = nil, set: @escaping (Bool) -> Void = { _ in }, @ViewBuilder content: () -> C) { self.icon = icon; self.title = title; self.aside = aside; self.toggle = toggle; self.set = set; self.content = content() }
+        var icon: Icon, title: String, aside: String?, guide: Guide?, toggle: Bool?, set: (Bool) -> Void, content: C
+        init(_ icon: Icon, _ title: String, aside: String? = nil, guide: Guide? = nil, toggle: Bool? = nil, set: @escaping (Bool) -> Void = { _ in }, @ViewBuilder content: () -> C) { self.icon = icon; self.title = title; self.aside = aside; self.guide = guide; self.toggle = toggle; self.set = set; self.content = content() }
         var body: some View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 7) {
@@ -213,6 +213,7 @@ struct SimpleSettings: View {
                     Text(title).font(.system(size: 12, weight: .semibold))
                     Spacer()
                     if let aside { Text(aside).font(.system(size: 11)).foregroundStyle(Color.muted).lineLimit(1) }
+                    if let guide { WhichOne(guide: guide) }
                     if let toggle { StrataSwitch(label: title, isOn: toggle, change: set) }
                 }
                 .frame(minHeight: 20)

@@ -65,12 +65,30 @@ struct Legend: View {
         if let d = model.drawing {
             Card {
                 VStack(alignment: .leading, spacing: 0) {
-                    HStack(spacing: 8) {
-                        Text("Colors").font(.system(size: 12)).foregroundStyle(Color.muted)
+                    let open = model.preferences.colorsOpen
+                    HStack(spacing: 6) {
                         Dropdown(label: "Colors", height: 26, items: { PathColor.allCases.enumerated().map { i, c in .init(id: i, title: c.title, icon: nil, picked: c == model.pathColor) { model.pathColor = c } } }) { Text(model.pathColor.title).fontWeight(.medium) }
+                        StrataButton(icon: .right, kind: .ghost, height: 26, on: open, help: open ? "Fold the colors away" : "What the colors mean") { withAnimation(.snappy) { model.preferences.colorsOpen.toggle() } }
+                            .rotationEffect(.degrees(open ? 90 : 0))
                     }
-                    .padding(8).overlay(alignment: .bottom) { Color.line.frame(height: 1) }
-                    if model.pathColor == .type {
+                    .padding(6).overlay(alignment: .bottom) { if open { Color.line.frame(height: 1) } }
+                    if !open {
+                        // folded: one row of the colors that are there, still clickable
+                        if model.pathColor == .type {
+                            HStack(spacing: 3) {
+                                ForEach(d.shares, id: \.feature) { s in
+                                    let on = !model.hiddenKinds.contains(s.feature)
+                                    Button { if model.hiddenKinds.remove(s.feature) == nil { model.hiddenKinds.insert(s.feature) } } label: {
+                                        RoundedRectangle(cornerRadius: 2.5).fill(Color(hex: s.feature.color.hex)).frame(width: 10, height: 10).opacity(on ? 1 : 0.25).padding(2).contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain).focusable(false).help("\(s.feature.title): click to \(on ? "hide" : "show")")
+                                }
+                            }
+                            .padding(.horizontal, 8).padding(.bottom, 7)
+                        } else if d.ranges[model.pathColor] != nil {
+                            LinearGradient(colors: PathView.scale.map { Color(hex: $0) }, startPoint: .leading, endPoint: .trailing).frame(height: 6).clipShape(Capsule()).padding(.horizontal, 10).padding(.bottom, 9)
+                        }
+                    } else if model.pathColor == .type {
                         let total = max(1e-9, d.shares.reduce(0) { $0 + $1.seconds })
                         VStack(spacing: 0) {
                             ForEach(d.shares, id: \.feature) { s in
@@ -88,6 +106,7 @@ struct Legend: View {
                         .padding(12)
                     }
                 }
+                .frame(width: model.preferences.colorsOpen ? 230 : 170)
             }
         }
     }
@@ -166,9 +185,10 @@ struct LayerBar: View {
                     StrataButton(icon: .filament, kind: .ghost, height: 26, on: here?.kind == .filament, help: here?.kind == .filament ? "Take away the filament change before layer \(hi + 1)" : "Change filament before layer \(hi + 1)") { model.pause(.filament) }
                         .disabled(hi == 0 || !model.sliceIsCurrent || here?.kind == .pause)
                 }
-                .padding(.vertical, 8).padding(.horizontal, 5)
+                .padding(.vertical, 8).padding(.horizontal, 4)
             }
-            .frame(width: 56).frame(maxHeight: 460).help("↑ and ↓ move one layer, with ⇧ ten")
+            .frame(width: 50).frame(maxHeight: 520).help("↑ and ↓ move one layer, with ⇧ ten")
+            .onAppear { model.hint(.layers) }
         }
     }
     private func thumb(_ size: Double, _ y: Double) -> some View { Circle().fill(.white).overlay(Circle().strokeBorder(Color.accent, lineWidth: 2)).shadow(color: .black.opacity(0.15), radius: 1, y: 1).frame(width: size, height: size).offset(y: y - size / 2) }
@@ -176,7 +196,7 @@ struct LayerBar: View {
         var value: Int, change: (Int) -> Void
         @State private var editing = false
         var body: some View {
-            LineInput(label: "Layer", text: "\(value)", alignment: .center, editing: $editing) { if let v = Int($0) { change(v) } }.frame(width: 44, height: 22)
+            LineInput(label: "Layer", text: "\(value)", alignment: .center, editing: $editing) { if let v = Int($0) { change(v) } }.frame(width: 40, height: 22)
                 .background(RoundedRectangle(cornerRadius: 5).fill(editing ? Color.surface : .surface2)).overlay { if editing { RoundedRectangle(cornerRadius: 5).strokeBorder(Color.accent) } }
         }
     }

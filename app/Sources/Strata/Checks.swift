@@ -82,6 +82,14 @@ final class PretendAnthropic: ChatTransport, @unchecked Sendable {
             let sorted = times.sorted()
             let p = parts.sorted()
             return String(format: "resize steps: middle %.1f ms, slowest tenth %.1f ms, worst %.1f ms (setting the size: middle %.1f, worst %.1f)", sorted[sorted.count / 2], sorted[sorted.count * 9 / 10], sorted.last!, p[p.count / 2], p.last!)
+        case "tips": m.tipsOn = a[1] == "on"; if a[1] == "on" { m.preferences.seenTips = [] }
+        case "tip": return m.tip?.rawValue ?? "none"
+        case "guide":                                                // guide supports /path.png: the "Which one?" guide as a picture
+            let g = ["infill": Guide.infill, "supports": .supports, "adhesion": .adhesion][a[1]]!
+            let r = ImageRenderer(content: GuideView(guide: g).background(Color.surface).environment(\.colorScheme, w.effectiveAppearance.name == .darkAqua ? .dark : .light))
+            r.scale = 2
+            guard let i = r.nsImage, let t = i.tiffRepresentation, let b = NSBitmapImageRep(data: t), let png = b.representation(using: .png, properties: [:]) else { return "no picture" }
+            try? png.write(to: URL(filePath: a[2])); return "ok"
         case "wait": await rest(Int(a[1])!)
         case "connect": m.showsConnect = a[1] == "on"; await rest(300)
         case "ai": m.ai.stop(); return "stopped"
