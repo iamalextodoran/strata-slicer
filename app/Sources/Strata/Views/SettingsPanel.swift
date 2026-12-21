@@ -174,22 +174,14 @@ struct SimpleSettings: View {
                     NumberField(label: "Infill", value: infill, unit: "%", digits: 1) { model.set("infill", .number($0)) }.frame(width: 62)
                 }
                 HStack(spacing: 3) {
-                    ForEach(patterns, id: \.id) { p in PatternButton(id: p.id, title: p.title, help: p.help, on: p.id == pattern) { model.set("infillPattern", .choice(p.id)) } }
-                }
-            }
-            Block(.supports, "Supports", toggle: now.isOn("supports"), set: { model.set("supports", .toggle($0)) }) {
-                if now.isOn("supports") {
-                    Segments(all: [("tree", "Tree"), ("normal", "Normal")], picked: now.choice("supportType"), wide: true) { model.set("supportType", .choice($0)) }
-                    HStack {
-                        Text("Only from the build plate").font(.system(size: 12)).foregroundStyle(Color.muted)
-                        Spacer()
-                        StrataSwitch(label: "Only from the build plate", isOn: now.isOn("supportsBuildPlateOnly")) { model.set("supportsBuildPlateOnly", .toggle($0)) }
+                    ForEach(patterns, id: \.id) { p in
+                        Tile(title: p.title, help: p.help, on: p.id == pattern, height: 30) { PatternIcon(id: p.id, density: infill / 100) } pick: { model.set("infillPattern", .choice(p.id)) }
                     }
                 }
+                if let p = patterns.first(where: { $0.id == pattern }) { About(text: p.about, key: p.id) }
             }
-            Block(.adhesion, "Adhesion") {
-                Segments(all: [("none", "None"), ("skirt", "Skirt"), ("brim", "Brim"), ("raft", "Raft")], picked: now.choice("adhesion"), wide: true) { model.set("adhesion", .choice($0)) }
-            }
+            Block(.supports, "Supports") { SupportsPicker(model: model) }
+            Block(.adhesion, "Adhesion") { AdhesionPicker(model: model) }
             if model.scopedModels.isEmpty { Block(.material, "\(now.setup.material.name) temperatures") {
                 HStack(spacing: 8) {
                     ForEach([("temp", "Nozzle"), ("bedTemp", "Bed")], id: \.0) { id, title in
@@ -203,9 +195,12 @@ struct SimpleSettings: View {
         }
         .padding(.bottom, 16)
     }
-    private let patterns: [(id: String, title: String, help: String)] = [
-        ("gyroid", "Gyroid", "Waves: strong in every direction"), ("grid", "Grid", "Crossing lines: quick, strong enough for most things"), ("triangles", "Triangle", "Three directions: stiff"),
-        ("honeycomb", "Hex", "Honeycomb: strong and light, slower"), ("lightning", "Light", "Lightning: the least plastic, only holds up the top"),
+    private let patterns: [(id: String, title: String, help: String, about: String)] = [
+        ("gyroid", "Gyroid", "Waves: strong in every direction", "Waves that turn a little every layer. Strong in every direction, a good default for parts that take loads."),
+        ("grid", "Grid", "Crossing lines: quick, strong enough for most things", "Lines crossing at right angles. Quick to print and strong enough for most things."),
+        ("triangles", "Triangle", "Three directions: stiff", "Lines in three directions, making triangles. Stiff, and holds its shape under side loads."),
+        ("honeycomb", "Hex", "Honeycomb: strong and light, slower", "A honeycomb. Strong for its weight, but the zig-zag lines print slower."),
+        ("lightning", "Light", "Lightning: the least plastic, only holds up the top", "Branches that only hold up the top surfaces. The least plastic and time, but adds no strength."),
     ]
 
     private struct Block<C: View>: View {
@@ -238,41 +233,29 @@ struct LiveSlider: View {
     }
 }
 
-private struct PatternButton: View {
-    var id: String, title: String, help: String, on: Bool, pick: () -> Void
-    @State private var over = false
-    var body: some View {
-        Button(action: pick) {
-            VStack(spacing: 3) { PatternIcon(id: id).frame(width: 30, height: 30); Text(title).font(.system(size: 10, weight: .medium)).lineLimit(1) }
-                .foregroundStyle(on ? Color.accentText : .muted).frame(maxWidth: .infinity).padding(.vertical, 6)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(on ? Color.accent.opacity(0.14) : over ? .surface2 : .clear))
-                .overlay { if on { RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.accent.opacity(0.4)) } }.contentShape(Rectangle())
-        }
-        .buttonStyle(.plain).focusable(false).onHover { over = $0 }.help(help).accessibilityAddTraits(on ? .isSelected : [])
-    }
-}
-
 /// A cut through the infill.
 struct PatternIcon: View {
-    var id: String
+    var id: String, density = 0.15
     var body: some View {
         Canvas { c, size in
+            // lines get closer as the infill goes up: as drawn at 15 %, about half the space at 100 %
+            let f = 0.47 + (1 - min(max(density, 0.05), 1)) * 0.62
             let s = size.width / 30
             c.scaleBy(x: s, y: s)
             c.clip(to: Path(roundedRect: CGRect(x: 1, y: 1, width: 28, height: 28), cornerRadius: 5))
             var p = Path()
             func line(_ a: Double, _ b: Double, _ x: Double, _ y: Double) { p.move(to: CGPoint(x: a, y: b)); p.addLine(to: CGPoint(x: x, y: y)) }
             switch id {
-            case "grid": for i in stride(from: -30.0, to: 60, by: 9) { line(i, 0, i + 30, 30); line(i, 30, i + 30, 0) }
-            case "triangles": for i in stride(from: -36.0, to: 66, by: 12) { line(i, 30, i + 17.3, 0); line(i, 0, i + 17.3, 30) }; for y in stride(from: 4.6, to: 30, by: 10.4) { line(0, y, 30, y) }
+            case "grid": for i in stride(from: -30.0, to: 60, by: 9 * f) { line(i, 0, i + 30, 30); line(i, 30, i + 30, 0) }
+            case "triangles": for i in stride(from: -36.0, to: 66, by: 12 * f) { line(i, 30, i + 17.3, 0); line(i, 0, i + 17.3, 30) }; for y in stride(from: 4.6 * f, to: 30, by: 10.4 * f) { line(0, y, 30, y) }
             case "honeycomb":
-                for row in 0..<5 { for col in 0..<5 {
-                    let x = Double(col) * 9 + (row % 2 == 0 ? 0 : 4.5) - 3, y = Double(row) * 7.8 - 1
-                    p.addLines((0...6).map { k in let a = Double(k) * .pi / 3 + .pi / 6; return CGPoint(x: x + cos(a) * 5.2, y: y + sin(a) * 5.2) })
+                for row in 0..<Int(5 / f) + 1 { for col in 0..<Int(5 / f) + 1 {
+                    let x = (Double(col) * 9 + (row % 2 == 0 ? 0 : 4.5)) * f - 3, y = Double(row) * 7.8 * f - 1
+                    p.addLines((0...6).map { k in let a = Double(k) * .pi / 3 + .pi / 6; return CGPoint(x: x + cos(a) * 5.2 * f, y: y + sin(a) * 5.2 * f) })
                 } }
             case "lightning": for (x, d) in [(6.0, 1.0), (15, -1), (24, 1)] { p.move(to: CGPoint(x: x, y: 30)); p.addLine(to: CGPoint(x: x, y: 18)); p.addLine(to: CGPoint(x: x + 4 * d, y: 11)); p.addLine(to: CGPoint(x: x + 4 * d, y: 0)); line(x, 18, x - 3.5 * d, 12); line(x - 3.5 * d, 12, x - 3.5 * d, 5) }
             default:
-                for k in -1..<5 { for i in 0...30 { let q = CGPoint(x: Double(i), y: Double(k) * 8 + sin(Double(i) / 30 * 4 * .pi) * 3.6 + 3); if i == 0 { p.move(to: q) } else { p.addLine(to: q) } } }
+                for k in -1..<Int(5 / f) + 1 { for i in 0...30 { let q = CGPoint(x: Double(i), y: Double(k) * 8 * f + sin(Double(i) / 30 * 4 * .pi) * 3.6 * f + 3); if i == 0 { p.move(to: q) } else { p.addLine(to: q) } } }
             }
             c.stroke(p, with: .foreground, style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
             c.stroke(Path(roundedRect: CGRect(x: 1, y: 1, width: 28, height: 28), cornerRadius: 5), with: .foreground, lineWidth: 1.8)

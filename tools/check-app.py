@@ -129,6 +129,8 @@ try:
     a('menu d'); check('⌘D', '2 models' in a.state, a.state)
     a('key a'); check('arrange makes everything fit', 'No problems' in a.state, a.state)
     a('key delete'); check('⌫', '1 model:' in a.state, a.state); a('menu z'); check('undo delete', '2 models' in a.state, a.state)
+    r = a('resizes 60'); m = re.search(r'middle ([\d.]+) ms.*worst ([\d.]+) ms \(', r)
+    check('resizing the window keeps up, with no stalls', m and float(m.group(1)) < 25 and float(m.group(2)) < 250, r)
     a('theme dark'); a.picture('dark')
     a('theme light', 'size 1040 640', 'click 966 21', 'key t'); check('nothing happens behind the Connect screen', 'tool none' in a.state, a.state)
     a('key esc', 'key t'); check('Esc closes the Connect screen', 'tool move' in a.state, a.state)
@@ -139,9 +141,10 @@ try:
     print('Printing by hand')
     a = App(theme='light'); a('size 1280 820', f'open {model}'); out = TMP + '/out.gcode'
     a('click 34 216'); check('layer height', "Changed: layerHeight 0.12" in a.state, a.state)
-    a('click 259 484'); check('supports switch', "'supports'" in a.state.replace('"', "'"), a.state)
+    a('click 244 737'); check('the adhesion pictures', "'adhesion'" in a.state.replace('"', "'"), a.state)
+    a('click 144 574'); check('the Tree picture turns supports on, in one step', "'supports'" in a.state.replace('"', "'") and 'Change 2 Settings' in a.state, a.state)
     a('drag 46 372 100 372'); check('the infill slider is one step', re.search(r'infill [3-5]\d \(was 15\)', a.state), a.state)
-    a('menu z', 'menu z', 'menu z'); check('undo takes settings back', 'changed []' in a.state, a.state)
+    a('menu z', 'menu z', 'menu z', 'menu z'); check('undo takes settings back', 'changed []' in a.state, a.state)
     a('scope model', 'click 34 216'); s = a.state
     check('a setting for this model only', 'its own settings: layerHeight=0.12' in s and 'changed []' in s and 'Change Layer height for mushroom' in s, s); a.picture('model-settings')
     a('scope print', 'menu z')

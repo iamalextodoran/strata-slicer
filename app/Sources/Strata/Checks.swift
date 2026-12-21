@@ -65,6 +65,23 @@ final class PretendAnthropic: ChatTransport, @unchecked Sendable {
         case "focus": return String(describing: type(of: w.firstResponder!))
         case "theme": m.preferences.theme = Preferences.Theme(rawValue: a[1])!; await rest(300)
         case "size": w.setContentSize(NSSize(width: n(1), height: n(2))); await rest(300)
+        case "resizes":                                              // resizes n: drags the window's edge n steps, as a live resize does, and times each step
+            let steps = a.count > 1 ? Int(a[1])! : 60, start = w.contentRect(forFrameRect: w.frame).size
+            var times: [Double] = [], parts: [Double] = []
+            SceneView.pretendLive = !a.contains("nodraw"); w.scene?.viewWillStartLiveResize()
+            for i in 0..<steps {
+                let t0 = CACurrentMediaTime(), dx = 220 * sin(Double(i) / Double(steps) * 2 * .pi)
+                w.setContentSize(NSSize(width: start.width + dx, height: start.height - dx / 3))
+                let t1 = CACurrentMediaTime()
+                w.layoutIfNeeded(); w.displayIfNeeded(); CATransaction.flush()
+                times.append((CACurrentMediaTime() - t0) * 1000); parts.append((t1 - t0) * 1000)
+                await rest(1)
+            }
+            SceneView.pretendLive = false; w.scene?.viewDidEndLiveResize()
+            w.setContentSize(start); await rest(300)
+            let sorted = times.sorted()
+            let p = parts.sorted()
+            return String(format: "resize steps: middle %.1f ms, slowest tenth %.1f ms, worst %.1f ms (setting the size: middle %.1f, worst %.1f)", sorted[sorted.count / 2], sorted[sorted.count * 9 / 10], sorted.last!, p[p.count / 2], p.last!)
         case "wait": await rest(Int(a[1])!)
         case "connect": m.showsConnect = a[1] == "on"; await rest(300)
         case "ai": m.ai.stop(); return "stopped"

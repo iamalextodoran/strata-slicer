@@ -251,10 +251,12 @@ final class AppModel: AppSide {
 
     /// Runs something that can be refused, and says why.
     @discardableResult func attempt(_ what: () throws -> Void) -> Bool { do { try what(); return true } catch { tell(error.localizedDescription); return false } }
-    func set(_ id: String, _ v: SettingValue) {
+    func set(_ id: String, _ v: SettingValue) { set([id: v]) }
+    /// Several settings as one step.
+    func set(_ values: [String: SettingValue]) {
         let ms = scopedModels
-        if !ms.isEmpty, Setting.byID[id]?.perModel == true { attempt { try workspace.setModelSettings([id: v], on: ms.map(\.id)) } }
-        else { attempt { try workspace.change([id: v]) } }
+        if !ms.isEmpty, values.keys.allSatisfy({ Setting.byID[$0]?.perModel == true }) { attempt { try workspace.setModelSettings(values.mapValues { Optional($0) }, on: ms.map(\.id)) } }
+        else { attempt { try workspace.change(values) } }
     }
     /// Back to the profile's value, or for a model, to the print's.
     func resetSetting(_ id: String) {

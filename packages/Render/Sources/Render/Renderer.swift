@@ -76,9 +76,15 @@ public final class Renderer {
     // MARK: drawing
 
     /// Draws into a window's texture and shows it.
-    public func draw(_ picture: Picture, _ camera: Camera, to texture: MTLTexture, scale: Double, present: MTLDrawable? = nil) {
+    /// `inStep`: the drawable's layer presents with Core Animation's transaction (while a window is resized), so the frame
+    /// is shown by the drawable itself once the GPU has it, in the same step as the window's new size.
+    public func draw(_ picture: Picture, _ camera: Camera, to texture: MTLTexture, scale: Double, present: MTLDrawable? = nil, inStep: Bool = false) {
         guard let commands = queue.makeCommandBuffer() else { return }
         encode(picture, camera, commands, texture, scale: scale)
+        if let present, inStep {
+            commands.commit(); commands.waitUntilScheduled(); present.present()
+            return
+        }
         if let present { commands.present(present) }
         commands.commit()
     }

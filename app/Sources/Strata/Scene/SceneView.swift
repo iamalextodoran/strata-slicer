@@ -49,6 +49,9 @@ final class SceneView: NSView, CALayerDelegate {
     }
     required init?(coder: NSCoder) { fatalError() }
 
+    /// For the checks, which can't drag the window's edge.
+    static var pretendLive = false
+
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -80,12 +83,15 @@ final class SceneView: NSView, CALayerDelegate {
     private func resize() {
         guard bounds.width > 1, bounds.height > 1 else { return }
         let k = window?.backingScaleFactor ?? 2, first = model.viewSize != bounds.size && framesDrawn == 0
+        let pixels = CGSize(width: bounds.width * k, height: bounds.height * k)
+        // AppKit sets the frame twice in one layout pass while the window is resized: only a new size is drawn
+        guard first || pixels != metal.drawableSize || k != metal.contentsScale else { return }
         metal.contentsScale = k
-        metal.drawableSize = CGSize(width: bounds.width * k, height: bounds.height * k)
+        metal.drawableSize = pixels
         if model.viewSize != bounds.size { model.viewSize = bounds.size }
         if first { model.show(.home); if let f = flight { model.camera = f.to; flight = nil } }
         redraw()
-        if inLiveResize { drawFrame(inStep: true) }          // keeps up with the window's edge
+        if inLiveResize || Self.pretendLive { drawFrame(inStep: true) }          // keeps up with the window's edge
     }
 
     @objc private func tick() {
@@ -104,7 +110,7 @@ final class SceneView: NSView, CALayerDelegate {
     private func drawFrame(inStep: Bool = false) {
         metal.presentsWithTransaction = inStep
         guard let d = metal.nextDrawable() else { return }
-        model.renderer.draw(model.picture(), model.camera, to: d.texture, scale: metal.contentsScale, present: d)
+        model.renderer.draw(model.picture(), model.camera, to: d.texture, scale: metal.contentsScale, present: d, inStep: inStep)
         framesDrawn += 1
     }
 
