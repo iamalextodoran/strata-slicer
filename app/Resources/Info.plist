@@ -34,27 +34,27 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.9.0</string>
+	<string>0.10.0</string>
 	<key>CFBundleVersion</key>
 	<string>1</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.graphics-design</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>26.0</string>
-	<key>NSHighResolutionCapable</key>
-	<true/>
-	<key>NSHumanReadableCopyright</key>
-	<string>© 2026 Alex Todoran. Free software under the AGPL 3.0.</string>
-	<key>NSRemovableVolumesUsageDescription</key>
-	<string>Strata saves G-code to the SD card or USB stick you pick.</string>
-	<key>NSLocalNetworkUsageDescription</key>
-	<string>Strata sends prints to the printers you connect.</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSHumanReadableCopyright</key>
+	<string>© 2026 Alex Todoran. Free software under the AGPL 3.0.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Strata sends prints to the printers you connect.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>Strata saves G-code to the SD card or USB stick you pick.</string>
 </dict>
 </plist>
