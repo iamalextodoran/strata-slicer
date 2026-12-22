@@ -54,7 +54,7 @@ final class AppModel: AppSide {
     /// What to take away once everything has stopped, on the way out. See Developer.swift.
     @ObservationIgnored var resetting: Reset?
     private(set) var opening = 0
-    private(set) var message: (text: String, id: UUID, file: URL?)?
+    private(set) var message: (text: String, id: UUID, file: URL?, card: MemoryCard?)?
     private(set) var problems: [Problem] = []
     // MARK: the print
 
@@ -83,8 +83,17 @@ final class AppModel: AppSide {
     var showsTravel = false
     /// Goes up when the search box should get the keyboard.
     var searches = 0
-    enum Dialog { case export, printer, saveProfile, update, licenses, bug }
+    enum Dialog { case export, printer, saveProfile, update, licenses, bug, server }
     var dialog: Dialog?
+    /// SD cards and USB sticks that are in the Mac. See Sending.swift.
+    var cards: [MemoryCard] = []
+    var savingToCard = false
+    /// The print on its way to a printer.
+    var sending: Sending?
+    @ObservationIgnored var sendTask: Task<Void, Never>?
+    var editedServer = PrintServer()
+    /// The test build never touches the Keychain.
+    @ObservationIgnored var testSecrets: [UUID: String] = [:]
     struct Question { var text: String, yes: String, who: String, answer: (Bool) -> Void }
     private(set) var question: Question?
 
@@ -110,7 +119,7 @@ final class AppModel: AppSide {
         workspace.restore(tools.kept)
         camera = framed(Camera(), workspace.scene.models.isEmpty ? nil : workspace.scene.models.map(\.id))
         applyTheme()
-        watchProblems(); watchPrint(); watchSlice(); watchKeep()
+        watchProblems(); watchPrint(); watchSlice(); watchKeep(); watchCards()
         if !library.broken.isEmpty { tell(library.broken.joined(separator: "\n")) }
         // until a printer is picked, the welcome shows; after the first part, from the printer on
         if !saved.pickedPrinter { onboarding = saved.seenTips.contains("welcome") ? .printer : .welcome }
@@ -493,10 +502,10 @@ final class AppModel: AppSide {
         p.begin { [weak self] r in if r == .OK { self?.open(p.urls) } }
     }
 
-    func tell(_ text: String, show file: URL? = nil) {
+    func tell(_ text: String, show file: URL? = nil, card: MemoryCard? = nil) {
         let id = UUID()
-        message = (text, id, file)
-        Task { try? await Task.sleep(for: .seconds(max(4, Double(text.count) / 14))); if message?.id == id { message = nil } }
+        message = (text, id, file, card)
+        Task { try? await Task.sleep(for: .seconds(card != nil ? 12 : max(4, Double(text.count) / 14))); if message?.id == id { message = nil } }
     }
     func dismissMessage() { message = nil }
 

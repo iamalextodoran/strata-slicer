@@ -41,15 +41,35 @@ public enum Export {
             let out = try FileHandle(forWritingTo: part)
             try out.write(contentsOf: Data(header(s, picture: picture).utf8))
             try out.write(contentsOf: Data(contentsOf: s.result.gcode.url, options: .alwaysMapped))
+            try out.synchronize()                                  // a card may be pulled out right after
             try out.close()
-            // renameatx_np refuses to replace, even a file that appeared just now
-            guard renameatx_np(AT_FDCWD, part.path, AT_FDCWD, file.path, replace ? 0 : UInt32(RENAME_EXCL)) == 0 else {
-                throw errno == EEXIST ? Refusal("\(file.lastPathComponent) already exists.") : CocoaError(.fileWriteUnknown, userInfo: [NSLocalizedDescriptionKey: String(cString: strerror(errno))])
-            }
+            try move(part, to: file, replace: replace)
+            dropCompanion(of: file)
         } catch {
             try? m.removeItem(at: part)
             throw error is Refusal ? error : Refusal("Couldn't save \(file.lastPathComponent): \(error.localizedDescription)")
         }
+    }
+
+    /// Puts the finished file in its place. Without `replace`, never over another, even one that appeared just now.
+    private static func move(_ part: URL, to file: URL, replace: Bool) throws {
+        func failure() -> any Error { errno == EEXIST ? Refusal("\(file.lastPathComponent) already exists.") : CocoaError(.fileWriteUnknown, userInfo: [NSLocalizedDescriptionKey: String(cString: strerror(errno))]) }
+        if renameatx_np(AT_FDCWD, part.path, AT_FDCWD, file.path, replace ? 0 : UInt32(RENAME_EXCL)) == 0 { return }
+        guard !replace, errno == ENOTSUP else { throw failure() }
+        // FAT and exFAT, as on SD cards, can't rename without replacing: take the name first, then replace our own empty file
+        let taken = open(file.path, O_CREAT | O_EXCL | O_WRONLY, 0o644)
+        guard taken >= 0 else { throw failure() }
+        close(taken)
+        guard rename(part.path, file.path) == 0 else { let e = failure(); unlink(file.path); throw e }
+    }
+
+    /// On FAT and exFAT, macOS keeps what it notes about a file in a second one, "._name.gcode", which printers would list as a print.
+    private static func dropCompanion(of file: URL) {
+        let other = file.deletingLastPathComponent().appending(path: "._" + file.lastPathComponent)
+        guard let h = try? FileHandle(forReadingFrom: other) else { return }
+        let start = try? h.read(upToCount: 4)
+        try? h.close()
+        if start == Data([0x00, 0x05, 0x16, 0x07]) { unlink(other.path) }             // AppleDouble, so it's macOS's
     }
 
     /// For Marlin with ProUI, as on the Ender-3 V2. It reads only about the first 1000 characters for the numbers, so this comes before everything else.

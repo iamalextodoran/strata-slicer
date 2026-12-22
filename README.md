@@ -31,7 +31,14 @@ quit, or right away with **Restart to update**. Never during a slice. **Strata S
 2. Drop an STL, 3MF or OBJ on the window.
 3. **Suggest** (⌘K) shows three ways to print it for a goal (balanced, strong, looks or fast), with real times and grams. **Use this** sets
    everything in one step, and ⌘Z takes it back.
-4. **Slice** (⌘R), look through the layers, then **Export G-code** (⌘E) and put it on the printer's card.
+4. **Slice** (⌘R), look through the layers, then **Save to** your SD card (⇧⌘E) and **Eject**. The button shows up when a card or USB
+   stick is in the Mac. **Export G-code** (⌘E) saves anywhere else.
+
+### Over the network
+
+**File > Connect a Printer…** connects OctoPrint, Klipper (Mainsail or Fluidd, through Moonraker) or PrusaLink. The export window
+then has **Send**, and **Send and print**, which asks first. A file with the same name on the printer is replaced. Keys stay in
+your Mac's Keychain. AI apps can't send anything to a printer.
 
 ### Several heads
 

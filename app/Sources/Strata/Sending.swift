@@ -1,0 +1,81 @@
+import AppKit
+import StrataCore
+
+/// Straight to an SD card, or over the network to a printer.
+extension AppModel {
+    // MARK: cards
+
+    /// Keeps `cards` as they are in the Mac.
+    func watchCards() {
+        cards = MemoryCard.all()
+        let center = NSWorkspace.shared.notificationCenter
+        for n in [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification, NSWorkspace.didRenameVolumeNotification] {
+            center.addObserver(forName: n, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.refreshCards() } }
+        }
+    }
+    func refreshCards() { let new = MemoryCard.all(); if new != cards { cards = new } }
+
+    func save(to card: MemoryCard) {
+        guard let s = slicing.last, slicing.isCurrent, !slicing.isRunning, !savingToCard else { return }
+        let file = card.folder.appending(path: s.fileName), picture = screenPicture(s)
+        savingToCard = true
+        Task {
+            defer { savingToCard = false }
+            let there = FileManager.default.fileExists(atPath: file.path)
+            if there { guard await ask("\(card.name) already has “\(s.fileName)”. Replace it?", yes: "Replace", who: "Strata") else { return } }
+            do { try await Export.save(s, picture: picture, to: file, replace: there); dialog = nil; tell("Saved to \(card.name)", show: file, card: card) }
+            catch { tell(error.localizedDescription) }
+        }
+    }
+    func eject(_ card: MemoryCard) {
+        tell("Ejecting \(card.name)… Leave it in.")
+        Task {
+            do { try await card.eject(); refreshCards(); tell("You can take \(card.name) out now.") } catch { tell(error.localizedDescription) }
+        }
+    }
+
+    // MARK: printers
+
+    func secret(of s: PrintServer) -> String? { Home.isTest ? testSecrets[s.id] : s.keys.read() }
+    private func keep(_ secret: String?, for s: PrintServer) throws { if Home.isTest { testSecrets[s.id] = secret } else { try s.keys.save(secret) } }
+
+    func editServer(_ s: PrintServer?) { editedServer = s ?? PrintServer(); dialog = .server }
+    /// `secret` is nil when it wasn't changed.
+    func saveServer(_ s: PrintServer, secret: String?) {
+        guard attempt({
+            _ = try s.checked()
+            if let secret { try keep(secret, for: s) }
+        }) else { return }
+        if let i = preferences.servers.firstIndex(where: { $0.id == s.id }) { preferences.servers[i] = s } else { preferences.servers.append(s) }
+        dialog = sliceIsCurrent ? .export : nil
+    }
+    func removeServer(_ s: PrintServer) {
+        try? keep(nil, for: s)
+        preferences.servers.removeAll { $0.id == s.id }
+        dialog = sliceIsCurrent ? .export : nil
+    }
+
+    /// Only from the window: AIs have no tool for it.
+    func send(to server: PrintServer, print: Bool) {
+        guard let s = slicing.last, slicing.isCurrent, !slicing.isRunning, sending == nil else { return }
+        let picture = screenPicture(s), sender = PrintSender(server, secret: secret(of: server))
+        sending = Sending(server: server.id, fraction: 0)
+        sendTask = Task {
+            defer { sending = nil; sendTask = nil }
+            if print { guard await ask("Start printing on \(server.title) right after sending? Make sure its bed is empty.", yes: "Print", who: "Strata") else { return } }
+            let folder = FileManager.default.temporaryDirectory.appending(path: "strata-send-\(UUID().uuidString)")
+            defer { try? FileManager.default.removeItem(at: folder) }
+            do {
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                let file = folder.appending(path: "print.gcode")
+                try await Export.save(s, picture: picture, to: file, replace: false)
+                let started = try await sender.send(file, as: s.fileName, print: print) { f in Task { @MainActor [weak self] in if self?.sending != nil { self?.sending?.fraction = f } } }
+                if dialog == .export { dialog = nil }
+                tell(!print ? "Sent to \(server.title)" : started ? "\(server.title) is printing it" : "Sent to \(server.title), but it didn't start printing. Start it there.")
+            } catch is CancellationError {} catch let e as URLError where e.code == .cancelled {} catch { tell(error.localizedDescription) }
+        }
+    }
+    func stopSending() { sendTask?.cancel() }
+}
+
+struct Sending: Equatable { var server: UUID, fraction: Double }

@@ -129,7 +129,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         menu("File", [item("Open…", "o") { [unowned self] in model.chooseFiles() }, recent, line(),
                       item("Slice", "r", can: some) { [unowned self] in model.slice() },
                       item("Stop Slicing", can: { [unowned self] in model.slicing.isRunning }) { [unowned self] in model.slicing.cancel() },
-                      item("Export G-code…", "e", can: { [unowned self] in model.sliceIsCurrent && !model.slicing.isRunning }) { [unowned self] in model.showExport() }, line(), plain("Close Window", #selector(NSWindow.performClose(_:)), "w")])
+                      item("Export G-code…", "e", can: { [unowned self] in model.sliceIsCurrent && !model.slicing.isRunning }) { [unowned self] in model.showExport() },
+                      item("Save to SD Card", "E", [.command, .shift], can: { [unowned self] in model.sliceIsCurrent && !model.slicing.isRunning && !model.savingToCard && !model.cards.isEmpty }, name: { [unowned self] in model.cards.first.map { "Save to \($0.name)" } ?? "Save to SD Card" }) { [unowned self] in if let c = model.cards.first { model.save(to: c) } },
+                      item("Connect a Printer…") { [unowned self] in model.editServer(nil) }, line(), plain("Close Window", #selector(NSWindow.performClose(_:)), "w")])
         menu("Edit", [
             // while a number is being typed, undo is about the typing
             item("Undo", "z", can: { typing()?.undoManager?.canUndo ?? (w().undoTitle != nil) }, name: { w().undoTitle.map { "Undo \($0)" } ?? "Undo" }) { [unowned self] in if let t = typing() { t.undoManager?.undo() } else { model.undo() } },

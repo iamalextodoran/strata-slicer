@@ -45,6 +45,15 @@
 	<true/>
 	<key>NSHumanReadableCopyright</key>
 	<string>© 2026 Alex Todoran. Free software under the AGPL 3.0.</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>Strata saves G-code to the SD card or USB stick you pick.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Strata sends prints to the printers you connect.</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 </dict>

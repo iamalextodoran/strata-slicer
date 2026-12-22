@@ -20,7 +20,7 @@ hasn't talked to the real API yet. Last updated 2026-12-21.
 | First printer | Ender-3 V2, 220 × 220 × 180 mm. More printers later |
 | Updates | Same way as Loadie and the Kiri fork: a public releases repository |
 
-**Not in scope:** CNC, laser, resin, belt printers, Windows, Linux, a web version, sending prints over the network.
+**Not in scope:** CNC, laser, resin, belt printers, Windows, Linux, a web version. (Sending over the network was on this list until OctoPrint, Moonraker and PrusaLink were added in 0.9.0.)
 
 ## 2. The AI-driven part
 
@@ -30,7 +30,7 @@ hasn't talked to the real API yet. Last updated 2026-12-21.
 2. The AI asks Strata to analyze the part and gets ranked setups back, with real numbers for each.
 3. Strata shows a **setup card**: orientation, supports, the settings that change, time, filament, cost and the reason.
 4. You press **Use this**, change something, or ask for another option. One ⌘Z undoes the whole setup.
-5. You save the G-code to the SD card.
+5. You save the G-code to the SD card with one click, or send it to the printer.
 
 ### Strata does the geometry, the AI does the judgment
 

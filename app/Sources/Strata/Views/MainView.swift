@@ -354,6 +354,7 @@ struct Toast: View {
                     IconView(.info).foregroundStyle(Color.accent)
                     Text(m.text).font(.system(size: 12)).lineLimit(6).textSelection(.enabled)
                     if let f = m.file { StrataButton("Show in Finder", height: 24) { NSWorkspace.shared.activateFileViewerSelecting([f]) } }
+                    if let c = m.card, model.cards.contains(where: { $0.id == c.id }) { StrataButton("Eject", kind: .primary, height: 24, help: "Makes \(c.name) safe to take out") { model.eject(c) } }
                     StrataButton(icon: .close, kind: .ghost, height: 24, help: "Close") { model.dismissMessage() }
                 }
                 .padding(.leading, 12).padding(.trailing, 6).padding(.vertical, 7)

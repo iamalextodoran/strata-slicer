@@ -34,6 +34,7 @@ struct Dialogs: View {
             case .update: UpdateDialog(model: model)
             case .licenses: LicensesDialog(model: model)
             case .bug: BugDialog(model: model)
+            case .server: ServerDialog(model: model, draft: model.editedServer)
             case nil: EmptyView()
             }
             if let q = model.question {
@@ -79,6 +80,7 @@ struct ExportDialog: View {
                 if editsPrices { PriceFields(prices: p) { model.preferences.prices = $0 } }
                 ForEach(s.warnings, id: \.self) { w in HStack(alignment: .top, spacing: 8) { IconView(.warning, size: 14).foregroundStyle(Color.accentText); Text(w).font(.system(size: 12)).fixedSize(horizontal: false, vertical: true) } }
                 if let check { PreFlightList(check: check) }
+                Destinations(model: model, blocked: check?.verdict == .blocked)
             }
             .padding(16)
         } footer: {

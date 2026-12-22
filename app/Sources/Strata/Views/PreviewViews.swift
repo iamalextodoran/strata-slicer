@@ -23,9 +23,11 @@ struct SliceCard: View {
                         else { ForEach(r.warnings, id: \.self) { w in HStack(alignment: .top, spacing: 7) { IconView(.warning, size: 13).foregroundStyle(Color.accentText); Text(w).font(.system(size: 11)).lineLimit(5).fixedSize(horizontal: false, vertical: true) }.help(w) } }
                     }
                     if current {
+                        let card = model.cards.first
+                        if let card { StrataButton("Save to \(card.name)", icon: .save, kind: .primary, height: 34, help: "Save to \(card.name)  ⇧⌘E") { model.save(to: card) }.wide().disabled(model.savingToCard) }
                         HStack(spacing: 8) {
                             if model.mode == .prepare { StrataButton("Preview", icon: .eye, height: 34) { model.mode = .preview }.wide() }
-                            StrataButton("Export", icon: .export, kind: .primary, height: 34, help: "Export G-code  ⌘E") { model.showExport() }.wide()
+                            StrataButton("Export", icon: .export, kind: card == nil ? .primary : .secondary, height: 34, help: "Export G-code  ⌘E") { model.showExport() }.wide()
                         }
                     } else {
                         StrataButton(s.last == nil ? "Slice" : "Slice again", icon: .slice, kind: .primary, height: 34, help: "Slice  ⌘R") { model.slice() }.wide().disabled(empty)

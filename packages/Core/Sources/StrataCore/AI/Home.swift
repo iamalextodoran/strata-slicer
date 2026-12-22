@@ -35,6 +35,8 @@ public struct Preferences: Codable, Sendable, Equatable {
     /// A printer was picked in the welcome. Until then the welcome shows when Strata opens. Preferences saved before there
     /// was a welcome come from someone who already set Strata up, so it's true for them.
     public var pickedPrinter = false
+    /// Printers that take prints over the network. Their keys are in the Keychain.
+    public var servers: [PrintServer] = []
     public init() {}
 
     public init(from d: Decoder) throws {
@@ -51,6 +53,7 @@ public struct Preferences: Codable, Sendable, Equatable {
         seenTips = (try? c.decode([String].self, forKey: .seenTips)) ?? []
         colorsOpen = (try? c.decode(Bool.self, forKey: .colorsOpen)) ?? false
         pickedPrinter = (try? c.decode(Bool.self, forKey: .pickedPrinter)) ?? true
+        servers = (try? c.decode([PrintServer].self, forKey: .servers)) ?? []
     }
     private static var file: URL { Home.folder.appending(path: "preferences.json") }
     public static func load() -> Preferences { (try? JSONDecoder().decode(Preferences.self, from: Data(contentsOf: file))) ?? Preferences() }

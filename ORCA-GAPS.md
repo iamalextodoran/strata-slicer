@@ -144,9 +144,9 @@ None of these are in Strata. All are **App**, on settings the engine has.
 
 ## Sending prints and watching printers
 
-All **Out** for now: Strata saves a file and never talks to a printer.
+Strata saves to SD cards and sends to OctoPrint, Klipper (Moonraker) and PrusaLink. The rest is **Out** for now:
 
-- Sends to OctoPrint, Klipper (Moonraker), PrusaLink, Duet, Flashforge, Creality, Elegoo, Bambu Lab and others
+- Sends to Duet, Flashforge, Creality, Elegoo, Bambu Lab and others
 - Shows the printer's own web page, camera, temperatures and progress
 - Reads which filaments are loaded
 - Sends to several printers at once

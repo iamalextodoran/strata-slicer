@@ -107,6 +107,17 @@ final class PretendAnthropic: ChatTransport, @unchecked Sendable {
             while CACurrentMediaTime() - start < 3 { m.layers = 0...Int((sin((CACurrentMediaTime() - start) * 2) * 0.5 + 0.5) * Double(d.layers.count - 1)); await rest(2); let t = CACurrentMediaTime(); worst = max(worst, t - last); last = t }
             return "\(Int(Double(s.framesDrawn - before) / (CACurrentMediaTime() - start))) frames per second, longest wait on the main thread \(Int(worst * 1000)) ms"
         case "export": guard let s = m.slicing.last else { return "nothing sliced" }; m.export(s, to: URL(filePath: a.dropFirst().joined(separator: " "))); await rest(400); return m.message?.text ?? "no message"
+        case "cards": return m.cards.isEmpty ? "none" : m.cards.map(\.name).joined(separator: ", ")
+        case "tocard": guard let c = m.cards.first(where: { $0.name == a[1] }) else { return "no card" }; m.save(to: c); await rest(600); return m.question?.text ?? m.message?.text ?? "no message"
+        case "eject": guard let c = m.cards.first(where: { $0.name == a[1] }) else { return "no card" }; m.eject(c); for _ in 0..<100 where m.message?.text.hasPrefix("Ejecting") != false { await rest(100) }; return m.message?.text ?? "no message"
+        case "server":                                               // server octoPrint 127.0.0.1:5000 key: connects one
+            var s = PrintServer(kind: .init(rawValue: a[1])!, name: a[1], address: a[2]); s.user = "maker"
+            m.saveServer(s, secret: a[3]); await rest(300); return "\(m.preferences.servers.count) printers"
+        case "send":                                                 // send octoPrint [print]
+            guard let s = m.preferences.servers.first(where: { $0.name == a[1] }) else { return "no printer" }
+            m.send(to: s, print: a.count > 2); await rest(300); if m.question != nil { m.question?.answer(true) }
+            while m.sending != nil { await rest(20) }
+            return m.message?.text ?? "no message"
         case "stop": let t = CACurrentMediaTime(); m.slicing.cancel(); while m.slicing.isRunning { await rest(2) }; return "stopped in \(Int((CACurrentMediaTime() - t) * 1000)) ms"
         case "answer": guard let q = m.question else { return "no question" }; q.answer(a[1] == "yes"); return q.text.replacingOccurrences(of: "\n", with: " | ")
         case "setups":                                               // waits until the setups are measured and sliced, then lists them
@@ -145,7 +156,7 @@ final class PretendAnthropic: ChatTransport, @unchecked Sendable {
             if a.count > 1, a[1] == "check" { m.updater.check(byHand: true); await rest(50) }
             if a.count > 1, a[1] == "restart" { m.updater.restart(); return "restarting" }
             return "\(m.updater.status)"
-        case "dialog": m.dialog = a[1] == "none" ? nil : [AppModel.Dialog.update, .licenses, .bug].first { "\($0)" == a[1] }; await rest(300); return "\(m.dialog.map { "\($0)" } ?? "none")"
+        case "dialog": m.dialog = a[1] == "none" ? nil : [AppModel.Dialog.update, .licenses, .bug, .server, .export].first { "\($0)" == a[1] }; await rest(300); return "\(m.dialog.map { "\($0)" } ?? "none")"
         case "report": return BugReport.facts(m).replacingOccurrences(of: "\n", with: " | ")
         case "play": if a.count > 1 { m.playSpeed = Double(a[1])! }; m.togglePlay(); await rest(50); return "playing \(m.playing)"
         case "playhead": return m.shownTime.map { "\(Int($0.now)) of \(Int($0.total))" } ?? "no timeline"

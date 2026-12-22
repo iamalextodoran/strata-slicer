@@ -217,6 +217,30 @@ try:
     check('and simplifies it, as one step', 'undo takes back: Simplify ball' in a.state and '60 × 60 × 60' in a.state, a.state)
     a.quit()
 
+    print('Cards and printers')
+    card = f'SD{os.getpid()}'; image = TMP + '/card.dmg'; servers = None
+    subprocess.run(['hdiutil', 'create', '-quiet', '-size', '64m', '-fs', 'MS-DOS FAT32', '-volname', card, image], check=True, stderr=subprocess.DEVNULL)
+    a = App(theme='light', showsSettings=False); a('size 1280 820', f'open {model}')
+    try:
+        subprocess.run(['hdiutil', 'attach', '-quiet', image], check=True, stderr=subprocess.DEVNULL); a('wait 1000')
+        check('sees a card that goes in', card in a('cards'), a('cards'))
+        a('menu r'); a('sliced'); a.picture('card')
+        r = a(f'tocard {card}'); files = [f for f in os.listdir(f'/Volumes/{card}') if f.endswith('.gcode')]
+        check('saves on it, with nothing else left there', r == f'Saved to {card}' and len(files) == 1 and not files[0].startswith('._'), f'{r} {files}'); a.picture('card-saved')
+        r = a(f'tocard {card}'); check('asks before replacing', 'Replace it?' in r, r); a('answer no', 'wait 200')
+        servers = subprocess.Popen(['/usr/bin/python3', ROOT + '/tests/print-servers.py'], stdout=subprocess.PIPE, text=True); port = servers.stdout.readline().strip()
+        for kind in ['octoPrint', 'moonraker', 'prusaLink']:
+            a(f'server {kind} 127.0.0.1:{port} right'); r = a(f'send {kind}'); sent = json.loads(servers.stdout.readline()) if r.startswith('Sent') else {}
+            check(f'sends to {kind} without printing', r == f'Sent to {kind}' and sent['size'] > 100000 and sent['print'] in ('false', '?0'), f'{r} {sent}')
+        r = a('send moonraker print'); check('sends and prints, after asking', r == 'moonraker is printing it' and json.loads(servers.stdout.readline())['print'] == 'true', r)
+        check("keys aren't in the preferences", 'right' not in open(a.home + '/preferences.json').read())
+        a('dialog export', 'wait 500'); a.picture('destinations'); a('dialog server'); a.picture('server'); a('dialog none')
+        r = a(f'eject {card}'); check('ejects it', 'take' in r and card not in a('cards') and not os.path.exists(f'/Volumes/{card}'), r)
+    finally:
+        if servers: servers.kill()
+        if os.path.exists(f'/Volumes/{card}'): subprocess.run(['hdiutil', 'detach', '-quiet', '-force', f'/Volumes/{card}'])
+    a.quit()
+
     print('Setups')
     a = App(theme='light', showsSettings=False); a('size 1280 820', f'open {model}')
     start = time.time(); a('menu k'); r = a('setups'); took = time.time() - start
