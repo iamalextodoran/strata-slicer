@@ -78,21 +78,28 @@ public struct ToolSpec: Sendable {
             duplicate: count
             center, drop_to_bed, arrange, reset_rotation, reset_scale, remove, select: nothing else
             arrange without models spreads out everything on the bed.
-            merge: 2 or more models become one, in place. split: one model becomes one per separate solid part
+            merge: 2 or more models become one, in place. split: one per separate solid part
+            cut: axis and at_mm, two pieces with connectors
             replace: file, a newer version of one model, keeping its place, turn and size
-            simplify: triangles, fewer for one model. For files with millions
+            simplify: triangles, fewer for one model
             block_supports / enforce_supports: boxes where supports must not / must grow on one model; with supports off, enforcers are the only places. [] removes them
             model_settings: changes for these models only, like more walls on the part that takes load. name= goes back to the print's value, [] resets all
             """, inputs: [
-            Input("action", .choice(Action.Kind.allCases.map(\.rawValue) + ["select", "merge", "split", "replace", "simplify", "block_supports", "enforce_supports", "model_settings"]), required: true, "What to do."),
+            Input("action", .choice(Action.Kind.allCases.map(\.rawValue) + ["select", "merge", "split", "cut", "replace", "simplify", "block_supports", "enforce_supports", "model_settings"]), required: true, "What to do."),
             models,
             Input("x_mm", .number, "To the right, in mm."), Input("y_mm", .number, "To the back, in mm."), Input("z_mm", .number, "Up, in mm."),
-            Input("axis", .choice(["x", "y", "z"]), "For turn, scale and mirror."),
+            Input("axis", .choice(["x", "y", "z"]), "For turn, scale, mirror and cut."),
             Input("degrees", .number, "For turn."),
             Input("percent", .number, "For scale. 100 is the size in the file."),
             Input("keep_proportions", .yesNo, "For resize. Standard: true."),
             Input("side", .choice(["front", "back", "left", "right", "top", "bottom"]), "For lay_flat, as the model stands now."),
-            Input("count", .whole, "For duplicate: how many more. Standard: 1."),
+            Input("count", .whole, "For duplicate: how many more. Standard: 1. For cut: how many connectors. Standard: 2."),
+            Input("at_mm", .number, "For cut: where on the axis, on the bed like positions in get_workspace."),
+            Input("connectors", .choice(Cut.Connector.allCases.map(\.rawValue)), "For cut. pegs are part of the lower piece. dowels are loose pins, printed separately, for holes in both. Standard: pegs for z, dowels for x and y, where pegs would stick out sideways."),
+            Input("connector_mm", .number, "For cut: how wide each connector is. Standard: as wide as fits, up to 10."),
+            Input("gap_mm", .number, "For cut: space around each connector in its hole. Standard: 0.15."),
+            Input("keep", .choice(Cut.Keep.allCases.map(\.rawValue)), "For cut: which side to keep. below is towards 0. Standard: both."),
+            Input("cut_side_down", .yesNo, "For cut: turn the pieces to stand on the cut. A piece with pegs stays as it is. Standard: false."),
             Input("file", .text, "For replace: full path of the new STL, 3MF or OBJ file."),
             Input("triangles", .whole, "For simplify: how many to keep."),
             Input("boxes", .boxes, "For block_supports and enforce_supports: every box of that kind on the model, replacing the ones it has. x and y are the middle of a box, z its bottom, all on the bed like positions in get_workspace; width, depth and height in mm. A box must reach into the part that hangs. Blockers only count while supports are on."),
@@ -151,7 +158,7 @@ public struct ToolSpec: Sendable {
             Input("degrees", .number, "For paint with facing: how far a side may lean away from it and still count. Standard: 30."),
         ], readOnly: false),
         ToolSpec(name: "calibrate", title: "Calibrate a filament", summary: """
-            Test prints that find the best temperature, flow, pressure advance or retraction for the filament in use. The usual order: temperature, flow, pressure, retraction. The actions:
+            Test prints that find the best temperature, flow, pressure advance, retraction or top speed for the filament in use. The usual order: temperature, flow, pressure, retraction. speed finds how much the hotend can melt, any time after temperature. The actions:
             start: puts the test kind on the bed, instead of what's there, as one step the user can undo. Its values are printed on it. Then slice and save_gcode
             save: once the user printed it and says which part looks best, keeps that value in the filament. With name, in a new filament, like the brand's name; without, Strata asks the user first
             list: the tests started last, what to look for on them, and the filament's numbers now
@@ -159,7 +166,7 @@ public struct ToolSpec: Sendable {
             """, inputs: [
             Input("action", .choice(["start", "save", "list"]), required: true, "What to do."),
             Input("kind", .choice(Calibration.Kind.allCases.map(\.rawValue)), "For start and save."),
-            Input("from", .number, "For start: the first value, in °C, percent of flow, mm, or a plain number for pressure. Leave out from, to and step for a good range."),
+            Input("from", .number, "For start: the first value, in °C, percent of flow, mm, mm³/s for speed, or a plain number for pressure. Leave out from, to and step for a good range."),
             Input("to", .number, "For start: the last value."),
             Input("step", .number, "For start: between values."),
             Input("value", .number, "For save: the number on the best part."),

@@ -36,8 +36,13 @@ quit, or right away with **Restart to update**. Never during a slice. **Strata S
 
 ### A new filament
 
-**Print > Calibrate a Filament…** makes test prints for temperature, flow, pressure advance and retraction, with the values printed on them. Print one,
+**Print > Calibrate a Filament…** makes test prints for temperature, flow, pressure advance, retraction and top speed, with the values printed on them. Print one,
 pick the part that looks best, and Strata keeps it in the filament, or in a new one with the brand's name. Pressure advance needs a printer whose firmware knows it: Klipper, or Marlin with Linear Advance.
+
+### Bigger than the bed
+
+**Cut** (C) slices a model in two, level or upright, with pegs or loose dowels that Strata places where there's enough material
+around them. Cut a piece again if it's still too big.
 
 ### Over the network
 
@@ -77,6 +82,7 @@ tools and limits, and changes things only while AI control is on.
 | Support blockers and enforcers: click to add, click one to remove | B |
 | Paint with another head (printers with several heads) | P, then drag over a model |
 | Print the picked models with head 1 to 9 | 1 to 9 |
+| Cut in two, with pegs or dowels | C |
 | Merge, split into parts | ⌘G, ⇧⌘G |
 | Arrange, mirror, duplicate, delete | A, M, ⌘D, ⌫ |
 | Suggest setups | ⌘K |

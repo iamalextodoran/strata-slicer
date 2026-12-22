@@ -281,7 +281,7 @@ public final class Renderer {
                 if abs(dot(camera.back, a)) > 0.97 { continue }
                 draw(arrow, at(h.center, u, v, a), color)
                 if h.tool == .scale { draw(cube, at(h.center + a * Handles.reach * s, u, v, a), color) } else { draw(cone, at(h.center + a * Handles.reach * s, u, v, a), color) }
-            case .layFlat, .block, .paint: break
+            case .layFlat, .block, .paint, .cut: break
             }
         }
         if h.tool == .scale { draw(cube, at(h.center, SIMD3(1.35, 0, 0), SIMD3(0, 1.35, 0), SIMD3(0, 0, 1.35)), h.active == .all ? RGBA(0xFDBA3B) : RGBA(0xE4E4E9)) }

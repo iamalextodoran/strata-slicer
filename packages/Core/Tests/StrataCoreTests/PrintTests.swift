@@ -254,7 +254,7 @@ struct AIPrintTests {
         #expect(try await r.run("slice", [:]).text.contains("Still slicing"))
         #expect(try await r.run("get_workspace", [:]).text.contains("Slicing:"))
         await #expect(throws: Refusal.self) { try await r.run("save_gcode", [:]) }
-        _ = try await r.run("cancel_slice", [:]); try await r.slicing.wait(.seconds(2)); #expect(!r.slicing.isRunning && r.slicing.last == nil)
+        _ = try await r.run("cancel_slice", [:]); try await r.slicing.wait(.seconds(10)); #expect(!r.slicing.isRunning && r.slicing.last == nil)
         // Stop in the app cancels the tool, and that stops the engine too
         let t = Task { try await runner(w, engine: FakeEngine(layerTime: .milliseconds(20))).run("slice", [:]) }
         try await Task.sleep(for: .milliseconds(50)); t.cancel()

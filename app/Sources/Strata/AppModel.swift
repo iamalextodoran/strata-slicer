@@ -27,6 +27,31 @@ final class AppModel: AppSide {
     /// "+12 mm" next to the pointer while dragging.
     var dragLabel: (text: String, at: CGPoint)?
     var keepProportions = true
+    /// The cut being set up: which way, how far along the model from 0 to 1, and what joins the pieces. nil picks what suits the direction or the size.
+    var cutAxis = Axis.z
+    var cutPart = 0.5
+    var cutConnector: Cut.Connector?
+    var cutSize: Double?
+    var cutCount = 2
+    var cutClearance = 0.15
+    var cutKeep = Cut.Keep.both
+    var cutFlat = false
+    /// Where the connectors would go, or why it can't be cut like that.
+    var cutPlan: Result<Cut.Plan, Refusal>?
+    private(set) var isCutting = false
+    var cut: Cut? {
+        guard workspace.selected.count == 1, let b = workspace.selected.first?.bounds else { return nil }
+        let a = cutAxis.rawValue
+        return Cut(axis: cutAxis, at: ((b.min[a] + b.size[a] * cutPart) * 100).rounded() / 100, connector: cutConnector, size: cutSize, count: cutCount, clearance: cutClearance, keep: cutKeep, flat: cutFlat)
+    }
+    func cutSelection() {
+        guard let cut, let m = workspace.selected.first, !isCutting else { return }
+        isCutting = true
+        Task {
+            defer { isCutting = false }
+            do { try await workspace.cut(m.id, cut); tool = nil } catch { tell(error.localizedDescription) }
+        }
+    }
     /// How big a new support blocker or enforcer is, in mm.
     var blockerSize = 10.0
     /// The brush: which head it paints with, from 0, and how far it reaches, in mm.
@@ -149,6 +174,20 @@ final class AppModel: AppSide {
         picture.boxes = scene.models.flatMap { m in
             SupportBox.allCases.flatMap { kind in
                 m.placed(kind).map { Render.Picture.Box3(placement: $0.placement, lit: tool == .block && boxKind == kind, color: kind == .blocker ? 0xE5484D : 0x30A46C) }
+            }
+        }
+        if !forAI, tool == .cut, let cut, let b = workspace.selected.first?.bounds {
+            func box(_ at: SIMD3<Double>, _ size: SIMD3<Double>, lit: Bool) -> Render.Picture.Box3 { .init(placement: Placement(rows: [size.x, 0, 0, at.x, 0, size.y, 0, at.y, 0, 0, size.z, at.z]), lit: lit, color: 0x3B82F6) }
+            var at = b.center, size = b.size + 8
+            at[cut.axis.rawValue] = cut.at; size[cut.axis.rawValue] = 0.1
+            picture.boxes.append(box(at, size, lit: false))
+            if case .success(let p)? = cutPlan {
+                for s in p.spots {
+                    var c = s, d = SIMD3(repeating: p.size)
+                    // pegs reach into the upper piece only
+                    d[cut.axis.rawValue] = p.depth * (cut.connector == .pegs ? 1 : 2); c[cut.axis.rawValue] = cut.at + (cut.connector == .pegs ? p.depth / 2 : 0)
+                    picture.boxes.append(box(c, d, lit: true))
+                }
             }
         }
         return picture

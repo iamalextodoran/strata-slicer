@@ -249,7 +249,7 @@ final class SceneView: NSView, CALayerDelegate {
                 if let a = h.part.axis, !model.keepProportions { each = .one; each[a] = f }
                 w.dragScale(each, on: ids)
                 model.dragLabel = ("\(short(f * 100, digits: 0)) %", p)
-            case .layFlat, .block, .paint: break
+            case .layFlat, .block, .paint, .cut: break
             }
         }
     }
@@ -350,6 +350,7 @@ final class SceneView: NSView, CALayerDelegate {
         case "f": model.toggle(.layFlat)
         case "b": model.toggle(.block)
         case "p": model.toggle(.paint)
+        case "c": model.toggle(.cut)
         case "m": model.performOnSelection(.mirror(.x))
         case "a": model.performOnSelection(.arrange)
         // 1 to 9: print the picked models with that head

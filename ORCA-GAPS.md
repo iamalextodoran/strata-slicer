@@ -13,13 +13,9 @@ My pick, by how often they'd be missed against how much work they are.
 
 | | What | Where | Why |
 |---|---|---|---|
-| 1 | More calibration prints: top speed | App | Strata has temperature, flow, pressure advance and retraction |
-| 2 | Seam painting | App | Today it's one choice for the whole print or model |
-| 3 | Cut a model, with connectors | App | The usual way to print something bigger than the bed |
-| 4 | Variable layer height that follows the shape | App | Ranges by hand are there, a smooth curve isn't |
-| 5 | Several plates, and saving a project as a file | App | Strata keeps one bed, and can't hand it to someone else |
-| 6 | STEP files | App | What CAD programs export |
-| 7 | Fuzzy skin, one wall on top, precise outer wall, brim ears, tree support styles | Engine | Small jobs, and people ask for them by name |
+| 1 | Seam painting | App | Today it's one choice for the whole print or model |
+| 2 | Several plates, and saving a project as a file | App | Strata keeps one bed, and can't hand it to someone else |
+| 3 | STEP files | App | What CAD programs export |
 
 ## Files and projects
 
@@ -37,12 +33,12 @@ My pick, by how often they'd be missed against how much work they are.
 | Orca | Strata | Where |
 |---|---|---|
 | Several plates in one project, each with its own settings | One bed | App |
-| Cut by a plane, with pegs, dowels and dovetails | None | App |
+| Cut by a plane at any angle, with dovetails, snaps and connectors placed by hand | Cuts straight across an axis, with pegs or dowels placed by itself | App |
 | Paint seams | One seam position per print or model | App |
 | Paint supports on and off | Blocker and enforcer boxes | App |
 | Paint fuzzy skin | None | App |
 | Color brush with fill, height range, triangles and gap fill | Round brush only. The AI can paint by height and direction | App |
-| Variable layer height, automatic or drawn by hand | Ranges with a fixed height each | App |
+| Variable layer height drawn by hand | Automatic, and ranges with a fixed height each | App |
 | Modifier parts: other settings inside any shape | Settings per model and per height range | App |
 | Negative parts that cut a hole | None | App |
 | Add, subtract and intersect meshes | Merge only, which keeps the shapes as they are | App |
@@ -58,10 +54,10 @@ Strata has about 80 settings, Orca has several hundred. These are the ones that 
 
 | Orca | Strata | Where |
 |---|---|---|
-| **Walls:** one wall on top or on the first layer, extra or alternating walls, printing direction, reversed overhang walls | Number and order of walls | Engine |
-| Precise outer wall, precise layer height | None | Engine |
+| **Walls:** one wall on the first layer, extra or alternating walls, printing direction, reversed overhang walls | Number and order of walls, one wall on top | Engine |
+| Precise layer height | None | Engine |
 | Line width for each kind of line | One width, and one for the first layer | Engine |
-| Fuzzy skin, with thickness, spacing and noise types | None | Engine |
+| Fuzzy skin on inner walls and the first layer, and other noise types | On the outside or holes too, with depth and spacing | Engine |
 | Scarf seam length, height, speed and angle | On or off, outside or everywhere | Engine |
 | Staggered inner seams, seam gap, wipe speed | None | Engine |
 | **Infill:** TPMS, 3D and lateral honeycomb, quarter and support cubic, zigzag types, Hilbert and more | 11 patterns | Engine |
@@ -69,12 +65,12 @@ Strata has about 80 settings, Orca has several hundred. These are the ones that 
 | Infill anchors, small areas filled solid, dense skin over a thin core | None | Engine |
 | Top and bottom by thickness, and how dense they are | By number of layers | Engine |
 | Hilbert, Archimedean and octagram surface patterns | 4 patterns | Engine |
-| **Supports:** grid, snug, organic, slim, strong and hybrid styles | Tree or normal | Engine |
+| **Supports:** grid and snug styles | Tree (organic, slim, strong, hybrid) or normal | Engine |
 | Branch angle, width, tip size and walls of trees | Spacing only | Engine |
 | Support pattern, roof pattern and spacing, ironing, raft gap | Number of roof and floor layers | Engine |
 | Only critical places, first layers only, independent layer height | None | Engine |
 | **Bridges:** flow, density, angle, thick bridges, bridged counterbores | Speed | Engine |
-| **Brim:** automatic, inside, ears | Outside | Engine |
+| **Brim:** automatic, inside | Outside, all around or at the corners | Engine |
 | Draft shield, skirt height and minimum length | Loops and distance | Engine |
 | Ironing pattern, angle and inset | Flow, spacing and speed | Engine |
 | Flow for each kind of line | One flow per filament | Engine |
@@ -121,10 +117,9 @@ Strata has about 80 settings, Orca has several hundred. These are the ones that 
 
 ## Calibration
 
-Strata has a temperature tower, flow tiles, a pressure advance tower and a retraction tower, and saves the result in the filament. The rest is missing. All are **App**, on settings the engine has.
+Strata has a temperature tower, flow tiles, a pressure advance tower, a retraction tower and a top speed tower, and saves the result in the filament. The rest is missing. All are **App**, on settings the engine has.
 
 - Pressure advance as lines or a pattern, which take minutes instead of half an hour
-- Most plastic per second
 - Ringing and speed bands (VFA)
 - Input shaping: frequency and damping
 - Cornering: jerk and junction deviation

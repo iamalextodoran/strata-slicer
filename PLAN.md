@@ -131,7 +131,8 @@ is still an option for later.
 | Engine adapter | C++17 (what Orca uses), in a separate process | |
 | MCP | Official Swift SDK 1.0 | Apache-2.0 / MIT |
 | Opening STL, 3MF and OBJ | Our own readers, no library needed | |
-| Mesh cuts and repair | Manifold | Apache-2.0 |
+| Mesh cuts | Our own, in Swift | |
+| Mesh repair | Manifold | Apache-2.0 |
 | Lighter display models | meshoptimizer | MIT |
 | Icons | Lucide | ISC |
 | Saved data | Profiles and printers as JSON, projects as 3MF | |
@@ -440,6 +441,11 @@ Result (21 December):
   in the printer profile. The fork's pause G-code was M125 too; M25 doesn't park, so M125 it is.
 - **Settings per layer range:** **Partway up**, under the settings. Layer height, walls, top and bottom layers, infill and its
   pattern and angle can change from one height to another. 20 ranges at most, no overlaps.
+- **Follow the shape:** layers go from thin on slopes to thick on straight walls, per print or model. Orca's measure of the shape
+  is used, with our own smoothing: at most 1/6 mm thicker or thinner for each mm up. Not with organic trees, or with a prime
+  tower and several models; the job check says so.
+- **Cut:** straight across an axis, closed with a flat face. Pegs and holes are part of that face, so no mesh addition or
+  subtraction is needed. A connector only goes where its hole has a wall around it all the way down.
 - **Merge, split, replace, simplify:** in the Model menu. Merge ⌘G, split ⇧⌘G (into the pieces that don't touch), replace with a
   file (keeps the place and turn), simplify (halves the triangles). All of them are one undo step, which the fork couldn't do.
 - **Simplify on import:** a file over 1,000,000 triangles brings a question: simplify to 400,000? The method is Fast Quadric Mesh

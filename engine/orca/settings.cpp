@@ -71,6 +71,11 @@ public:
 
         number("walls", { "wall_loops" });
         choice("wallOrder", "wall_sequence", { { "innerFirst", "inner wall/outer wall" }, { "outerFirst", "outer wall/inner wall" }, { "innerOuterInner", "inner-outer-inner wall" } });
+        // Orca only does it with the inner walls first, and warns when it's on with another order.
+        if (auto v = in.find("preciseWall")) {
+            auto order = in.find("wallOrder");
+            set("precise_outer_wall", v->get<bool>() && (!order || *order == "innerFirst") ? "1" : "0");
+        }
         toggle("thinWalls", "wall_generator", "arachne", "classic");
         choice("seam", "seam_position", { { "aligned", "aligned" }, { "nearest", "nearest" }, { "back", "back" }, { "random", "random" } });
         choice("seamScarf", "seam_slope_type", { { "none", "none" }, { "outside", "external" }, { "all", "all" } });
@@ -78,6 +83,9 @@ public:
         number("topLayers", { "top_shell_layers" });
         number("bottomLayers", { "bottom_shell_layers" });
         const std::map<std::string, const char *> surfaces = { { "monotonicLines", "monotonicline" }, { "monotonic", "monotonic" }, { "lines", "zigzag" }, { "concentric", "concentric" } };
+        // slicer.cpp works these out for each model
+        for (const char *id : { "adaptiveLayers", "adaptiveThinnest", "adaptiveThickest", "adaptiveDetail" }) in.find(id);
+        toggle("oneWallTop", "only_one_wall_top");
         choice("topPattern", "top_surface_pattern", surfaces);
         choice("bottomPattern", "bottom_surface_pattern", surfaces);
 
@@ -90,6 +98,13 @@ public:
 
         toggle("supports", "enable_support");
         choice("supportType", "support_type", { { "tree", "tree(auto)" }, { "normal", "normal(auto)" } });
+        choice("supportTreeStyle", "support_style", { { "organic", "organic" }, { "slim", "tree_slim" }, { "strong", "tree_strong" }, { "hybrid", "tree_hybrid" } });      // Orca leaves it out with normal supports
+        // Orca draws every tree but organic with branches as thick as each other. As close as normal supports' lines they'd grow into one block.
+        if (auto v = in.find("supportTreeStyle")) {
+            const bool slim = *v == "slim";
+            set("tree_support_branch_diameter", slim ? 2. : 5.);
+            if (auto space = in.find("supportSpacing")) set("tree_support_branch_distance", 2 * space->get<double>());
+        }
         toggle("supportsBuildPlateOnly", "support_on_build_plate_only");
         number("supportAngle", { "support_threshold_angle" });
         number("supportGap", { "support_top_z_distance" });
@@ -97,15 +112,15 @@ public:
         number("supportSideGap", { "support_object_xy_distance" });
         number("supportRoofLayers", { "support_interface_top_layers" });
         number("supportFloorLayers", { "support_interface_bottom_layers" });
-        number("supportSpacing", { "support_base_pattern_spacing", "tree_support_branch_distance" });
+        number("supportSpacing", { "support_base_pattern_spacing" });
 
         auto adhesion = in.find("adhesion");
-        auto skirt = in.find("skirtLoops"), brim = in.find("brimWidth"), raft = in.find("raftLayers");
+        auto skirt = in.find("skirtLoops"), brim = in.find("brimWidth"), raft = in.find("raftLayers"), ears = in.find("brimEars");
         if (adhesion) {
             const std::string a = *adhesion;
             if (a != "none" && a != "skirt" && a != "brim" && a != "raft") throw Refused("This engine has no adhesion called " + a + ".");
             set("skirt_loops", a == "skirt" && skirt ? skirt->get<double>() : 0);
-            set("brim_type", a == "brim" ? "outer_only" : "no_brim");
+            set("brim_type", a == "brim" ? ears && ears->get<bool>() ? "brim_ears" : "outer_only" : "no_brim");
             set("brim_width", a == "brim" && brim ? brim->get<double>() : 0);
             set("raft_layers", a == "raft" && raft ? raft->get<double>() : 0);
         }
@@ -156,6 +171,9 @@ public:
         number("outlineSize", { "xy_contour_compensation" });
 
         number("printFlow", { "print_flow_ratio" });
+        choice("fuzzySkin", "fuzzy_skin", { { "none", "disabled_fuzzy" }, { "outside", "external" }, { "all", "all" } });
+        number("fuzzyThickness", { "fuzzy_skin_thickness" });
+        number("fuzzyDistance", { "fuzzy_skin_point_distance" });
         choice("ironing", "ironing_type", { { "none", "no ironing" }, { "topSurfaces", "top" }, { "highestSurface", "topmost" } });
         number("ironingFlow", { "ironing_flow" }, "%");
         number("ironingSpacing", { "ironing_spacing" });

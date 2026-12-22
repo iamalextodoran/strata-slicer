@@ -77,6 +77,9 @@ extension Workspace {
         if vase && scene.models.count > 1 { items.append(.init(blocks: true, text: "Vase mode prints one model at a time.", fix: "Keep one model on the bed, or turn vase mode off.")) }
         if let job = try? job(), !job.problems.isEmpty { items.append(.init(blocks: true, text: job.problems.joined(separator: " "), fix: "Change the settings named.")) }
         if let s = sliced, current {
+            if adhesion == .choice("brim"), isOn("brimEars"), !s.hasBrim {
+                items.append(.init(blocks: false, text: "There's no brim: it's only at the corners, and nothing here has a sharp corner on the bed.", fix: "Turn Only at the corners off for a brim all around."))
+            }
             for w in s.warnings { items.append(.init(blocks: false, text: "The slicer says: \(w)")) }
         } else {
             items.append(.init(blocks: false, text: sliced == nil ? "It isn't sliced yet." : "The last slice is out of date.", fix: "Slice it before saving the G-code."))

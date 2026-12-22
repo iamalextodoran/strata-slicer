@@ -7,13 +7,15 @@ extension AppModel {
 
     /// Keeps `cards` as they are in the Mac.
     func watchCards() {
-        cards = MemoryCard.all()
+        cards = allCards()
         let center = NSWorkspace.shared.notificationCenter
         for n in [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification, NSWorkspace.didRenameVolumeNotification] {
             center.addObserver(forName: n, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.refreshCards() } }
         }
     }
-    func refreshCards() { let new = MemoryCard.all(); if new != cards { cards = new } }
+    /// Checks only see their own pretend card, never one that happens to be in the Mac.
+    private func allCards() -> [MemoryCard] { MemoryCard.all().filter { !Home.isTest || $0.name.hasPrefix("SD") } }
+    func refreshCards() { let new = allCards(); if new != cards { cards = new } }
 
     func save(to card: MemoryCard) {
         guard let s = slicing.last, slicing.isCurrent, !slicing.isRunning, !savingToCard else { return }

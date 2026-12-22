@@ -5,10 +5,10 @@ import simd
 /// A print that tries several values of one number, so the best one can be read off it.
 public struct Calibration: Sendable, Codable, Equatable {
     public enum Kind: String, Sendable, Codable, CaseIterable {
-        case temperature, flow, pressure, retraction
-        public var title: String { self == .pressure ? "Pressure advance" : rawValue.capitalized }
+        case temperature, flow, pressure, retraction, speed
+        public var title: String { self == .pressure ? "Pressure advance" : self == .speed ? "Top speed" : rawValue.capitalized }
         public var name: String { title.lowercased() }
-        public var unit: String { switch self { case .temperature: "°C"; case .flow: "%"; case .retraction: "mm"; case .pressure: "" } }
+        public var unit: String { switch self { case .temperature: "°C"; case .flow: "%"; case .retraction: "mm"; case .speed: "mm³/s"; case .pressure: "" } }
         /// 205 °C, or 0.04
         public func amount(_ v: Double) -> String { Calibration.label(v) + (unit.isEmpty ? "" : " " + unit) }
         /// What to look for on the finished print.
@@ -17,10 +17,11 @@ public struct Calibration: Sendable, Codable, Equatable {
             case .temperature: "Pick the part with the cleanest bridge, the sharpest numbers and the fewest strings. If two look the same, take the hotter one: it's stronger. Try to snap the tower too: a part that breaks easily was too cold."
             case .flow: "Run a finger over the tops. Too much flow leaves ridges, too little leaves gaps between the lines. Pick the smoothest one that has no gaps."
             case .pressure: "Look at the corners, from the bottom up. Too little leaves them bulging, too much leaves them rounded or with gaps next to them. Pick the lowest part with sharp, even corners. If all parts look the same, the printer's firmware doesn't know pressure advance."
+            case .speed: "Look at the walls from the bottom up, and squeeze them. Where the nozzle can't melt filament fast enough, they turn dull or rough, then thin, with gaps, and tear easily. Pick the highest part that still looks and feels like the ones below. If you're not sure, take one lower."
             case .retraction: "Look between the two posts, from the bottom up. Pick the lowest part from which there are no more strings. More than that only wears the filament."
             }
         }
-        var most: Int { self == .retraction || self == .pressure ? 20 : 12 }
+        var most: Int { self == .retraction || self == .pressure || self == .speed ? 20 : 12 }
     }
     /// From the first value to the last.
     public struct Span: Sendable, Equatable {
@@ -49,7 +50,8 @@ public struct Calibration: Sendable, Codable, Equatable {
 
     static func values(_ kind: Kind, _ s: Span) throws -> [Double] {
         guard s.from.isFinite, s.to.isFinite, s.step.isFinite, s.step > 0 else { throw Refusal("The step has to be above 0.") }
-        let least = kind == .retraction ? 0.1 : kind == .pressure ? 0.005 : 1
+        let tenths = kind == .retraction || kind == .speed
+        let least = kind == .retraction || kind == .speed ? 0.1 : kind == .pressure ? 0.005 : 1
         guard s.step >= least - 1e-9 else { throw Refusal("Steps smaller than \(kind.amount(least)) can't be told apart.") }
         let count = (abs(s.to - s.from) / s.step + 1e-6).rounded(.down) + 1
         guard count >= 3 else { throw Refusal("That's only \(short(count)) \(count == 1 ? "value" : "values"). A test needs at least 3: make the step smaller or the range wider.") }
@@ -57,8 +59,8 @@ public struct Calibration: Sendable, Codable, Equatable {
         let up = s.to > s.from ? 1.0 : -1.0
         if kind == .pressure, [s.from, s.step].contains(where: { abs($0 * 1000 - ($0 * 1000).rounded()) > 1e-6 }) { throw Refusal("Use up to three digits after the point, like 0.025: that's what fits on the test.") }
         let list = (0..<Int(count)).map { ((s.from + up * Double($0) * s.step) * 1000).rounded() / 1000 }
-        for v in list where kind != .pressure && abs(v * (kind == .retraction ? 10 : 1) - (v * (kind == .retraction ? 10 : 1)).rounded()) > 1e-6 {
-            throw Refusal(kind == .retraction ? "Use one digit after the point, like 0.8: that's what fits on the test." : "Use whole numbers: that's what fits on the test.")
+        for v in list where kind != .pressure && abs(v * (tenths ? 10 : 1) - (v * (tenths ? 10 : 1)).rounded()) > 1e-6 {
+            throw Refusal(tenths ? "Use one digit after the point, like 0.8: that's what fits on the test." : "Use whole numbers: that's what fits on the test.")
         }
         return list
     }
@@ -67,7 +69,17 @@ public struct Calibration: Sendable, Codable, Equatable {
 
     static let temperatureBand = 10.0, temperatureBase = 1.0
     static let retractionBand = 5.0, retractionBase = 1.4
-    static let pressureBand = 5.0
+    static let pressureBand = 5.0, speedBand = 5.0
+
+    /// The speed test prints one thick line in thick layers: that melts a lot without moving so fast that only the corners count.
+    static func speedLine(_ nozzle: Double) -> (width: Double, height: Double) {
+        ((nozzle * 175).rounded() / 100, speedBand / (speedBand / (nozzle * 0.75)).rounded(.up))
+    }
+    /// mm/s that push this many mm³/s. A line is a box with round sides.
+    static func speed(pushing v: Double, _ nozzle: Double, flow: Double) -> Double {
+        let l = speedLine(nozzle)
+        return v / (l.height * (l.width - l.height * (1 - .pi / 4)) * flow)
+    }
 
     /// Where the values change on a temperature tower.
     var temps: [TempStep] { values.enumerated().map { i, v in TempStep(upTo: Self.temperatureBase + Self.temperatureBand * Double(i + 1), temp: v) } }
@@ -83,19 +95,26 @@ public struct Calibration: Sendable, Codable, Equatable {
         case .temperature: [("Temperature tower", temperatureTower(nozzle))]
         case .retraction: [("Retraction tower", retractionTower(nozzle))]
         case .pressure: [("Pressure advance tower", pressureTower(nozzle))]
+        case .speed: [("Top speed tower", speedTower(nozzle))]
         case .flow: values.map { ("Flow \(Self.label($0)) %", flowTile($0, nozzle)) }
         }
     }
 
     /// Settings that a test needs, whatever the print's are. Only for its own models.
-    var settings: [String: SettingValue] {
-        var s: [String: SettingValue] = ["supports": .toggle(false), "ironing": .choice("none"), "printFlow": .number(1), "outlineSize": .number(0)]
+    func settings(nozzle: Double) -> [String: SettingValue] {
+        var s: [String: SettingValue] = ["supports": .toggle(false), "ironing": .choice("none"), "printFlow": .number(1), "outlineSize": .number(0),
+                                             "fuzzySkin": .choice("none"), "oneWallTop": .toggle(false), "brimEars": .toggle(false), "adaptiveLayers": .toggle(false)]
         switch kind {
         case .temperature, .retraction: s["adhesion"] = .choice("brim"); s["walls"] = .number(2); s["infill"] = .number(15)
         // An empty shell with fast walls: slow ones hide the difference.
         case .pressure:
             s["adhesion"] = .choice("brim"); s["walls"] = .number(2); s["infill"] = .number(0); s["topLayers"] = .number(0); s["bottomLayers"] = .number(0); s["seam"] = .choice("back")
             s["outerWallSpeed"] = .number(80); s["innerWallSpeed"] = .number(80)
+        // One wall, so nothing hides behind it.
+        case .speed:
+            let l = Self.speedLine(nozzle)
+            s["adhesion"] = .choice("brim"); s["walls"] = .number(1); s["infill"] = .number(0); s["topLayers"] = .number(0); s["bottomLayers"] = .number(0); s["seam"] = .choice("back")
+            s["lineWidth"] = .number(l.width); s["layerHeight"] = .number(l.height); s["thinWalls"] = .toggle(false)
         // Solid all the way: too much or too little adds up, so the top shows it.
         case .flow: s["adhesion"] = .choice("skirt"); s["topLayers"] = .number(100); s["bottomLayers"] = .number(1); s["walls"] = .number(2); s["topPattern"] = .choice("monotonicLines")
         }
@@ -137,14 +156,17 @@ public struct Calibration: Sendable, Codable, Equatable {
     }
 
     /// A box with long sides, so the nozzle gets up to speed between the corners. Small ledges in the middle of the front mark where each part starts.
-    private func pressureTower(_ nozzle: Double) -> Mesh {
+    private func pressureTower(_ nozzle: Double) -> Mesh { box(60, 40, Self.pressureBand, nozzle) }
+    /// The same, longer: the faster, the more room it takes to get up to speed.
+    private func speedTower(_ nozzle: Double) -> Mesh { box(100, 50, Self.speedBand, nozzle) }
+    private func box(_ w: Double, _ d: Double, _ h: Double, _ nozzle: Double) -> Mesh {
         var b = Bricks(nozzle: nozzle)
-        let h = Self.pressureBand
-        b.box(0, 0, 0, 60, 40, h * Double(values.count))
+        let mid = w / 2
+        b.box(0, 0, 0, w, d, h * Double(values.count))
         for (i, v) in values.enumerated() {
             let z = h * Double(i), half = b.width(Self.label(v), height: 3.6) / 2 + 1
-            if i > 0 { b.box(30 - half, -0.3, z, 30 + half, 0.3, z + 0.6) }
-            b.text(Self.label(v), middle: SIMD3(30, 0, z + 2.9), height: 3.6, standing: true)
+            if i > 0 { b.box(mid - half, -0.3, z, mid + half, 0.3, z + 0.6) }
+            b.text(Self.label(v), middle: SIMD3(mid, 0, z + 2.9), height: 3.6, standing: true)
         }
         return b.mesh
     }
@@ -224,6 +246,7 @@ extension Workspace {
         case .flow: s.material.flow * 100
         case .pressure: s.material.pressureAdvance ?? 0
         case .retraction: s.material.retraction ?? s.printer.retraction
+        case .speed: s.material.maxFlow
         }
     }
     /// The same, in words.
@@ -239,6 +262,12 @@ extension Workspace {
         case .flow: let m = min(max(now.rounded(), 60), 140); return .init(from: m - 8, to: m + 8, step: 2)
         // a direct extruder needs little, one with a tube a lot
         case .pressure: return printer.retraction <= 2.5 ? .init(from: 0.01, to: 0.1, step: 0.01) : .init(from: 0.1, to: 1, step: 0.1)
+        // from half of what's allowed now to twice as much, or a bit more
+        case .speed:
+            let step = now >= 15 ? 3.0 : now >= 7 ? 2 : now >= 4 ? 1 : 0.5, from = max(step, (now / 2 / step).rounded() * step)
+            // no further than the printer can move
+            let most = min(printer.limits.speed[0], printer.limits.speed[1]) / Calibration.speed(pushing: 1, printer.nozzle, flow: setup.material.flow)
+            return .init(from: from, to: from + step * min(9, max(2, ((most - from) / step).rounded(.down))), step: step)
         case .retraction: return now <= 2.5 ? .init(from: 0.2, to: 2, step: 0.2) : .init(from: 1, to: 8, step: 1)
         }
     }
@@ -264,6 +293,11 @@ extension Workspace {
             guard values[0] < values[1] else { throw Refusal("A retraction test goes from less to more.") }
             guard values[0] >= values[1] - values[0] - 1e-9 else { throw Refusal("Start at \(Calibration.label(values[1] - values[0])) mm or more, one step above 0.") }
             guard high <= 15 else { throw Refusal("More than 15 mm of retraction can pull the filament out of the nozzle and clog it.") }
+        case .speed:
+            guard values[0] < values[1] else { throw Refusal("A top speed test goes from less to more.") }
+            guard high <= 100 else { throw Refusal("No hotend melts more than 100 mm³/s.") }
+            let fastest = min(p.limits.speed[0], p.limits.speed[1]), need = Calibration.speed(pushing: high, p.nozzle, flow: s.material.flow)
+            guard need <= fastest else { throw Refusal("\(short(high)) mm³/s takes \(short(need, digits: 0)) mm/s, and \(p.name) can move at \(short(fastest, digits: 0)). Go up to \(short((high * fastest / need).rounded(.down))) at most.") }
         }
         var c = Calibration(kind: kind, values: values, material: s.material.name)
         let new = c.models(nozzle: p.nozzle)
@@ -274,7 +308,7 @@ extension Workspace {
             scene.models = new.map { item in
                 defer { nextID += 1 }
                 var m = Model(id: nextID, name: item.name, mesh: item.mesh)
-                m.settings = PrintSettings(c.settings)
+                m.settings = PrintSettings(c.settings(nozzle: p.nozzle))
                 return m
             }
             scene.pauses = []; scene.ranges = []; scene.selection = []
@@ -313,6 +347,16 @@ extension Workspace {
             job.advanceSteps = c.advanceSteps
             // slowing down for cooling would hide the difference
             job.materials[0].minLayerTime = min(job.materials[0].minLayerTime, 1)
+        case .speed:
+            let n = job.printer.nozzle, flow = job.materials[0].flow
+            for i in job.objects.indices {
+                job.objects[i].layerRanges = c.values.enumerated().map { k, v in
+                    LayerRange(from: Calibration.speedBand * Double(k), to: Calibration.speedBand * Double(k + 1), settings: PrintSettings(["layerHeight": .number(Calibration.speedLine(n).height), "outerWallSpeed": .number(Calibration.speed(pushing: v, n, flow: flow))]))
+                }
+            }
+            // the limit it's looking for mustn't get in the way, and neither must slowing down for cooling
+            job.materials[0].maxFlow = c.values.max()! * 1.1
+            job.materials[0].minLayerTime = min(job.materials[0].minLayerTime, 1)
         case .flow:
             for (i, m) in scene.models.enumerated() where i < job.objects.count {
                 guard let n = c.meshes.firstIndex(of: m.mesh.id), n < c.values.count, job.materials.indices.contains(m.head) else { continue }
@@ -343,6 +387,7 @@ extension Workspace {
             ids = ["temp", "firstLayerTemp"]; what = "\(short(value)) °C, first layer \(short(first)) °C"
         case .flow: m.flow = (value * 10).rounded() / 1000; ids = ["flow"]; what = "flow \(short(m.flow, digits: 3))"
         case .pressure: m.pressureAdvance = value; ids = ["pressureAdvance"]; what = "pressure advance \(Calibration.label(value))"
+        case .speed: m.maxFlow = value; ids = ["maxFlow"]; what = "a limit of \(short(value)) mm³/s"
         case .retraction: m.retraction = value; ids = ["retraction"]; what = "\(short(value)) mm of retraction"
         }
         if !same { m.name = new }

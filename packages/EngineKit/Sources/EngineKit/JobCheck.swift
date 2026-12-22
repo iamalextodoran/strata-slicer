@@ -97,6 +97,11 @@ extension SliceJob {
             out += o.settings.changed.keys.sorted().compactMap { Setting.byID[$0].flatMap { $0.perModel ? nil : "\($0.label) is the same for every model." } }
             if case .number(let h)? = o.settings.changed["layerHeight"], tooThick(h) { out.append("Layer height can be at most \(limit) mm with a \(SettingValue.number(p.nozzle)) mm nozzle.") }
 
+            let own = settings.merging(o.settings)
+            if own.isOn("adaptiveLayers"), own.isOn("supports") || !o.supportEnforcers.isEmpty, own.choice("supportType") == "tree", own.choice("supportTreeStyle") == "organic" {
+                out.append("Layers that follow the shape don't work with organic tree supports. Use the hybrid, slim or strong tree style, or normal supports.")
+            }
+
             var last = 0.0
             for r in o.layerRanges.sorted(by: { $0.from < $1.from }) {
                 if !(r.from >= 0 && r.to > r.from && r.to.isFinite) { out.append("A layer range in \(o.name) must end above where it starts.") }
@@ -106,6 +111,10 @@ extension SliceJob {
                 out += r.settings.changed.keys.sorted().compactMap { Setting.byID[$0].flatMap { $0.perLayer ? nil : "\($0.label) can't change partway up." } }
                 if case .number(let h)? = r.settings.changed["layerHeight"], tooThick(h) { out.append("Layer height can be at most \(limit) mm with a \(SettingValue.number(p.nozzle)) mm nozzle.") }
             }
+        }
+        // the tower grows with every model, so they'd all need the same layers
+        if headsUsed.count > 1, objects.count > 1, settings.isOn("primeTower"), objects.contains(where: { settings.merging($0.settings).isOn("adaptiveLayers") }) {
+            out.append("Layers that follow the shape don't work with a prime tower and several models. Turn off Prime tower or Follow the shape, or merge the models into one.")
         }
         return out
     }

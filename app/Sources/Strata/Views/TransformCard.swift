@@ -18,6 +18,7 @@ struct TransformCard: View {
                         Text("Click the side that should lie on the bed.").foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
                     case .block: BlockFields(model: model)
                     case .paint: PaintFields(model: model)
+                    case .cut: CutFields(model: model)
                     }
                 }
                 .font(.system(size: 12)).padding(12)
@@ -126,6 +127,63 @@ private struct BlockFields: View {
                 Spacer()
                 StrataButton("Remove all", icon: .trash, height: 26) { model.attempt { try w.removeAllBoxes(kind) } }
             }
+        }
+    }
+}
+
+private struct CutFields: View {
+    let model: AppModel
+    private struct Job: Equatable { var cut: Cut, model: Model }
+    var body: some View {
+        if let cut = model.cut, let m = model.workspace.selected.first {
+            let a = cut.axis.rawValue, b = m.bounds, usual = Cut.usual(cut.axis)
+            Segments(all: [(Axis.z, "Level"), (.x, "Left, right"), (.y, "Front, back")], picked: cut.axis, wide: true) { model.cutAxis = $0; model.cutPlan = nil }
+            HStack(spacing: 8) {
+                StrataSlider(label: "Where to cut", value: model.cutPart, range: 0.01...0.99, step: 0.001) { v, _ in model.cutPart = v }
+                NumberField(label: "Cut at", value: cut.at, unit: "mm") { model.cutPart = max(0, min(1, ($0 - b.min[a]) / max(1e-9, b.size[a]))) }.frame(width: 80)
+            }
+            Segments(all: [(Cut.Connector.pegs, "Pegs"), (.dowels, "Dowels"), (.none, "None")], picked: cut.connector, wide: true) { model.cutConnector = $0 == usual ? nil : $0; model.cutPlan = nil }
+            Text(about(cut)).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
+            if cut.connector != .none {
+                HStack(spacing: 6) {
+                    field("How many") { NumberField(label: "How many", value: Double(cut.count), unit: "", digits: 0) { model.cutCount = max(1, min(12, Int($0.rounded()))) } }
+                    field("Across") { NumberField(label: "Across", value: cut.size ?? planned?.size ?? 0, unit: "mm", digits: 1) { model.cutSize = max(2, min(30, $0)) } }
+                    field("Gap") { NumberField(label: "Gap around them", value: cut.clearance, unit: "mm") { model.cutClearance = max(0, min(1, $0)) } }
+                }
+                if cut.size != nil { StrataButton("As big as fits", icon: .reset, kind: .ghost, height: 24) { model.cutSize = nil } }
+            }
+            HStack { Text("Keep").foregroundStyle(Color.muted); Spacer(); Segments(all: [(Cut.Keep.both, "Both"), (.below, cut.axis == .z ? "Lower" : cut.axis == .x ? "Left" : "Front"), (.above, cut.axis == .z ? "Upper" : cut.axis == .x ? "Right" : "Back")], picked: cut.keep) { model.cutKeep = $0 } }
+            if case .failure(let r)? = model.cutPlan { Text(r.localizedDescription).foregroundStyle(Color.danger).fixedSize(horizontal: false, vertical: true) }
+            else if case .success(let p)? = model.cutPlan, cut.connector != .none, p.spots.count < cut.count { Text("Only \(p.spots.count) \(p.spots.count == 1 ? "fits" : "fit") here.").foregroundStyle(Color.accentText) }
+            HStack(spacing: 8) {
+                StrataSwitch(label: "Stand the pieces on the cut", isOn: cut.flat) { model.cutFlat = $0 }
+                Text("Stand on the cut").help("Turns the pieces so the cut lies on the bed. A piece with pegs stays as it is.")
+                Spacer()
+                StrataButton(model.isCutting ? "Cutting…" : "Cut", icon: .slice, kind: .primary) { model.cutSelection() }.disabled(model.isCutting || failed)
+            }
+                .task(id: Job(cut: cut, model: m)) {
+                    // the last place counts while the slider moves
+                    try? await Task.sleep(for: .milliseconds(60))
+                    guard !Task.isCancelled else { return }
+                    let r = await Task.detached(priority: .userInitiated) { () -> Result<Cut.Plan, Refusal> in
+                        do { return .success(try Cut.plan(cut, for: m)) } catch { return .failure(error as? Refusal ?? Refusal(error.localizedDescription)) }
+                    }.value
+                    if !Task.isCancelled { model.cutPlan = r }
+                }
+        } else {
+            Text("Pick one model to cut.").foregroundStyle(Color.muted)
+        }
+    }
+    private var failed: Bool { if case .failure? = model.cutPlan { true } else { false } }
+    private var planned: Cut.Plan? { if case .success(let p)? = model.cutPlan { p } else { nil } }
+    private func field<C: View>(_ title: String, @ViewBuilder _ c: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 4) { Text(title).font(.system(size: 11)).foregroundStyle(Color.muted); c() }
+    }
+    private func about(_ c: Cut) -> String {
+        switch c.connector {
+        case .none: "Flat faces, to glue together."
+        case .dowels: "Holes in both pieces, and loose pins to print and glue in."
+        case .pegs: c.axis == .z ? "Pegs on the lower piece, holes in the upper one." : "Pegs on one piece, holes in the other. They'd stick out sideways and need supports. Dowels don't."
         }
     }
 }

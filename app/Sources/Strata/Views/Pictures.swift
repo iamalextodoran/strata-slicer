@@ -11,7 +11,7 @@ struct AdhesionPicker: View {
     let model: AppModel
     var body: some View {
         let now = model.shown, kind = now.choice("adhesion")
-        let loops = now.number("skirtLoops"), brim = now.number("brimWidth"), raft = now.number("raftLayers")
+        let loops = now.number("skirtLoops"), brim = now.number("brimWidth"), raft = now.number("raftLayers"), ears = now.isOn("brimEars")
         VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 3) {
                 ForEach(Self.kinds, id: \.id) { k in
@@ -23,7 +23,10 @@ struct AdhesionPicker: View {
             About(text: Self.kinds.first { $0.id == kind }?.about ?? "", key: kind)
             switch kind {
             case "skirt": Field(title: "Loops", value: loops, unit: "", digits: 0) { model.set("skirtLoops", .number(max(1, $0.rounded()))) }
-            case "brim": Field(title: "Brim width", value: brim, unit: "mm", digits: 1) { model.set("brimWidth", .number($0)) }
+            case "brim":
+                Segments(all: [(false, "All around"), (true, "Only at the corners")], picked: ears, wide: true, small: true) { model.set("brimEars", .toggle($0)) }
+                    .help("Round patches at sharp corners hold down what lifts first, with less to cut off. Round parts have no corners, so they get none.")
+                Field(title: "Brim width", value: brim, unit: "mm", digits: 1) { model.set("brimWidth", .number($0)) }
             case "raft": Field(title: "Raft layers", value: raft, unit: "", digits: 0) { model.set("raftLayers", .number(max(1, $0.rounded()))) }
             default: EmptyView()
             }

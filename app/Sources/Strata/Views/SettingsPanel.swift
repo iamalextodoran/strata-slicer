@@ -169,11 +169,27 @@ extension AppModel {
 struct SimpleSettings: View {
     let model: AppModel
     var body: some View {
-        let now = model.shown, h = now.number("layerHeight"), walls = now.number("walls"), infill = now.number("infill"), pattern = now.choice("infillPattern")
+        let now = model.shown, h = now.number("layerHeight"), follows = now.isOn("adaptiveLayers"), walls = now.number("walls"), infill = now.number("infill"), pattern = now.choice("infillPattern")
         VStack(spacing: 0) {
-            Block(.layers, "Layer height", aside: h <= 0.14 ? "Fine detail, slow" : h <= 0.18 ? "Detailed" : h <= 0.22 ? "Standard" : h <= 0.26 ? "Faster" : "Draft, fastest") {
+            Block(.layers, "Layer height", aside: follows ? "Varies" : h <= 0.14 ? "Fine detail, slow" : h <= 0.18 ? "Detailed" : h <= 0.22 ? "Standard" : h <= 0.26 ? "Faster" : "Draft, fastest") {
                 let all = [0.12, 0.16, 0.2, 0.24, 0.28, 0.32]
-                Segments(all: (all.contains(h) ? all : ([h] + all).sorted()).map { ($0, short($0)) }, picked: h, wide: true) { model.set("layerHeight", .number($0)) }
+                if !follows { Segments(all: (all.contains(h) ? all : ([h] + all).sorted()).map { ($0, short($0)) }, picked: h, wide: true) { model.set("layerHeight", .number($0)) } }
+                HStack(spacing: 8) {
+                    Text("Follow the shape").font(.system(size: 12))
+                    Spacer()
+                    StrataSwitch(label: "Follow the shape", isOn: follows) { follow($0, now) }
+                }
+                if follows {
+                    About(text: "Thin layers where the model curves or slopes, thick ones where it's straight. Smoother domes without slowing down the whole print.", key: "follow")
+                    HStack(spacing: 8) {
+                        ForEach([("adaptiveThinnest", "Thinnest"), ("adaptiveThickest", "Thickest")], id: \.0) { id, title in
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(title).font(.system(size: 11)).foregroundStyle(Color.muted)
+                                NumberField(label: "\(title) layer", value: now.number(id), unit: "mm") { model.set(id, .number($0)) }
+                            }
+                        }
+                    }
+                }
             }
             Block(.walls, "Walls", aside: "The main thing for strength") {
                 let all = [2.0, 3, 4, 5, 6]
@@ -205,6 +221,15 @@ struct SimpleSettings: View {
             } }
         }
         .padding(.bottom, 16)
+    }
+    /// Organic trees need even layers, so they become the kind that doesn't.
+    private func follow(_ on: Bool, _ now: PrintNow) {
+        var v: [String: SettingValue] = ["adaptiveLayers": .toggle(on)]
+        if on, now.choice("supportTreeStyle") == "organic", now.choice("supportType") == "tree" {
+            v["supportTreeStyle"] = .choice("hybrid")
+            if now.isOn("supports") { model.tell("Tree supports are the hybrid kind now: organic ones need layers of one height.") }
+        }
+        model.set(v)
     }
     private let patterns: [(id: String, title: String, help: String, about: String)] = [
         ("gyroid", "Gyroid", "Waves: strong in every direction", "Waves that turn a little every layer. Strong in every direction, a good default for parts that take loads."),
@@ -320,10 +345,15 @@ struct ExpertSettings: View {
     }
     /// Settings for something that's switched off stay out of the way.
     static func matters(_ id: String, _ now: PrintNow) -> Bool {
+        if id == "supportTreeStyle" { return now.isOn("supports") && now.choice("supportType") == "tree" }
         if id.hasPrefix("support"), id != "supports" { return now.isOn("supports") }
         if id.hasPrefix("skirt") { return now.choice("adhesion") == "skirt" }
         if id.hasPrefix("brim") { return now.choice("adhesion") == "brim" }
         if id.hasPrefix("raft") { return now.choice("adhesion") == "raft" }
+        if id == "layerHeight" { return !now.isOn("adaptiveLayers") }
+        if id.hasPrefix("adaptive"), id != "adaptiveLayers" { return now.isOn("adaptiveLayers") }
+        if id == "preciseWall" { return now.choice("wallOrder") == "innerFirst" }
+        if id == "fuzzyThickness" || id == "fuzzyDistance" { return now.choice("fuzzySkin") != "none" }
         if id == "maxDetour" { return now.isOn("avoidCrossingWalls") }
         return true
     }

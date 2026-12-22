@@ -5,6 +5,7 @@
 #include "libslic3r/TriangleMesh.hpp"
 #include "libslic3r/TriangleSelector.hpp"
 #include "libslic3r/Model.hpp"
+#include "libslic3r/SlicingAdaptive.hpp"
 #include <functional>
 #include <string_view>
 #include <fcntl.h>
@@ -182,11 +183,64 @@ void Slicer::load(const json &job) {
     m_model.plates_custom_gcodes[0] = stops;
 }
 
+/// Layers that follow the shape: thin on gentle slopes, thick on straight walls.
+static void adapt_layers(ModelObject &object, const json &o, const json &job, const DynamicPrintConfig &config) {
+    json s = job.at("settings");
+    for (auto &[name, value] : o.at("settings").items()) s[name] = value;
+    if (!s.value("adaptiveLayers", false)) { object.layer_height_profile.clear(); return; }
+    SlicingParameters limits = PrintObject::slicing_parameters(config, object, 0.f, Vec3d::Ones());
+    const double thickest = job.at("printer").at("nozzle").get<double>() * 0.8;
+    limits.max_layer_height = std::min(s.at("adaptiveThickest").get<double>(), thickest);
+    limits.min_layer_height = std::min(s.at("adaptiveThinnest").get<double>(), limits.max_layer_height);
+    limits.layer_height = (limits.min_layer_height + limits.max_layer_height) / 2;
+    // Every range has a layer height by now. Only the ones that were asked for count.
+    std::vector<std::array<double, 3>> fixed;
+    for (auto &r : o.at("layerRanges")) if (r.at("settings").contains("layerHeight")) fixed.push_back({ r.at("from"), r.at("to"), r.at("settings").at("layerHeight") });
+    // Orca's own smoothing starts too late below a slope and keeps straight walls too thin, so only its measure of the shape is used:
+    // what's best at each height, then never more than a sixth of a mm thicker or thinner for each mm up.
+    SlicingAdaptive shape;
+    shape.set_slicing_parameters(limits);
+    shape.prepare(object);
+    const double first = limits.first_object_layer_height, top = limits.object_print_z_uncompensated_height(), apart = 0.05, most = apart / 6;
+    if (top <= first + 1e-3) { object.layer_height_profile.clear(); return; }
+    const size_t count = size_t(std::ceil((top - first) / apart)) + 1;
+    std::vector<double> best(count);
+    const float rough = float(1 - s.at("adaptiveDetail").get<double>() / 100);
+    size_t facet = 0;
+    for (size_t i = 0; i < count; i++) best[i] = std::clamp<double>(shape.next_layer_height(float(std::min(first + apart * i, top - 1e-3)), rough, facet), limits.min_layer_height, limits.max_layer_height);
+    for (size_t i = 1; i < count; i++) best[i] = std::min(best[i], best[i - 1] + most);
+    for (size_t i = count - 1; i > 0; i--) best[i - 1] = std::min(best[i - 1], best[i] + most);
+    std::vector<double> profile { 0., first, first, first };
+    for (size_t i = 0; i < count; i++) profile.insert(profile.end(), { std::min(first + apart * i, top), best[i] });
+    for (auto &[from, to, height] : fixed) {
+        // a step at both ends, and the asked height in between
+        std::vector<double> out;
+        double before = profile[1], after = profile.back();
+        for (size_t i = 0; i < profile.size(); i += 2) {
+            if (profile[i] <= from) before = profile[i + 1];
+            if (profile[i] >= to) { after = profile[i + 1]; break; }
+        }
+        const double a = std::max(from, first), b = std::min(to, top);
+        if (b <= a) continue;
+        for (size_t i = 0; i < profile.size() && profile[i] < a; i += 2) out.insert(out.end(), { profile[i], profile[i + 1] });
+        if (a <= first) out = { 0., first, a, first };
+        else out.insert(out.end(), { a, before });
+        out.insert(out.end(), { a, height, b, height });
+        if (b < top) {
+            out.insert(out.end(), { b, after });
+            for (size_t i = 0; i < profile.size(); i += 2) if (profile[i] > b) out.insert(out.end(), { profile[i], profile[i + 1] });
+        }
+        profile = out;
+    }
+    object.layer_height_profile.set(profile);
+}
+
 json Slicer::prepare(const json &job) {
     m_warnings = json::array();
     const DynamicPrintConfig config = translate(job);
     load(job);
     check_canceled();
+    for (size_t i = 0; i < m_model.objects.size(); i++) adapt_layers(*m_model.objects[i], job.at("objects").at(i), job, config);
     for (ModelObject *object : m_model.objects) m_print->auto_assign_extruders(object);
     m_print->apply(m_model, config);
     Calib_Params test;          // Orca's own retraction test: start, and a step more for each mm

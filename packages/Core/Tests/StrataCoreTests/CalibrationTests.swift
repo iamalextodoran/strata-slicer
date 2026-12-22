@@ -137,6 +137,42 @@ struct CalibrationTests {
         try w.change(["pressureAdvance": .number(0.05)]); try w.add([("a", .box(5, 5, 5))]); #expect(try w.job().problems.isEmpty)
     }
 
+    @Test("A test stays readable when the print has fuzzy skin or brim ears, and ears on a round part are pointed out", .enabled(if: hasEngine))
+    func finish() async throws {
+        let w = try empty(); try w.change(["fuzzySkin": .choice("outside"), "adhesion": .choice("brim"), "brimEars": .toggle(true), "oneWallTop": .toggle(true)])
+        try w.start(.temperature); let job = try w.job()
+        #expect(job.objects[0].settings.choice("fuzzySkin") == "none" && !job.objects[0].settings.isOn("brimEars"))
+        func said() async throws -> Bool { let s = try await slice(w).0; return await w.preFlight(sliced: s, current: true).items.contains { $0.text.contains("There's no brim") } }
+        #expect(try await !said())
+        try w.perform(.remove, on: w.scene.models.map(\.id)); try w.add([("cube", .box(20, 20, 5))]); #expect(try await !said())
+        var v: [Float] = [15, 15, 0, 15, 15, 5], t: [UInt32] = []
+        for i in 0..<96 { let a = Float(i) / 48 * .pi; for z in [0, 5] as [Float] { v += [15 + 15 * cos(a), 15 + 15 * sin(a), z] } }
+        for i in 0..<96 { let a = UInt32(2 + 2 * i), b = UInt32(2 + 2 * ((i + 1) % 96)); t += [0, b, a, 1, a + 1, b + 1, a, b, b + 1, a, b + 1, a + 1] }
+        try w.perform(.remove, on: w.scene.models.map(\.id)); try w.add([("round", Mesh(vertices: v, indices: t))]); #expect(try await said())
+    }
+
+    @Test("Each part of the top speed tower melts the number on it", .enabled(if: hasEngine))
+    func topSpeed() async throws {
+        let w = try empty(), c = try w.start(.speed), (s, lines) = try await slice(w)
+        #expect(c.values == [6, 8, 10, 12, 14, 16, 18, 20, 22, 24], "\(c.values)")
+        var x = 0.0, y = 0.0, z = 0.0, f = 0.0, kind = "", rates: [Int: [Double]] = [:]
+        for l in lines {
+            if l.hasPrefix(";TYPE:") { kind = String(l.dropFirst(6)) }
+            if l.hasPrefix(";Z:"), let v = Double(l.dropFirst(3)) { z = v }
+            guard l.hasPrefix("G1 ") else { continue }
+            var nx = x, ny = y, e = 0.0
+            for word in l.split(separator: ";")[0].split(separator: " ").dropFirst() { let v = Double(word.dropFirst()) ?? 0; switch word.first { case "X": nx = v; case "Y": ny = v; case "E": e = v; case "F": f = v / 60; default: break } }
+            let d = hypot(nx - x, ny - y); x = nx; y = ny
+            // the long sides
+            if e > 0, d > 30, kind == "Outer wall", z > 0.5 { rates[Int(((z - 0.01) / 5).rounded(.down)), default: []].append(e * .pi * 1.75 * 1.75 / 4 / d * f) }
+        }
+        #expect(rates.count == 10)
+        for (i, r) in rates { for v in r { #expect(abs(v - c.values[min(i, 9)]) < c.values[min(i, 9)] * 0.03, "part \(i): \(v)") } }
+        #expect(s.warnings.isEmpty, "\(s.warnings)")
+        #expect(throws: Refusal.self) { try w.start(.speed, .init(from: 10, to: 200, step: 10)) }
+        #expect(try w.save(18, from: c, as: "Fast").contains("18 mm³/s")); #expect(try w.library.material("Fast").maxFlow == 18 && w.setup.material.name == "Fast")
+    }
+
     @Test("Each tile gets its own flow", .enabled(if: hasEngine))
     func flow() async throws {
         let w = try empty(); try w.change(["flow": .number(0.98)])

@@ -7,8 +7,10 @@ public enum Tool: String, CaseIterable, Sendable {
     case block
     /// The brush: drags paint models to print with another head.
     case paint
+    /// A flat cut through one model.
+    case cut
     /// Tools without handles.
-    public var hasHandles: Bool { self != .layFlat && self != .block && self != .paint }
+    public var hasHandles: Bool { self != .layFlat && self != .block && self != .paint && self != .cut }
 }
 
 /// The arrows, rings and cubes you drag to change a model. They keep their size on screen.

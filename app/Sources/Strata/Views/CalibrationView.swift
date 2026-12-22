@@ -10,7 +10,7 @@ struct CalibrationDialog: View {
     @State private var name = ""
     var body: some View {
         let w = model.workspace, s = span ?? w.suggestedSpan(kind), last = model.tools.kept.test(kind)
-        DialogFrame(icon: .checks, title: "Calibrate a filament", width: 520, close: { model.dialog = nil }) {
+        DialogFrame(icon: .checks, title: "Calibrate a filament", width: 620, close: { model.dialog = nil }) {
             VStack(alignment: .leading, spacing: 14) {
                 Segments(all: Calibration.Kind.allCases.map { ($0, $0.title) }, picked: kind, wide: true) { open($0) }
                 step(1, "Print the test") {
@@ -51,7 +51,7 @@ struct CalibrationDialog: View {
             }
             .padding(16)
         } footer: {
-            Text("Best in this order: temperature, flow, pressure advance, retraction.").font(.system(size: 11)).foregroundStyle(Color.muted)
+            Text("Best in this order: temperature, flow, pressure advance, retraction. Top speed any time after temperature.").font(.system(size: 11)).foregroundStyle(Color.muted)
             Spacer()
             StrataButton("Close", height: 32) { model.dialog = nil }
         }
@@ -63,6 +63,7 @@ struct CalibrationDialog: View {
         case .temperature: "A tower that gets cooler from the bottom up. Each part has its temperature on it, with a bridge, a slope and a gap for strings."
         case .flow: "A small tile for each value, with the percentage on its tab. 100 % is exactly what's calculated."
         case .pressure: "An empty box with fast walls. Pressure advance grows from the bottom up, and each part has its number on the front."
+        case .speed: "A box with one thick wall. Each part is printed faster than the one below, and its number on the front is how much plastic melts each second."
         case .retraction: "Two posts with a gap between them. Filament is pulled back more and more from the bottom up, and each part has its number on it."
         }
     }

@@ -137,6 +137,7 @@ struct ChangeTests {
         try await compare(job([object], ["infill": .number(40)]), "more infill")
         try await compare(job([object], ["layerHeight": .number(0.12)]), "thinner layers")
         try await compare(job([object], ["supports": .toggle(true)]), "supports")
+        try await compare(job([object], ["adaptiveLayers": .toggle(true)]), "layers that follow the shape")
         try await compare(job([moved]), "moved")
         try await compare(job([moved, cube(x: 150, y: 150)]), "one more object")
         try await compare(job([cube(x: 150, y: 150)]), "first object removed")
@@ -178,7 +179,10 @@ struct ChangeTests {
     static let base: [String: SettingValue] = ["supports": .toggle(true)]
     /// What has to be set for a setting to matter.
     static let needs: [String: [String: SettingValue]] = [
-        "brimWidth": ["adhesion": .choice("brim")], "brimGap": ["adhesion": .choice("brim")], "raftLayers": ["adhesion": .choice("raft")],
+        "brimWidth": ["adhesion": .choice("brim")], "brimGap": ["adhesion": .choice("brim")], "brimEars": ["adhesion": .choice("brim")],
+        "adaptiveLayers": ["supports": .toggle(false)], "adaptiveThinnest": ["supports": .toggle(false), "adaptiveLayers": .toggle(true)],
+        "adaptiveThickest": ["supports": .toggle(false), "adaptiveLayers": .toggle(true)], "adaptiveDetail": ["supports": .toggle(false), "adaptiveLayers": .toggle(true)],
+        "fuzzyThickness": ["fuzzySkin": .choice("outside")], "fuzzyDistance": ["fuzzySkin": .choice("outside")], "raftLayers": ["adhesion": .choice("raft")],
         "supportSpacing": ["supportType": .choice("normal")],
         "ironingFlow": ["ironing": .choice("topSurfaces")], "ironingSpacing": ["ironing": .choice("topSurfaces")], "ironingSpeed": ["ironing": .choice("topSurfaces")],
         // 0 is "the same as Printing", and a little above 0 rounds to nothing

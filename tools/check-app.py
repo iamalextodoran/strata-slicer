@@ -111,7 +111,7 @@ def calibration():
     print('Calibration')
     a = App(theme='light', aiControl=True, showsSettings=True); a('size 1280 820'); c = AI(a.home)
     a('dialog calibrate', 'wait 300'); a.picture('calibrate'); a('dialog none')
-    for kind, name, parts in [('temperature', 'Temperature tower', 1), ('flow', 'Flow 100 %', 9), ('pressure', 'Pressure advance tower', 1), ('retraction', 'Retraction tower', 1)]:
+    for kind, name, parts in [('temperature', 'Temperature tower', 1), ('flow', 'Flow 100 %', 9), ('pressure', 'Pressure advance tower', 1), ('retraction', 'Retraction tower', 1), ('speed', 'Top speed tower', 1)]:
         r, t = c.tool('calibrate', action='start', kind=kind)
         check(f'puts a {kind} test on the bed', not r.get('isError') and name in a.state and f'{parts} model' in a.state and 'No problems' in a.state, t)
         r, t = c.tool('look', view='front' if parts == 1 else 'top')
@@ -122,14 +122,32 @@ def calibration():
         print('   ', c.tool('slice')[1].split('\n')[0][:200])
     a('dialog calibrate', 'wait 300'); a.picture('calibrate-pick'); a('dialog none')
     r, t = c.tool('calibrate', action='save', kind='retraction', value=4, name='Test PLA'); check('keeps the best one in a new filament', 'Test PLA now has 4 mm' in t and 'with Test PLA' in a.state, t)
-    a.quit(); a = App(home=a.home); s = a.state; check('still there after a restart', 'with Test PLA' in s and 'Retraction tower' in s, s); a.quit()
+    a.quit(); a = App(home=a.home); s = a.state; check('still there after a restart', 'with Test PLA' in s and 'Top speed tower' in s, s); a.quit()
+
+
+def shaping():
+    """Cutting a model with connectors, and layers that follow the shape."""
+    print('Cutting, and layers that follow the shape')
+    m = TMP + '/post.stl'; mushroom(m)
+    a = App(theme='light', aiControl=True, showsSettings=True); a('size 1280 900'); c = AI(a.home)
+    a(f'open {m}', 'key c', 'wait 300'); check('C is the cut tool', 'tool cut' in a.state, a.state); before = a.state.count('mushroom')
+    t = a('cut z 0.3'); check('finds room for pegs, or says why not', 'fit' in t or 'no room' in t or 'narrow' in t, t); a('wait 300'); a.picture('cut'); print('   ', t)
+    t = a('cut go'); s = a.state; check('cuts it in two', '2 models' in s and 'undo takes back: Cut post' in s and 'No problems' in s, f'{t} {s}'); a('wait 300'); a.picture('cut-done')
+    a('menu z'); check('one ⌘Z puts it back', '1 model' in a.state, a.state)
+    a('key c', 'wait 200'); t = a('cut x 0.5'); check('dowels for a sideways cut', 'fit' in t, t); a('wait 300'); a.picture('cut-side')
+    r, t = c.tool('edit_models', action='cut', axis='z', at_mm=5, connectors='pegs', count=1); check('an AI cuts too', not r.get('isError') and 'two pieces' in t and '1 peg' in t, t)
+    a('menu r'); s = a('sliced'); check('slices the pieces', 'layers' in s, s); a('menu z')
+    r, t = c.tool('change_settings', changes=['adaptiveLayers=true']); check('layers follow the shape', not r.get('isError'), t)
+    a('key \t', 'wait 200'); a.picture('follow'); a('menu r'); s = a('sliced'); check('and it slices', 'layers' in s and 'failed' not in s, s); a('wait 300'); a.picture('follow-sliced')
+    c.quit(); a.quit()
 
 
 model = TMP + '/mushroom.stl'
 mushroom(model)
 try:
-    if ONLY: {'calibration': calibration}[ONLY](); print(f'{len(failed)} failed'); sys.exit(bool(failed))
+    if ONLY: {'calibration': calibration, 'shaping': shaping}[ONLY](); print(f'{len(failed)} failed'); sys.exit(bool(failed))
     calibration()
+    shaping()
 
     print('By hand')
     a = App(theme='light', showsSettings=False)
@@ -148,7 +166,7 @@ try:
     a('release 200 700'); check('an open one again', a('pointer') == 'open hand'); a('space up'); check('and the arrow when Space is let go', a('pointer') == 'arrow' and a.camera == before)
     a('menu 0', 'wait 400', 'click 200 700'); check('a click on nothing lets go', 'on the bed, selected' not in a.state, a.state)
     a('click 640 340'); check('a click picks', 'on the bed, selected' in a.state, a.state)
-    a('click 34 357'); check('tool buttons', 'tool move' in a.state, a.state); a.picture('move')
+    a('click 34 338'); check('tool buttons', 'tool move' in a.state, a.state); a.picture('move')
     a('key esc'); check('Esc closes the tool', 'tool none' in a.state, a.state)
     a('key r', 'drag 728 436 700 380'); check('the rotate handle', 'turned' in a.state, a.state); a('menu z')
     a('key s', 'click 1110 242', 'type 50', 'key return'); check('typing a size', '50 × 50 × 35' in a.state, a.state); a.picture('scale')
@@ -181,9 +199,9 @@ try:
     print('Printing by hand')
     a = App(theme='light'); a('size 1280 820', f'open {model}'); out = TMP + '/out.gcode'
     a('click 34 216'); check('layer height', "Changed: layerHeight 0.12" in a.state, a.state)
-    a('click 244 737'); check('the adhesion pictures', "'adhesion'" in a.state.replace('"', "'"), a.state)
-    a('click 144 574'); check('the Tree picture turns supports on, in one step', "'supports'" in a.state.replace('"', "'") and 'Change 2 Settings' in a.state, a.state)
-    a('drag 46 372 100 372'); check('the infill slider is one step', re.search(r'infill [3-5]\d \(was 15\)', a.state), a.state)
+    a('click 244 765'); check('the adhesion pictures', "'adhesion'" in a.state.replace('"', "'"), a.state)
+    a('click 144 602'); check('the Tree picture turns supports on, in one step', "'supports'" in a.state.replace('"', "'") and 'Change 2 Settings' in a.state, a.state)
+    a('drag 46 400 100 400'); check('the infill slider is one step', re.search(r'infill [3-5]\d \(was 15\)', a.state), a.state)
     a('menu z', 'menu z', 'menu z', 'menu z'); check('undo takes settings back', 'changed []' in a.state, a.state)
     a('scope model', 'click 34 216'); s = a.state
     check('a setting for this model only', 'its own settings: layerHeight=0.12' in s and 'changed []' in s and 'Change Layer height for mushroom' in s, s); a.picture('model-settings')
@@ -272,7 +290,7 @@ try:
     check('the bed stays as it was meanwhile', 'undo takes back: Add mushroom' in a.state and 'Not sliced' in a.state, a.state)
     check('with numbers in under 30 s', took < 30, f'{took:.1f} s'); a.picture('setups')
     a('menu k'); r = a('setups'); check('asking again gets numbers again', r.count(' g') == 3, r)
-    a('wait 400', 'click 1082 280'); s = a.state; check('Use this turns it and changes the settings, as one step', 'undo takes back: Use Setup A' in s and 'turned' in s, s)
+    a('wait 400', 'click 1082 289'); s = a.state; check('Use this turns it and changes the settings, as one step', 'undo takes back: Use Setup A' in s and 'turned' in s, s)
     a('menu z'); check('one ⌘Z takes it all back', 'undo takes back: Add mushroom' in a.state and 'changed []' in a.state, a.state)
     a.quit()
 

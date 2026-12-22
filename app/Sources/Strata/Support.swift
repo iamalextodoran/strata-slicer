@@ -40,7 +40,7 @@ extension Action.Kind {
 }
 
 extension Tool {
-    var title: String { switch self { case .move: "Move"; case .rotate: "Rotate"; case .scale: "Scale"; case .layFlat: "Lay Flat"; case .block: "Support Boxes"; case .paint: "Paint" } }
-    var icon: Icon { switch self { case .move: .move; case .rotate: .rotate; case .scale: .scale; case .layFlat: .layFlat; case .block: .block; case .paint: .brush } }
-    var key: String { switch self { case .move: "T"; case .rotate: "R"; case .scale: "S"; case .layFlat: "F"; case .block: "B"; case .paint: "P" } }
+    var title: String { switch self { case .move: "Move"; case .rotate: "Rotate"; case .scale: "Scale"; case .layFlat: "Lay Flat"; case .block: "Support Boxes"; case .paint: "Paint"; case .cut: "Cut" } }
+    var icon: Icon { switch self { case .move: .move; case .rotate: .rotate; case .scale: .scale; case .layFlat: .layFlat; case .block: .block; case .paint: .brush; case .cut: .slice } }
+    var key: String { switch self { case .move: "T"; case .rotate: "R"; case .scale: "S"; case .layFlat: "F"; case .block: "B"; case .paint: "P"; case .cut: "C" } }
 }

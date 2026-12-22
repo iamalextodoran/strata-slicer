@@ -26,12 +26,17 @@ extension Setting {
 
     public static let all: [Setting] = [
         mm("layerHeight", "Layer height", .layers, 0.04...1.2, 0.2, "Thinner looks smoother and takes longer. At most 80 % of the nozzle size.", simple: true, perLayer: true),
+        toggle("adaptiveLayers", "Follow the shape", .layers, false, "Thin layers where the model curves or slopes, thick ones where it's straight. Smoother domes without slowing down the whole print. Takes the place of Layer height."),
+        mm("adaptiveThinnest", "Thinnest layer", .layers, 0.04...1.2, 0.08, "What it goes down to on gentle slopes."),
+        mm("adaptiveThickest", "Thickest layer", .layers, 0.04...1.2, 0.28, "What it goes up to on straight walls. At most 80 % of the nozzle size."),
+        percent("adaptiveDetail", "Smoothness", .layers, 0...100, 75, "More goes thin sooner: smoother and slower."),
         mm("firstLayerHeight", "First layer height", .layers, 0.05...1.2, 0.2, "A thicker first layer forgives an uneven bed."),
         mm("lineWidth", "Line width", .layers, 0...2, 0, "0 picks it from the nozzle size."),
         mm("firstLayerLineWidth", "First layer line width", .layers, 0...2, 0, "0 picks it from the nozzle size."),
 
         count("walls", "Walls", .walls, 0...50, 3, "Loops around the outside. The main thing that makes a part strong.", simple: true, perLayer: true),
         choice("wallOrder", "Wall order", .walls, ["innerFirst", "outerFirst", "innerOuterInner"], "innerFirst", "innerFirst handles overhangs best. outerFirst gives more exact sizes."),
+        toggle("preciseWall", "Exact outer wall", .walls, true, "Spaces the outer wall so the one behind it doesn't push it out: more exact sizes and smoother sides. Only with the inner walls first."),
         toggle("thinWalls", "Varying line width", .walls, false, "Walls get wider or narrower to fill thin parts and small details exactly. Off keeps every wall the same width."),
         choice("seam", "Seam", .walls, ["aligned", "nearest", "back", "random"], "aligned", "Where each wall loop starts and ends."),
         choice("seamScarf", "Scarf seam", .walls, ["none", "outside", "all"], "none",
@@ -40,6 +45,7 @@ extension Setting {
 
         count("topLayers", "Top layers", .walls, 0...100, 4, "Solid layers on top.", perLayer: true),
         count("bottomLayers", "Bottom layers", .walls, 0...100, 4, "Solid layers at the bottom.", perLayer: true),
+        toggle("oneWallTop", "One wall on top", .walls, false, "Top surfaces get a single loop around them, so more of the top is one even pattern."),
         choice("topPattern", "Top pattern", .walls, ["monotonicLines", "monotonic", "lines", "concentric"], "monotonicLines", "How top surfaces are filled."),
         choice("bottomPattern", "Bottom pattern", .walls, ["monotonic", "monotonicLines", "lines", "concentric"], "monotonic", "How bottom surfaces are filled."),
 
@@ -52,6 +58,8 @@ extension Setting {
 
         toggle("supports", "Supports", .supports, false, "Holds up overhangs while printing. You remove it afterwards.", simple: true),
         choice("supportType", "Support type", .supports, ["tree", "normal"], "tree", "tree uses less plastic and comes off easier. normal holds large flat overhangs better."),
+        choice("supportTreeStyle", "Tree style", .supports, ["organic", "slim", "strong", "hybrid"], "organic",
+               "organic has round branches that grow together, and suits most prints. slim has thin ones: less plastic under low overhangs, much more under tall ones. strong has thick ones and uses the most. hybrid puts straight columns under large flat overhangs."),
         toggle("supportsBuildPlateOnly", "From the build plate only", .supports, false, "Supports never stand on the model itself.", simple: true),
         degrees("supportAngle", "Support angle", .supports, 1...89, 30, "Surfaces flatter than this get supports. 0 is level, 90 is straight up."),
         mm("supportGap", "Gap on top", .supports, 0...2, 0.2, "Space between a support and the model above it. Bigger comes off easier and looks rougher."),
@@ -65,6 +73,7 @@ extension Setting {
         count("skirtLoops", "Skirt loops", .adhesion, 1...20, 2, "Lines around the print that don't touch it."),
         mm("skirtDistance", "Skirt distance", .adhesion, 0...50, 3, "Space between the skirt and the print."),
         mm("brimWidth", "Brim width", .adhesion, 0.4...50, 5, "How far the brim reaches out."),
+        toggle("brimEars", "Only at the corners", .adhesion, false, "Round patches at sharp corners instead of a brim all around: they hold down what lifts first, with less to cut off. Round parts have no corners, so they get none."),
         mm("brimGap", "Brim gap", .adhesion, 0...2, 0, "Space between the brim and the model, so it comes off easier."),
         count("raftLayers", "Raft layers", .adhesion, 1...20, 2, "Layers under the print."),
 
@@ -102,6 +111,9 @@ extension Setting {
 
         Setting(id: "printFlow", label: "Extra flow", group: .special, kind: .number(0.5...1.5, unit: "×"), standard: .number(1),
                 help: "On top of the filament's own flow, for one model or a few layers. 1.05 pushes out 5 % more. If the whole filament needs it, change Flow under Material.", perLayer: true),
+        choice("fuzzySkin", "Fuzzy skin", .special, ["none", "outside", "all"], "none", "Shakes the nozzle on the outer wall for a rough surface that hides layer lines and grips well. outside keeps holes smooth, so things still fit in them.", perLayer: true),
+        mm("fuzzyThickness", "Fuzzy depth", .special, 0.05...1, 0.2, "How far the nozzle shakes. Keep it below the line width.", perLayer: true),
+        mm("fuzzyDistance", "Fuzzy spacing", .special, 0.1...5, 0.3, "Space between the bumps. Smaller is finer.", perLayer: true),
         choice("ironing", "Ironing", .special, ["none", "topSurfaces", "highestSurface"], "none", "Goes over the top again to smooth it. Adds time."),
         percent("ironingFlow", "Ironing flow", .special, 0...100, 10, "Plastic pushed out while ironing, against a normal line. More fills gaps, too much leaves ridges."),
         mm("ironingSpacing", "Ironing spacing", .special, 0.01...1, 0.1, "Space between ironing lines. Smaller is smoother and slower."),

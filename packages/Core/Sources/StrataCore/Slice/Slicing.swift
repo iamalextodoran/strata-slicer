@@ -24,6 +24,12 @@ public struct Sliced: Sendable, Identifiable {
     /// One for each head, up to the last one used. The first is `setup.material`.
     public var materials: [Material] = []
 
+    /// Something was printed around the model on the first layer.
+    var hasBrim: Bool {
+        guard let l = result.layers.first else { return false }
+        return result.path.withPoints { p in p[l.firstPoint..<l.firstPoint + l.pointCount].contains { $0.extrudes && $0.feature == Feature.skirtBrim.rawValue } }
+    }
+
     /// What each head used, when more than one printed.
     public struct Filament: Sendable, Equatable { public var head: Int, material: Material, meters: Double, grams: Double }
     public var filaments: [Filament] {

@@ -168,7 +168,7 @@ struct ObjectsPanel: View {
                 if !models.isEmpty {
                     Color.line.frame(height: 1)
                     ScrollView { LazyVStack(spacing: 1) { ForEach(models) { m in Row(model: model, item: m, bad: bad.contains(m.id)) } }.padding(4) }
-                        .scrollIndicators(.automatic).frame(height: min(268, CGFloat(models.count) * 31 + 8))
+                        .scrollIndicators(.automatic).frame(height: min(model.tool == .cut ? 101 : 268, CGFloat(models.count) * 31 + 8))
                     Color.line.frame(height: 1)
                     HStack(spacing: 2) {
                         StrataButton(icon: .arrange, kind: .ghost, help: "Arrange  A") { model.perform(.arrange) }

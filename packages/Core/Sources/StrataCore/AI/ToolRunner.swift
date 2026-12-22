@@ -153,7 +153,7 @@ public final class ToolRunner {
 
     /// merge, split, replace, simplify and block_supports.
     private func reshape(_ name: String, _ a: Arguments, _ ids: [Int]?) async throws -> String {
-        let uses = ["merge": [String](), "split": [], "replace": ["file"], "simplify": ["triangles"], "block_supports": ["boxes"], "enforce_supports": ["boxes"], "model_settings": ["changes"]][name]!
+        let uses = ["merge": [String](), "split": [], "cut": ["axis", "at_mm", "connectors", "count", "connector_mm", "gap_mm", "keep", "cut_side_down"], "replace": ["file"], "simplify": ["triangles"], "block_supports": ["boxes"], "enforce_supports": ["boxes"], "model_settings": ["changes"]][name]!
         for i in a.tool.inputs where a.has(i.name) && !(uses + ["action", "models"]).contains(i.name) {
             throw Refusal("\(name) doesn't use \(i.name). \(uses.isEmpty ? "It needs nothing else." : "It uses: \(uses.joined(separator: ", ")).")")
         }
@@ -182,6 +182,13 @@ public final class ToolRunner {
         case "split":
             let new = try workspace.split(id)
             return "Split into \(new.count) models.\n" + lines(new)
+        case "cut":
+            guard let axis = try a.choice("axis").flatMap({ n in Axis.allCases.first { $0.name == n } }), let at = try a.number("at_mm") else { throw Refusal("cut needs axis and at_mm.") }
+            let c = Cut(axis: axis, at: at, connector: try a.choice("connectors").flatMap(Cut.Connector.init(rawValue:)), size: try a.number("connector_mm"), count: try a.whole("count") ?? 2,
+                        clearance: try a.number("gap_mm") ?? 0.15, keep: try a.choice("keep").flatMap(Cut.Keep.init(rawValue:)) ?? .both, flat: try a.yesNo("cut_side_down") ?? false)
+            let r = try await workspace.cut(id, c), n = r.plan.spots.count
+            let joined = n == 0 ? "" : " Joined by \(n) \(n == 1 ? String(c.connector.rawValue.dropLast()) : c.connector.rawValue), \(short(r.plan.size)) mm across\(n < c.count ? "; no more fit" : "")."
+            return "Cut into \(r.ids.count - (c.connector == .dowels && c.keep == .both ? n : 0) == 1 ? "one piece" : "two pieces").\(joined) undo puts it back together.\n" + lines(r.ids)
         case "replace":
             guard let path = try a.text("file") else { throw Refusal("replace needs file.") }
             let f = try file(path), read = try await Self.readEach([f])[0].models
@@ -267,7 +274,7 @@ public final class ToolRunner {
 
     private func edit(_ a: Arguments) async throws -> String {
         let ids = try a.wholes("models"), name = try a.choice("action")!
-        if ["merge", "split", "replace", "simplify", "block_supports", "enforce_supports", "model_settings"].contains(name) {
+        if ["merge", "split", "cut", "replace", "simplify", "block_supports", "enforce_supports", "model_settings"].contains(name) {
             if let ids, ids.isEmpty { throw Refusal("models is empty. Give model numbers, or leave it out.") }
             return try await reshape(name, a, ids)
         }
@@ -531,7 +538,7 @@ public final class ToolRunner {
 
     private func calibrate(_ a: Arguments) async throws -> String {
         let w = workspace, kind = try a.choice("kind").flatMap(Calibration.Kind.init(rawValue:))
-        func need() throws -> Calibration.Kind { guard let kind else { throw Refusal("Say the kind: temperature, flow, pressure or retraction.") }; return kind }
+        func need() throws -> Calibration.Kind { guard let kind else { throw Refusal("Say the kind: temperature, flow, pressure, retraction or speed.") }; return kind }
         func list(_ c: Calibration) -> String { c.values.map(Calibration.label).joined(separator: ", ") + (c.kind.unit.isEmpty ? "" : " " + c.kind.unit) }
         switch try a.choice("action")! {
         case "start":
