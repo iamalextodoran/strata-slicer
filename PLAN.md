@@ -5,7 +5,7 @@ placement and settings, shows you why, and you approve the print. Every control 
 
 Status: M0 and M1 are done. M2 to M6 are built and tested, except for live sessions with Claude Code and Codex (M2), the three
 real prints on the Ender-3 V2 (M3), runs of the AI test set with real AI apps (M4), a week of real use instead of Kiri (M5), and
-someone else installing it and printing (M6). 0.6.0, 0.7.0 (M7), 0.7.1, 0.7.2, 0.7.3, 0.8.0 (M8a and most of M8b) and 0.8.1 (the welcome) are out on GitHub; M8 hasn't been printed yet. The chat
+someone else installing it and printing (M6). 0.6.0, 0.7.0 (M7), 0.7.1, 0.7.2, 0.7.3, 0.8.0 (M8a and most of M8b), 0.8.1 (the welcome) and 0.8.2 (the installer window) are out on GitHub; M8 hasn't been printed yet. The chat
 hasn't talked to the real API yet. Last updated 2026-12-21.
 
 ## 1. What we decided
