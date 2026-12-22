@@ -121,6 +121,17 @@ final class PretendAnthropic: ChatTransport, @unchecked Sendable {
             var worst = 0.0, last = start
             while CACurrentMediaTime() - start < 3 { m.camera.orbit(dx: 2, dy: 0); await rest(2); let t = CACurrentMediaTime(); worst = max(worst, t - last); last = t }
             return "\(Int(Double(s.framesDrawn - before) / (CACurrentMediaTime() - start))) frames per second, longest wait on the main thread \(Int(worst * 1000)) ms, visible \(w.occlusionState.contains(.visible))"
+        case "space": w.sendEvent(NSEvent.keyEvent(with: a[1] == "down" ? .keyDown : .keyUp, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, characters: " ", charactersIgnoringModifiers: " ", isARepeat: false, keyCode: 49)!); await rest(100)
+        case "press", "release": mouse(a[0] == "press" ? .leftMouseDown : .leftMouseUp, n(1), n(2)); await rest(50)
+        case "pointer": let c = w.scene?.pointer; return c == .openHand ? "open hand" : c == .closedHand ? "closed hand" : "arrow"
+        case "frame": m.showsFrameAnyway = a[1] == "on"; await rest(400)
+        case "fullscreen": if w.styleMask.contains(.fullScreen) != (a[1] == "on") { w.toggleFullScreen(nil); await rest(2500) }; return "full screen \(w.styleMask.contains(.fullScreen))"
+        case "devmenu":                                              // devmenu on|off: as if the menu opened with ⌥ held or not, then what it shows
+            let menu = NSApp.mainMenu!.items[0].submenu!
+            app.developer.show(a[1] == "on")
+            let shown = menu.items.filter { !$0.isHidden && $0.submenu != nil }.flatMap { [$0.title] + $0.submenu!.items.map(\.title).filter { !$0.isEmpty } }
+            return shown.isEmpty ? "none" : shown.joined(separator: " | ")
+        case "reset": if a[1] == "cache" { m.askToClearCache() } else { m.askToReset(a[1] == "everything" ? .everything : .preferences) }; await rest(300); return m.question?.text.replacingOccurrences(of: "\n", with: " ") ?? "no question"
         case "drawn": return "\(w.scene?.framesDrawn ?? 0)"
         case "shot": return await shot(a[1], w)
         case "draw":                                                 // the window's views drawn into a picture, for when the screen is off. No 3D view.

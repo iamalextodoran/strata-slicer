@@ -119,6 +119,9 @@ try:
     a('menu z'); check('one ⌘Z takes the copy away', '1 model' in a.state, a.state)
     before = a.camera; a('drag 200 700 300 650'); turned = a.camera; check('dragging next to it turns the view', before != turned, turned)
     a('right 200 700 300 650'); check('dragging with the right button slides the view', turned == a.camera, a.camera)
+    before = a.camera
+    a('space down'); check('Space shows an open hand', a('pointer') == 'open hand'); a('press 200 700'); check('a closed one while it slides the view', a('pointer') == 'closed hand')
+    a('release 200 700'); check('an open one again', a('pointer') == 'open hand'); a('space up'); check('and the arrow when Space is let go', a('pointer') == 'arrow' and a.camera == before)
     a('menu 0', 'wait 400', 'click 200 700'); check('a click on nothing lets go', 'on the bed, selected' not in a.state, a.state)
     a('click 640 340'); check('a click picks', 'on the bed, selected' in a.state, a.state)
     a('click 34 357'); check('tool buttons', 'tool move' in a.state, a.state); a.picture('move')
@@ -139,6 +142,17 @@ try:
     r = a('report'); check('a bug report says the version, the Mac and the bed, and no paths', re.match(r'Strata Slicer \d+\.\d+\.\d+ ', r) and 'macOS' in r and 'mushroom' in r and '/Users/' not in r, r)
     a('dialog bug'); a.picture('bug'); a('dialog licenses'); a.picture('licenses'); check('the licenses window', 'dialog licenses' in a.state, a.state); a('dialog none')
     a.quit()
+
+    print('Developer menu')
+    a = App(theme='dark'); a('size 1280 820', f'open {model}')
+    check("isn't there without ⌥", a('devmenu off') == 'none'); r = a('devmenu on'); check('is there with it', 'Clear the Cache' in r and 'Reset Preferences' in r, r); a('devmenu off')
+    a('frame on'); a.picture('ai-frame')
+    check('goes into full screen', a('fullscreen on') == 'full screen true'); a.picture('full-screen'); check('and back', a('fullscreen off') == 'full screen false'); a('frame off')
+    r = a('reset cache'); a('answer no', 'wait 100'); check('No keeps the cache', 'Clear the cache?' in r and json.load(open(a.home + '/recent.json')), r)
+    a('reset cache', 'answer yes', 'wait 300'); check('clearing it empties the recent files and leaves the bed', json.load(open(a.home + '/recent.json')) == [] and '1 model' in a.state, a.state)
+    def leave(app, what): app('reset ' + what); app.p.stdin.write('answer yes\n'); app.p.stdin.flush(); app.p.wait(8); return App(home=app.home)
+    a = leave(a, 'preferences'); s = a.state; check('resetting the preferences brings the welcome back and keeps the bed', 'onboarding welcome' in s and '1 model' in s, s)
+    a = leave(a, 'everything'); s = a.state; check('erasing everything takes the bed too', 'onboarding welcome' in s and 'mushroom' not in s, s); a.quit()
 
     print('Printing by hand')
     a = App(theme='light'); a('size 1280 820', f'open {model}'); out = TMP + '/out.gcode'

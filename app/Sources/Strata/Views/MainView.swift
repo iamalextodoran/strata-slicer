@@ -16,13 +16,13 @@ struct MainView: View {
             }
             // the welcome goes over the window, and points at parts of it
             .overlayPreferenceValue(TourSpots.self) { spots in GeometryReader { g in OnboardingView(model: model, spots: spots.mapValues { g[$0] }, size: g.size) } }
-            if let name = model.ai.worker { WorkingFrame().accessibilityLabel("\(name) is working") }
+            if let name = model.ai.worker { WorkingFrame().accessibilityLabel("\(name) is working") } else if model.showsFrameAnyway { WorkingFrame().accessibilityHidden(true) }
             Dialogs(model: model)
             if model.showsConnect { ConnectView(model: model) }
             DropdownLayer()
         }
         .background(Color.surface).foregroundStyle(Color.fg).font(.system(size: 13)).ignoresSafeArea()
-        .animation(.snappy, value: model.tool).animation(.snappy, value: model.showsConnect).animation(.snappy, value: model.showsChat).animation(.snappy, value: model.ai.worker).animation(.snappy, value: model.message?.id).animation(.snappy, value: model.dialog).animation(.snappy, value: model.setups.shown).animation(.easeOut(duration: 0.25), value: model.onboarding == nil)
+        .animation(.snappy, value: model.tool).animation(.snappy, value: model.showsConnect).animation(.snappy, value: model.showsChat).animation(.snappy, value: model.ai.worker).animation(.snappy, value: model.message?.id).animation(.snappy, value: model.dialog).animation(.snappy, value: model.setups.shown).animation(.snappy, value: model.isFullScreen).animation(.easeOut(duration: 0.25), value: model.onboarding == nil)
     }
 
     private var overlays: some View {
@@ -119,7 +119,7 @@ struct TopBar: View {
                 .tourSpot(.ai)
                 StrataButton(icon: theme.icon, kind: .ghost, help: "Appearance: \(theme.name)") { model.preferences.theme = theme.next }
             }
-            .padding(.leading, 78).padding(.trailing, 8)
+            .padding(.leading, model.isFullScreen ? 12 : 78).padding(.trailing, 8)       // room for the traffic lights, which full screen hides
         }
         .frame(height: Self.height)
         .background(Color.surface.contentShape(Rectangle()).gesture(WindowDragGesture()).onTapGesture(count: 2) { NSApp.mainWindow?.performZoom(nil) })
@@ -337,10 +337,11 @@ struct StatusPills: View {
 struct WorkingFrame: View {
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(Color.accent, lineWidth: 3)
-            RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(Color.accent.opacity(0.35), lineWidth: 10).blur(radius: 7)
+            // The window's own corners, whatever macOS makes them, and square in full screen. The outer half of each line falls outside the window.
+            ConcentricRectangle().stroke(Color.accent.opacity(0.35), lineWidth: 20).blur(radius: 7)
+            ConcentricRectangle().stroke(Color.accent, lineWidth: 6)
         }
-        .allowsHitTesting(false).transition(.opacity)
+        .ignoresSafeArea().allowsHitTesting(false).transition(.opacity)
     }
 }
 

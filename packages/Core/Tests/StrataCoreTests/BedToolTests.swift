@@ -216,6 +216,20 @@ struct KeptTests {
         #expect(try FileManager.default.contentsOfDirectory(atPath: f.appending(path: "models").path).count == 1)
     }
 
+    @Test("Clearing the recent files keeps the copies the bed needs")
+    func clear() throws {
+        let f = folder(); defer { try? FileManager.default.removeItem(at: f) }
+        let w = try StrataCoreTests.bed(.box(10, 10, 10)), kept = Kept(folder: f)
+        kept.remember(URL(filePath: "/nowhere/a.stl"), [("a", ball())])
+        kept.remember(URL(filePath: "/nowhere/b.stl"), [("b", try #require(w.scene[1]).mesh)])
+        kept.keep(w.scene); kept.flush()
+        #expect(try FileManager.default.contentsOfDirectory(atPath: f.appending(path: "models").path).count == 2)
+        kept.forgetAll()
+        #expect(kept.recents.isEmpty && Kept(folder: f).recents.isEmpty)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: f.appending(path: "models").path).count == 1)
+        #expect(Kept(folder: f).bed()?.models.count == 1)
+    }
+
     @Test("The bed comes back as it was, blockers, pauses and ranges too")
     func bed() throws {
         let f = folder(); defer { try? FileManager.default.removeItem(at: f) }

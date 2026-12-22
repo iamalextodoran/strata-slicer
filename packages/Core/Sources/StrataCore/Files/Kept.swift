@@ -84,6 +84,12 @@ public final class Kept: @unchecked Sendable {
         queue.async { [self] in save(list, "recent.json"); sweep() }
     }
 
+    /// Empties the list. The copies go too, except those of models on the bed. Doesn't return until it's done.
+    public func forgetAll() {
+        lock.withLock { recentList = [] }
+        queue.sync { save([Recent](), "recent.json"); sweep() }
+    }
+
     public func rename(_ path: String, to name: String) throws {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, name.count <= 200 else { throw Refusal("A name needs 1 to 200 letters.") }

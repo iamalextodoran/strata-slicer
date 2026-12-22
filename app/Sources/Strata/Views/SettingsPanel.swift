@@ -71,8 +71,8 @@ struct SettingsPanel: View {
             @MainActor func attempt(_ left: Int) {
                 guard let w = v.window else { return }
                 if let f = w.contentView.flatMap(find) {
-                    if (w.firstResponder as? NSText)?.delegate === f { return }
-                    w.makeFirstResponder(f)
+                    // Having it isn't the end: this can still be the old box.
+                    if (w.firstResponder as? NSText)?.delegate !== f { w.makeFirstResponder(f) }
                 }
                 if left > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { attempt(left - 1) } }
             }

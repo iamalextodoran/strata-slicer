@@ -6,6 +6,9 @@ import SwiftUI
 // The app draws its own icon (tools/build-app.sh).
 if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--make-icon" { try MainActor.assumeIsolated { try AppIcon.write(to: URL(filePath: CommandLine.arguments[2])) }; exit(0) }
 
+// And the picture behind the icons in the disk image (tools/dmg.sh).
+if CommandLine.arguments.count >= 3, CommandLine.arguments[1] == "--make-installer" { try MainActor.assumeIsolated { try InstallerPicture.write(to: URL(filePath: CommandLine.arguments[2]), signed: CommandLine.arguments.contains("--signed")) }; exit(0) }
+
 let app = NSApplication.shared
 let delegate = MainActor.assumeIsolated { AppDelegate() }
 app.delegate = delegate
@@ -38,14 +41,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ a: NSApplication) -> Bool { true }
     func applicationSupportsSecureRestorableState(_ a: NSApplication) -> Bool { true }
-    func applicationWillTerminate(_ n: Notification) { model?.ai.shutDown(); model?.slicing.cancel(); model?.tools.kept.flush(); model?.updater.quitting() }
+    func applicationWillTerminate(_ n: Notification) {
+        model?.ai.shutDown(); model?.slicing.cancel(); model?.tools.kept.flush()
+        let reset = model?.resetting
+        reset?.run()                                          // last, so nothing writes its files again
+        if model?.updater.quitting(reopen: reset != nil) != true, reset != nil { Reset.reopen() }
+    }
     func application(_ a: NSApplication, open urls: [URL]) { if model == nil { early += urls } else { model.open(urls.filter(FileKinds.accepts)) } }
     func windowDidResize(_ n: Notification) { window.placeLights() }
+    func windowWillEnterFullScreen(_ n: Notification) { model.isFullScreen = true }
+    func windowDidFailToEnterFullScreen(_ w: NSWindow) { model.isFullScreen = false }
+    func windowWillExitFullScreen(_ n: Notification) { model.isFullScreen = false }
+    func windowDidFailToExitFullScreen(_ w: NSWindow) { model.isFullScreen = true }
     func windowDidExitFullScreen(_ n: Notification) { window.placeLights() }
+    func windowDidResignKey(_ n: Notification) { window.scene?.letGoOfKeys() }
     func windowDidBecomeKey(_ n: Notification) { window.placeLights() }
 
     // MARK: the menu bar
 
+    /// Only there while ⌥ is held. What's in it is in Developer.swift.
+    private(set) lazy var developer = DeveloperItems()
     private lazy var recentMenu = RecentMenu { [unowned self] in model }
     /// Fills itself with the recent files each time it opens.
     final class RecentMenu: NSObject, NSMenuDelegate {
@@ -86,17 +101,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             bar.addItem(top)
         }
         func plain(_ title: String, _ a: Selector, _ key: String = "", _ keys: NSEvent.ModifierFlags = .command) -> NSMenuItem { let i = NSMenuItem(title: title, action: a, keyEquivalent: key); i.keyEquivalentModifierMask = keys; return i }
+        func submenu(_ title: String, _ items: [NSMenuItem]) -> NSMenuItem { let i = NSMenuItem(title: title, action: nil, keyEquivalent: ""); i.submenu = NSMenu(title: title); items.forEach(i.submenu!.addItem); return i }
         let line = { NSMenuItem.separator() }, w = { [unowned self] in model.workspace }, some = { [unowned self] in !model.workspace.scene.models.isEmpty }, picked = { [unowned self] in model.mode == .prepare && !model.workspace.scene.selection.isEmpty }
         func typing() -> NSTextView? { MainWindow.typing }
 
+        let developerItems = [line(), submenu("Developer", [
+            item("Show the Welcome") { [unowned self] in model.startOnboarding() },
+            item("Show the AI Frame", on: { [unowned self] in model.showsFrameAnyway }) { [unowned self] in model.showsFrameAnyway.toggle() }, line(),
+            item("Copy Debug Info") { [unowned self] in NSPasteboard.general.clearContents(); NSPasteboard.general.setString(BugReport.facts(model), forType: .string); model.tell("Copied.") },
+            item("Open the Data Folder") { NSWorkspace.shared.open(Home.folder) },
+            item("Show the Update Log", can: { FileManager.default.fileExists(atPath: Updater.log.path) }) { NSWorkspace.shared.activateFileViewerSelecting([Updater.log]) }, line(),
+            item("Clear the Cache…") { [unowned self] in model.askToClearCache() },
+            item("Reset Preferences and Restart…") { [unowned self] in model.askToReset(.preferences) },
+            item("Erase Everything and Restart…") { [unowned self] in model.askToReset(.everything) },
+        ])]
         menu("Strata Slicer", [
             plain("About Strata Slicer", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
             item("Check for Updates…", can: { [unowned self] in !model.updater.isBusy }) { [unowned self] in model.updater.check(byHand: true) },
             item("Check for Updates Daily", on: { [unowned self] in model.preferences.checksUpdates }) { [unowned self] in model.preferences.checksUpdates.toggle() }, line(),
-            item("Connect an AI…") { [unowned self] in model.showsConnect = true }, line(),
+            item("Connect an AI…") { [unowned self] in model.showsConnect = true }] + developerItems + [line(),
             plain("Hide Strata Slicer", #selector(NSApplication.hide(_:)), "h"), plain("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]), plain("Show All", #selector(NSApplication.unhideAllApplications(_:))), line(),
             plain("Quit Strata Slicer", #selector(NSApplication.terminate(_:)), "q"),
         ])
+        developer.watch(developerItems, in: bar.items[0].submenu!)
         let recent = NSMenuItem(title: "Open Recent", action: nil, keyEquivalent: "")
         recent.submenu = NSMenu(title: "Open Recent"); recent.submenu!.delegate = recentMenu
         menu("File", [item("Open…", "o") { [unowned self] in model.chooseFiles() }, recent, line(),

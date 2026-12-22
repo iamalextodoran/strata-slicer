@@ -11,7 +11,7 @@ Free and open source, under the AGPL 3.0. Made by Alex Todoran.
 You need a Mac with Apple silicon and macOS 26.
 
 1. Download `Strata-Slicer-<version>.dmg` from the [releases](https://github.com/iamalextodoran/strata-slicer-releases/releases/latest).
-2. Open it and drag **Strata Slicer** to **Applications**.
+2. Open it and drag **Strata Slicer** onto **Applications**, as its window shows.
 3. Strata isn't notarized by Apple yet, so the first time, paste this in Terminal:
 
    ```bash
@@ -58,6 +58,7 @@ tools and limits, and changes things only while AI control is on.
 | | |
 |---|---|
 | Turn, slide, zoom the view | drag, right-drag, scroll or pinch |
+| Slide the view with the left button | hold Space and drag |
 | Move a model | drag it, or the arrow keys (1 mm, ⇧ for 10 mm) |
 | Copy a model | ⌥-drag it |
 | Move, rotate, scale, lay flat | T, R, S, F |
@@ -89,6 +90,9 @@ printer, settings and models on the bed. No files and no paths, and you see it a
 Your settings, profiles, recent files and the bed are in `~/Library/Application Support/Strata Slicer`. To remove Strata, move
 the app and that folder to the Bin.
 
+To start over without that, hold ⌥ while the **Strata Slicer** menu is open: **Developer** shows up, with the welcome, clearing the
+cache, resetting the preferences and erasing everything. What the last two take away goes to the Bin.
+
 ## License
 
 Strata Slicer is free software under the [GNU Affero General Public License 3.0](LICENSE). The slicing engine is
@@ -106,7 +110,7 @@ open "build/Strata Slicer.app"
 ```
 
 Build the engine first ([engine/README.md](engine/README.md)): it goes inside the app. The plan, with what's done and measured,
-is in [PLAN.md](PLAN.md).
+is in [PLAN.md](PLAN.md). What OrcaSlicer can do that Strata can't is in [ORCA-GAPS.md](ORCA-GAPS.md).
 
 ### The command line
 

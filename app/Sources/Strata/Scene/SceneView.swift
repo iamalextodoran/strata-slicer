@@ -33,7 +33,11 @@ final class SceneView: NSView, CALayerDelegate {
         /// The brush, on this model.
         case paint(model: Int)
     }
-    private var drag = Drag.none, last = CGPoint.zero, spaceDown = false
+    private var drag = Drag.none { didSet { showPointer() } }
+    private var last = CGPoint.zero
+    /// Space held down: a drag slides the view, and the pointer is a hand.
+    private var spaceDown = false { didSet { if spaceDown != oldValue { showPointer() } } }
+    private var panning: Bool { if case .pan = drag { true } else { false } }
 
     init(_ model: AppModel) {
         self.model = model
@@ -117,6 +121,25 @@ final class SceneView: NSView, CALayerDelegate {
     }
 
     // MARK: the mouse
+
+    /// An open hand when a drag would slide the view, a closed one while it does.
+    private(set) var pointer = NSCursor.arrow
+    private func showPointer() {
+        let new: NSCursor = panning ? .closedHand : spaceDown ? .openHand : .arrow
+        guard new != pointer else { return }
+        pointer = new
+        window?.invalidateCursorRects(for: self)
+        // at once, not at the next move, and not while it's over a panel or another window
+        if panning || isUnderPointer { new.set() }
+    }
+    private var isUnderPointer: Bool {
+        guard let w = window, let content = w.contentView, NSWindow.windowNumber(at: NSEvent.mouseLocation, belowWindowWithWindowNumber: 0) == w.windowNumber else { return false }
+        return content.hitTest(content.superview?.convert(w.mouseLocationOutsideOfEventStream, from: nil) ?? .zero) === self
+    }
+    override func resetCursorRects() { addCursorRect(bounds, cursor: pointer) }
+    override func cursorUpdate(with event: NSEvent) { pointer.set() }
+    /// Nobody tells us when Space is let go in another app.
+    func letGoOfKeys() { spaceDown = false }
 
     private func point(_ e: NSEvent) -> CGPoint { convert(e.locationInWindow, from: nil) }
     private var size: CGSize { bounds.size }
@@ -260,9 +283,9 @@ final class SceneView: NSView, CALayerDelegate {
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .cursorUpdate, .activeInKeyWindow, .inVisibleRect], owner: self))
     }
-    override func mouseMoved(with e: NSEvent) { hover(point(e)) }
+    override func mouseMoved(with e: NSEvent) { if pointer != .arrow { pointer.set() }; hover(point(e)) }
     override func mouseExited(with e: NSEvent) { if model.hoverPart != nil { model.hoverPart = nil }; if model.hoverSide != nil { model.hoverSide = nil } }
     private func hover(_ p: CGPoint) {
         guard model.mode == .prepare else { return }

@@ -24,6 +24,8 @@ final class Updater {
     static var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev" }
     static var build: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "" }
 
+    static var log: URL { (Home.isTest ? Home.folder : FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Logs/Strata Slicer")).appending(path: "update.log") }
+
     /// The checks point these at a server of their own.
     private var feed: URL {
         #if CHECKS
@@ -128,9 +130,11 @@ final class Updater {
         NSApp.terminate(nil)
     }
 
-    /// When Strata quits with an update ready, it goes in without opening.
-    func quitting() {
-        if case .ready = status { swapIn(opener: "/usr/bin/true", watch: 0) }
+    /// When Strata quits with an update ready, it goes in, and opens only when asked to. false when there's nothing to put in.
+    @discardableResult func quitting(reopen: Bool = false) -> Bool {
+        guard case .ready = status, newApp != nil else { return false }
+        swapIn(opener: reopen ? opener : "/usr/bin/true", watch: 0)
+        return true
     }
 
     func skip() {
@@ -144,9 +148,8 @@ final class Updater {
     /// The helper swaps the app once Strata has quit. What it does goes to ~/Library/Logs/Strata Slicer/update.log.
     private func swapIn(opener: String, watch: Int) {
         guard let newApp, let scratch, case .ready(let r) = status else { return }
-        let logs = Home.isTest ? Home.folder : FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Logs/Strata Slicer")
-        try? FileManager.default.createDirectory(at: logs, withIntermediateDirectories: true)
-        let log = logs.appending(path: "update.log")
+        let log = Self.log
+        try? FileManager.default.createDirectory(at: log.deletingLastPathComponent(), withIntermediateDirectories: true)
         FileManager.default.createFile(atPath: log.path, contents: Data("Strata Slicer \(Self.version) → \(r.version)\n".utf8))
         let out = (try? FileHandle(forWritingTo: log)).map { h -> FileHandle in h.seekToEndOfFile(); return h } ?? .nullDevice
         let helper = Process()

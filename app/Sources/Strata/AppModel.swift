@@ -48,6 +48,11 @@ final class AppModel: AppSide {
     /// Skip all: once the printer is picked, the welcome closes.
     var skippingOnboarding = false
     var dropping = false
+    var isFullScreen = false
+    /// Developer menu: the orange frame, with no AI working.
+    var showsFrameAnyway = false
+    /// What to take away once everything has stopped, on the way out. See Developer.swift.
+    @ObservationIgnored var resetting: Reset?
     private(set) var opening = 0
     private(set) var message: (text: String, id: UUID, file: URL?)?
     private(set) var problems: [Problem] = []
