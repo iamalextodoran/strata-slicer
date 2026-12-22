@@ -25,6 +25,18 @@ struct WorkspaceTests {
         #expect(w.scene.models.isEmpty && w.redoTitle == "Add Model 1")
     }
 
+    @Test("A model can be renamed, as one step")
+    func rename() throws {
+        let w = try bed(brick)
+        try w.rename(model: 1, to: "  Lily  ")
+        #expect(w.scene.models[0].name == "Lily" && w.undoTitle == "Rename Model 1")
+        try w.rename(model: 1, to: " "); try w.rename(model: 1, to: "Lily")
+        #expect(w.scene.models[0].name == "Lily" && w.undoTitle == "Rename Model 1")
+        w.undo()
+        #expect(w.scene.models[0].name == "Model 1")
+        #expect(throws: Refusal.self) { try w.rename(model: 9, to: "x") }
+    }
+
     @Test("The placement puts every corner where the box says")
     func placement() throws {
         let w = try bed(brick)

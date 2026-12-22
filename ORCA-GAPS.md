@@ -106,7 +106,7 @@ Strata has about 80 settings, Orca has several hundred. These are the ones that 
 | About 450 printer models from 72 vendor files | 7, or your own by size | App |
 | Marlin, Klipper, RepRapFirmware and other G-code | Marlin style, also for the Klipper printers | Engine |
 | Round and odd-shaped beds, areas to stay out of | Rectangles | Engine and app |
-| Several nozzle sizes per printer, with profiles for each | One nozzle size, profiles for 0.4 mm | App |
+| Profiles for each nozzle size | Every head can have its own size (0.1 to 2 mm); the built-in profiles are made for 0.4 mm | App |
 | Firmware retraction, z hop types | Retraction in the G-code, straight lift | Engine |
 | Input shaping values, resonance speeds to avoid | None | Engine |
 | Bed mesh only where the print is | Whatever the start G-code does | Engine |

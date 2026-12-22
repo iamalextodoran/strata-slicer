@@ -15,8 +15,8 @@ public struct Sliced: Sendable, Identifiable {
     public let result: SliceResult
     public let setup: Library.Setup
     /// The models as they were, for the picture on the printer's screen.
-    public let models: [Model]
-    public let fileName: String
+    public internal(set) var models: [Model]
+    public internal(set) var fileName: String
     /// What the engine said, and what Strata saw in the G-code.
     public let warnings: [String]
     /// How long slicing took, in seconds.
@@ -67,6 +67,13 @@ public final class Slicing {
     public var isRunning: Bool { running != nil }
     /// The last slice is what would come out now.
     public var isCurrent: Bool { last.map { $0.key == key } ?? false }
+
+    /// A renamed model prints the same, so the slice stays, but its file gets the new name.
+    public func followNames() {
+        guard let l = last, isCurrent, l.models.map(\.name) != workspace.scene.models.map(\.name), let job = try? workspace.job() else { return }
+        last?.models = workspace.scene.models
+        last?.fileName = job.suggestedFileName
+    }
 
     private var key: PrintKey {
         let s = workspace.setup

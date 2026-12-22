@@ -82,6 +82,12 @@ struct SettingsTests {
         p.startGcode = ["M104 S290"]; #expect(throws: Refusal.self) { try w.savePrinter(p) }     // hotter than its own limit
         p.startGcode = ["M104 S{nope}"]; #expect(throws: Refusal.self) { try w.savePrinter(p) }
 
+        // a smaller nozzle brings the layers along, a bigger one leaves them, and losing a head moves its models to the first
+        let n = try table(); var small = n.printer; small.nozzle = 0.2; try n.savePrinter(small)
+        #expect(n.printer.nozzle == 0.2 && n.value("layerHeight") == .number(0.1)); #expect(try n.job().problems.isEmpty)
+        small.nozzles = [0.6, 0.4]; try n.savePrinter(small); #expect(n.heads.count == 2 && n.value("layerHeight") == .number(0.1))
+        try n.print(with: 1, [1]); small.nozzles = [0.6]; try n.savePrinter(small); #expect(n.scene.models[0].head == 0 && n.printer.heads == 1)
+
         try Data("{".utf8).write(to: folder.appending(path: "profiles/broken.json"))
         let again = try Library.load(own: folder)
         #expect(again.broken.count == 1 && again.profiles.count == 6 && again.printers.count == 8 && again.printers.first?.name == "Big one" && again.printers.contains { $0.name == "Ender-3 V2" })
@@ -113,6 +119,9 @@ struct SlicingTests {
         let done = try await s.start().value
         #expect(s.isCurrent && !s.isRunning && s.progress == nil && done.layers.count == 50 && done.warnings == [] && done.fileName == "0.2mm_15pct_gyroid_cube.gcode")
         w.select([]); #expect(s.isCurrent)
+        try w.rename(model: 1, to: "Lily"); s.followNames()                               // prints the same, under the new name
+        #expect(s.isCurrent && s.last?.id == done.id && s.last?.fileName == "0.2mm_15pct_gyroid_Lily.gcode")
+        w.undo(); s.followNames(); #expect(s.last?.fileName == done.fileName)
         try w.change(["infill": .number(20)]); #expect(!s.isCurrent)
         w.undo(); #expect(s.isCurrent)                                                    // back to what was sliced
         try w.perform(.moveBy(x: 5, y: 0, z: 0), on: [1]); #expect(!s.isCurrent)

@@ -185,6 +185,60 @@ try:
     a('dialog bug'); a.picture('bug'); a('dialog licenses'); a.picture('licenses'); check('the licenses window', 'dialog licenses' in a.state, a.state); a('dialog none')
     a.quit()
 
+    print('Recent files')
+    a = App(theme='dark', showsSettings=False); a('size 1280 820'); names = lambda: [r['name'] for r in json.load(open(a.home + '/recent.json'))]
+    for n in 'abc': shutil.copy(model, f'{TMP}/part-{n}.stl'); a(f'open {TMP}/part-{n}.stl', 'key delete')
+    a('wait 300'); a.picture('recents'); a('click 800 498', 'wait 200'); check('the X takes one file off the list', names() == ['part-b.stl', 'part-a.stl'], names())
+    check('and leaves the bed and the file alone', 'The bed is empty' in a.state and os.path.exists(TMP + '/part-c.stl'), a.state)
+    a('click 780 485'); a.picture('recents-clear'); a('answer no', 'wait 200'); check('Clear all asks first', len(names()) == 2, names())
+    a('click 780 485', 'answer yes', 'wait 300'); check('and empties the list', names() == [], names()); a.picture('recents-empty')
+    a.quit()
+
+    print('Shortcuts')
+    a = App(theme='dark'); a('size 1280 820', 'key ?'); check('? shows the shortcuts', 'dialog shortcuts' in a.state, a.state); a.picture('shortcuts')
+    r = a('shortcuts'); check('every shortcut in the menus is in the list', r == 'all there', r)
+    a('key esc', 'menu /'); check('so does ⌘/', 'dialog shortcuts' in a.state, a.state); a('size 1040 640', 'wait 200'); a.picture('shortcuts-small')
+    a('key esc'); check('Esc closes them', 'dialog none' in a.state, a.state); a.quit()
+
+    print('Help, About and nozzles')
+    a = App(theme='dark'); a('size 1280 820', 'click 110 20'); check('a click on the name opens About', 'dialog about' in a.state, a.state); a.picture('about'); a('key esc')
+    a('key h', 'wait 300'); check('H opens the tutorials', 'dialog learn' in a.state, a.state); r = a('lesson 0 0'); check('there are nine', r.startswith('9 lessons'), r); a.picture('learn')
+    a('lesson 0 1', 'key right'); a('click 1064 677'); s = a.state; check('Try it closes them', 'dialog none' in s, s)
+    a('dialog printer'); a('click 535 306', 'wait 200'); a.picture('nozzles'); a('dialog none')
+    r = a('nozzles 0.2'); s = a.state; check('a smaller nozzle brings the layers along', r == '0.2' and 'layerHeight 0.1' in s, s); a.picture('small-nozzle')
+    r = a('nozzles 0.4 0.8'); check('two heads can have their own sizes', r == '0.4 0.8', r); a.picture('two-nozzles'); a.quit()
+
+    print('Monitor')
+    a = App(theme='light'); a('size 1280 820', f'open {model}', 'click 708 20', 'wait 300'); r = a('monitor'); check('the Monitor tab opens, with nothing connected', r.startswith('monitor nothing'), r); a.picture('monitor-empty')
+    before = a.state; a('key delete', 'key a', 'key left'); check('no key changes the bed from there', '1 model' in a.state and a.state.split('| tool')[0] == before.split('| tool')[0], a.state)
+    p = subprocess.Popen(['/usr/bin/python3', ROOT + '/tests/print-servers.py'], stdout=subprocess.PIPE, text=True)
+    try:
+        port = p.stdout.readline().strip()
+        a(f'server moonraker 127.0.0.1:{port} right', 'wait 2500'); r = a('monitor'); check('shows what the printer is doing, with its camera', r == 'monitor printing boat.gcode 40 % camera true', r); a.picture('monitor')
+        a('click 1030 296', 'wait 800'); r = a('monitor'); check('Pause pauses it', ' paused ' in r, r); a.picture('monitor-paused')
+        a('click 1030 296', 'wait 800'); r = a('monitor'); check('Resume goes on', ' printing ' in r, r)
+        a('click 1108 296', 'wait 300'); r = a('answer no'); check('Stop asks first', r.startswith('Stop the print on moonraker?'), r); a('wait 500'); check("and doesn't without a yes", ' printing ' in a('monitor'), a('monitor'))
+        a('click 1108 296', 'wait 300', 'answer yes', 'wait 900'); r = a('monitor'); check('then stops it', ' idle ' in r, r)
+    finally: p.kill()
+    a('wait 6000'); r = a('monitor'); check('says so when the printer goes away', "didn't answer" in r, r); a.picture('monitor-gone')
+    a('key esc'); check('Esc goes back to the bed', a('monitor').startswith('prepare'), a('monitor')); a.quit()
+
+    print('The list of models')
+    a = App(theme='dark'); a('size 1280 820'); names = lambda: re.findall(r'"([^"]+)": 100', a.state)
+    for n in ('one', 'two'): shutil.copy(model, f'{TMP}/{n}.stl'); a(f'open {TMP}/{n}.stl')
+    a('wait 300', 'twice 1140 110'); a.picture('rename'); a('type Lily', 'key return'); check('a double-click renames a model, and Return keeps it', names() == ['Lily', 'two'], names())
+    a('twice 1140 110', 'type Nope', 'key esc'); check('Esc takes the name back', names() == ['Lily', 'two'], names())
+    a('twice 1140 110', 'type Rose', 'click 640 700'); check('a click elsewhere keeps it', names() == ['Rose', 'two'], names())
+    picked = lambda: [n for n in ('Rose', 'two') if re.search(rf'"{n}": .*selected', a.state)]
+    a('click 1140 110', 'shiftclick 1140 141'); check('⇧ click picks another one too', picked() == ['Rose', 'two'], a.state)
+    a('cmdclick 1140 141'); check('⌘ click lets it go again', picked() == ['Rose'], a.state)
+    a('click 1140 110', 'click 210 150'); s = a('scope model'); check("the settings can be one model's", 'Rose' in s, s); a.picture('model-scope')
+    a('click 1140 141', 'click 34 263'); s = a.state; check('and follow to the next one', 'Change Layer height for two' in s, s)
+    a('click 640 700', 'click 1140 110', 'click 34 263'); s = a.state; check('but not after letting go', 'layerHeight 0.12 (was' in s or 'Changed: layerHeight 0.12' in s, s)
+    a('click 1028 21', 'wait 200'); s = a('list'); check('the printer is in the top bar', 'Ender-3 V2' in s and 'Printer settings…' in s, s); a('key esc')
+    a('menu \\', 'wait 500'); a.picture('panel-hidden'); a('menu \\', 'wait 500'); a.picture('panel-back')
+    a.quit()
+
     print('Developer menu')
     a = App(theme='dark'); a('size 1280 820', f'open {model}')
     check("isn't there without ⌥", a('devmenu off') == 'none'); r = a('devmenu on'); check('is there with it', 'Clear the Cache' in r and 'Reset Preferences' in r, r); a('devmenu off')
@@ -198,12 +252,12 @@ try:
 
     print('Printing by hand')
     a = App(theme='light'); a('size 1280 820', f'open {model}'); out = TMP + '/out.gcode'
-    a('click 34 216'); check('layer height', "Changed: layerHeight 0.12" in a.state, a.state)
-    a('click 244 765'); check('the adhesion pictures', "'adhesion'" in a.state.replace('"', "'"), a.state)
-    a('click 144 602'); check('the Tree picture turns supports on, in one step', "'supports'" in a.state.replace('"', "'") and 'Change 2 Settings' in a.state, a.state)
-    a('drag 46 400 100 400'); check('the infill slider is one step', re.search(r'infill [3-5]\d \(was 15\)', a.state), a.state)
+    a('click 34 263'); check('layer height', "Changed: layerHeight 0.12" in a.state, a.state)
+    a('click 244 800'); check('the adhesion pictures', "'adhesion'" in a.state.replace('"', "'"), a.state)
+    a('click 144 649'); check('the Tree picture turns supports on, in one step', "'supports'" in a.state.replace('"', "'") and 'Change 2 Settings' in a.state, a.state)
+    a('drag 46 447 100 447'); check('the infill slider is one step', re.search(r'infill [3-5]\d \(was 15\)', a.state), a.state)
     a('menu z', 'menu z', 'menu z', 'menu z'); check('undo takes settings back', 'changed []' in a.state, a.state)
-    a('scope model', 'click 34 216'); s = a.state
+    a('scope model', 'click 34 263'); s = a.state
     check('a setting for this model only', 'its own settings: layerHeight=0.12' in s and 'changed []' in s and 'Change Layer height for mushroom' in s, s); a.picture('model-settings')
     a('scope print', 'menu z')
     a('menu r')
@@ -220,7 +274,7 @@ try:
     a('menu e'); check('the export window', 'dialog export' in a.state, a.state); a.picture('export')
     r = a(f'export {out}'); lines, top, moves = gcode(out)
     check('saves G-code the printer understands', 'Saved' in r and lines[0] == ';FLAVOR:Marlin' and 'thumbnail begin 200x200' in '\n'.join(lines[:20]) and 70 < top <= 80.1 and moves > 100000, f'{r} {lines[:3]} {top} {moves}')
-    a('key tab', 'click 34 216'); check('a change makes it outdated', 'mode prepare' in a.state and 'up to date' not in a.state, a.state)
+    a('key tab', 'click 34 263'); check('a change makes it outdated', 'mode prepare' in a.state and 'up to date' not in a.state, a.state)
     a('menu shift+s', 'type Mine', 'key return'); check('saves a profile', 'Profile: Mine' in a.state and 'changed []' in a.state, a.state)
     home = a.home; a.quit()
     a = App(home=home); a('size 1280 820'); check('remembers the profile and the bed after a restart', 'Profile: Mine' in a.state and '1 model:' in a.state, a.state)
@@ -239,13 +293,13 @@ try:
     a('menu shift+g'); s = a.state; check('splits the cap from the stem', '2 models' in s and 'mushroom 1' in s and 'mushroom 2' in s and 'undo takes back: Split' in s, s)
     a('menu g'); s = a.state; check('merges them again', '1 model:' in s and 'undo takes back: Merge' in s and 'support blockers: x' in s, s)
     a('menu r'); a('sliced'); a('key shift+down', 'key shift+down', 'key shift+down', 'key shift+down', 'key shift+down')
-    a('click 1243 526'); a('sliced'); s = a.state
+    a('click 1243 474'); a('sliced'); s = a.state
     check('a pause before the layer shown, sliced again', 'Pause at ' in s and 'layers 1-300' in s and 'Sliced, up to date' in s, s); a.picture('pause')
-    a('key shift+down', 'key shift+down', 'key shift+down', 'key shift+down', 'key shift+down', 'click 1243 555'); a('sliced'); s = a.state
+    a('key shift+down', 'key shift+down', 'key shift+down', 'key shift+down', 'key shift+down', 'click 1243 504'); a('sliced'); s = a.state
     check('and a filament change lower down', 'Filament change at ' in s and 'Pause at ' in s, s)
     out = TMP + '/pauses.gcode'; a(f'export {out}'); text = open(out).read()
     check('the G-code parks and pauses, and asks for new filament', text.count('\nM125') == 1 and text.count('\nM600') == 1 and 'M117 Change filament at ' in text and text.index('M600') < text.index('M125'), [l for l in text.split('\n') if l.startswith(('M125', 'M600', 'M117'))])
-    a('click 1243 555'); a('sliced'); check('a second click takes it away', 'Filament change' not in a.state and 'Pause at' in a.state, a.state)
+    a('click 1243 504'); a('sliced'); check('a second click takes it away', 'Filament change' not in a.state and 'Pause at' in a.state, a.state)
     home = a.home; a.quit()
     a = App(home=home); a('size 1280 820'); s = a.state
     check('the bed is there again after a restart', '1 model:' in s and 'support blockers: x' in s and 'Pause at ' in s and 'undo takes back' not in s, s)
@@ -267,6 +321,8 @@ try:
         subprocess.run(['hdiutil', 'attach', '-quiet', image], check=True, stderr=subprocess.DEVNULL); a('wait 1000')
         check('sees a card that goes in', card in a('cards'), a('cards'))
         a('menu r'); a('sliced'); a.picture('card')
+        a('click 1238 779'); check('the arrow next to it has the other ways to save', a('list') == 'Save to disk…, Check and export…', a('list')); a.picture('save-menu')
+        a('pick Check and export…'); check('one of them opens the export window', 'dialog export' in a.state, a.state); a('dialog none')
         r = a(f'tocard {card}'); files = [f for f in os.listdir(f'/Volumes/{card}') if f.endswith('.gcode')]
         check('saves on it, with nothing else left there', r == f'Saved to {card}' and len(files) == 1 and not files[0].startswith('._'), f'{r} {files}'); a.picture('card-saved')
         r = a(f'tocard {card}'); check('asks before replacing', 'Replace it?' in r, r); a('answer no', 'wait 200')

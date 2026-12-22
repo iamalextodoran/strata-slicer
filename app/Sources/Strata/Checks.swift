@@ -44,6 +44,12 @@ final class PretendAnthropic: ChatTransport, @unchecked Sendable {
         switch a.first {
         case "open": m.open(a.dropFirst().map { URL(filePath: $0) }); repeat { await rest(20) } while m.opening > 0; await rest(400)
         case "click": mouse(.leftMouseDown, n(1), n(2), clicks: a.count > 3 ? Int(a[3])! : 1); await rest(30); mouse(.leftMouseUp, n(1), n(2)); await rest(400)
+        case "shiftclick", "cmdclick":
+            let k: NSEvent.ModifierFlags = a[0] == "cmdclick" ? .command : .shift
+            mouse(.leftMouseDown, n(1), n(2), k); await rest(30); mouse(.leftMouseUp, n(1), n(2), k); await rest(400)
+        case "twice":                                               // a double-click
+            for k in 1...2 { mouse(.leftMouseDown, n(1), n(2), clicks: k); await rest(30); mouse(.leftMouseUp, n(1), n(2), clicks: k); await rest(60) }
+            await rest(300)
         case "drag", "right", "optdrag":                            // optdrag: holding ⌥
             let r = a[0] == "right", steps = 20, k: NSEvent.ModifierFlags = a[0] == "optdrag" ? .option : []
             mouse(r ? .rightMouseDown : .leftMouseDown, n(1), n(2), k)
@@ -107,6 +113,13 @@ final class PretendAnthropic: ChatTransport, @unchecked Sendable {
             while CACurrentMediaTime() - start < 3 { m.layers = 0...Int((sin((CACurrentMediaTime() - start) * 2) * 0.5 + 0.5) * Double(d.layers.count - 1)); await rest(2); let t = CACurrentMediaTime(); worst = max(worst, t - last); last = t }
             return "\(Int(Double(s.framesDrawn - before) / (CACurrentMediaTime() - start))) frames per second, longest wait on the main thread \(Int(worst * 1000)) ms"
         case "export": guard let s = m.slicing.last else { return "nothing sliced" }; m.export(s, to: URL(filePath: a.dropFirst().joined(separator: " "))); await rest(400); return m.message?.text ?? "no message"
+        case "list": return DropdownList.shared.items.map { $0.map(\.title).joined(separator: ", ") } ?? "closed"      // what the open menu has
+        case "pick": guard let i = DropdownList.shared.items?.first(where: { $0.title == a.dropFirst().joined(separator: " ") }) else { return "not there" }; DropdownList.shared.close(); i.run(); await rest(400)
+        case "lesson": m.learn.go(Int(a[1])!, Int(a[2])!); return "\(Lesson.all.count) lessons, \(Lesson.all[m.learn.lesson].steps.count) steps"
+        case "tab": m.mode = a[1] == "monitor" ? .monitor : .prepare; await rest(400); return "\(m.mode)"
+        case "monitor": let s = m.monitor.status; return "\(m.mode) \(m.monitor.trouble ?? s.map { "\($0.state) \($0.file ?? "-") \(Int(($0.progress ?? 0) * 100)) %" } ?? "nothing") camera \(m.monitor.camera != nil)"
+        case "nozzles": var p = m.workspace.printer; p.nozzles = a.dropFirst().map { Double($0)! }; return m.attempt { try m.workspace.savePrinter(p) } ? p.nozzles.map { short($0) }.joined(separator: " ") : "refused"
+        case "shortcuts": return Shortcuts.missing.isEmpty ? "all there" : Shortcuts.missing.joined(separator: ", ")
         case "cards": return m.cards.isEmpty ? "none" : m.cards.map(\.name).joined(separator: ", ")
         case "tocard": guard let c = m.cards.first(where: { $0.name == a[1] }) else { return "no card" }; m.save(to: c); await rest(600); return m.question?.text ?? m.message?.text ?? "no message"
         case "eject": guard let c = m.cards.first(where: { $0.name == a[1] }) else { return "no card" }; m.eject(c); for _ in 0..<100 where m.message?.text.hasPrefix("Ejecting") != false { await rest(100) }; return m.message?.text ?? "no message"
@@ -156,7 +169,7 @@ final class PretendAnthropic: ChatTransport, @unchecked Sendable {
             if a.count > 1, a[1] == "check" { m.updater.check(byHand: true); await rest(50) }
             if a.count > 1, a[1] == "restart" { m.updater.restart(); return "restarting" }
             return "\(m.updater.status)"
-        case "dialog": m.dialog = a[1] == "none" ? nil : [AppModel.Dialog.update, .licenses, .bug, .server, .export, .calibrate, .printer].first { "\($0)" == a[1] }; await rest(300); return "\(m.dialog.map { "\($0)" } ?? "none")"
+        case "dialog": m.dialog = a[1] == "none" ? nil : [AppModel.Dialog.update, .licenses, .bug, .server, .export, .calibrate, .printer, .learn, .about].first { "\($0)" == a[1] }; await rest(300); return "\(m.dialog.map { "\($0)" } ?? "none")"
         case "report": return BugReport.facts(m).replacingOccurrences(of: "\n", with: " | ")
         case "play": if a.count > 1 { m.playSpeed = Double(a[1])! }; m.togglePlay(); await rest(50); return "playing \(m.playing)"
         case "playhead": return m.shownTime.map { "\(Int($0.now)) of \(Int($0.total))" } ?? "no timeline"

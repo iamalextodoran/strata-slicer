@@ -61,7 +61,7 @@ extension AppModel {
     func askToClearCache() {
         Task {
             guard await ask("Clear the cache?\n\nThis empties Open Recent and deletes Strata's own copies of those models. Your files, the bed, settings, printers and profiles stay.", yes: "Clear", who: "Strata") else { return }
-            tools.kept.forgetAll()
+            forgetRecents()
             URLCache.shared.removeAllCachedResponses()
             tell("The cache is empty.")
         }

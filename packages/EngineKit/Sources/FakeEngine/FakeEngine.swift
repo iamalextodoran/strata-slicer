@@ -80,7 +80,7 @@ public actor FakeEngine: SlicingEngine {
                     code += p.headGcode.map { fill($0, tool: h, previous: head) } + ["T\(h)", "M109 S\(SettingValue.number(job.materials[h].temp)) T\(h)"]
                     head = h
                 }
-                let i = width / 2, e = width * height / filamentArea
+                let width = p.nozzle(head: h) * 1.125, i = width / 2, e = width * height / filamentArea
                 let corners = [(box.min.x + i, box.min.y + i), (box.max.x - i, box.min.y + i), (box.max.x - i, box.max.y - i), (box.min.x + i, box.max.y - i), (box.min.x + i, box.min.y + i)]
                 for (k, c) in corners.enumerated() {
                     let d = k == 0 ? 0 : hypot(c.0 - corners[k - 1].0, c.1 - corners[k - 1].1)

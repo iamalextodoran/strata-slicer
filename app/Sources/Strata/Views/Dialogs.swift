@@ -29,10 +29,13 @@ struct Dialogs: View {
         ZStack {
             switch model.dialog {
             case .export: if let s = model.slicing.last { ExportDialog(model: model, s: s) }
-            case .printer: PrinterDialog(model: model, draft: model.workspace.printer)
+            case .printer: PrinterDialog(model: model, draft: model.workspace.printer, page: model.printerPage)
             case .saveProfile: SaveProfileDialog(model: model)
             case .update: UpdateDialog(model: model)
             case .licenses: LicensesDialog(model: model)
+            case .shortcuts: ShortcutsDialog(model: model)
+            case .learn: LearnView(model: model)
+            case .about: AboutDialog(model: model)
             case .bug: BugDialog(model: model)
             case .server: ServerDialog(model: model, draft: model.editedServer)
             case .calibrate: CalibrationDialog(model: model)
@@ -144,15 +147,15 @@ struct SaveProfileDialog: View {
 struct PrinterDialog: View {
     let model: AppModel
     @State var draft: Printer
-    @State private var page = 0
+    @State var page = 0
     var body: some View {
         let origin = model.workspace.library.origin(printer: draft.name), saved = model.workspace.printer
         DialogFrame(icon: .printer, title: saved.name, width: 560, close: { model.dialog = nil }) {
             VStack(alignment: .leading, spacing: 12) {
-                Segments(all: [(0, "Size and limits"), (1, "Start G-code"), (2, "End G-code"), (3, "Pause G-code")], picked: page, wide: true) { page = $0 }
+                Segments(all: [(0, "Size and limits"), (1, "Nozzles"), (2, "Start G-code"), (3, "End G-code"), (4, "Pause G-code")], picked: page, wide: true) { page = $0 }
                 if page == 0 {
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 20), GridItem(.flexible())], spacing: 8) {
-                        ForEach(Printer.settings) { s in
+                        ForEach(Printer.settings.filter { $0.id != "nozzle" }) { s in
                             HStack {
                                 Text(s.label).font(.system(size: 12)).foregroundStyle(Color.muted).lineLimit(1)
                                 Spacer()
@@ -161,16 +164,16 @@ struct PrinterDialog: View {
                             .help(s.help)
                         }
                     }
-                } else {
-                    Code(lines: page == 1 ? $draft.startGcode : page == 2 ? $draft.endGcode : $draft.pauseGcode).id(page)
-                    if page == 3 {
+                } else if page == 1 { NozzlePage(draft: $draft) } else {
+                    Code(lines: page == 2 ? $draft.startGcode : page == 3 ? $draft.endGcode : $draft.pauseGcode).id(page)
+                    if page == 4 {
                         HStack(spacing: 10) {
                             Text("Pressure advance command").font(.system(size: 12)).foregroundStyle(Color.muted)
                             TextBox(label: "Pressure advance command", text: draft.advanceGcode ?? "", hint: "M900 K{advance}", height: 28, live: { draft.advanceGcode = $0.trimmingCharacters(in: .whitespaces) }, commit: { draft.advanceGcode = $0.trimmingCharacters(in: .whitespaces) })
                         }
                         .help("Marlin: M900 K{advance}. Klipper: SET_PRESSURE_ADVANCE ADVANCE={advance}. Empty if the printer doesn't know it.")
                     }
-                    Text("Use {temp}, {bed_temp}, {first_layer_temp} and {first_layer_bed_temp} for the temperatures.\(page == 2 ? " {end_z} is 10 mm above the print, or the top of the printer." : "")").font(.system(size: 11)).foregroundStyle(Color.muted)
+                    Text("Use {temp}, {bed_temp}, {first_layer_temp} and {first_layer_bed_temp} for the temperatures.\(page == 3 ? " {end_z} is 10 mm above the print, or the top of the printer." : "")").font(.system(size: 11)).foregroundStyle(Color.muted)
                 }
             }
             .padding(16).frame(minHeight: 250, alignment: .top)
@@ -207,4 +210,37 @@ struct PrinterDialog: View {
         }
         func sizeThatFits(_ p: ProposedViewSize, nsView: NSScrollView, context: Context) -> CGSize? { CGSize(width: p.width ?? 500, height: 230) }
     }
+}
+
+/// How many heads the printer has, and the nozzle in each.
+private struct NozzlePage: View {
+    @Binding var draft: Printer
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Text("Heads").font(.system(size: 12, weight: .medium))
+                Text(draft.heads == 1 ? "One nozzle" : "Each with its own filament").font(.system(size: 12)).foregroundStyle(Color.muted)
+                Spacer()
+                StrataButton(icon: .minus, height: 26, help: "One head less") { draft.nozzles = draft.nozzles.dropLast() }.disabled(draft.heads < 2)
+                Text("\(draft.heads)").font(.system(size: 13, weight: .semibold)).monospacedDigit().frame(width: 22)
+                StrataButton(icon: .add, height: 26, help: "One head more") { draft.nozzles += [draft.nozzles.last ?? 0.4] }.disabled(draft.heads > 15)
+            }
+            Color.line.frame(height: 1)
+            ScrollView {
+                VStack(spacing: 8) {
+                    ForEach(0..<max(1, draft.heads), id: \.self) { i in
+                        HStack(spacing: 10) {
+                            Text(draft.heads == 1 ? "Nozzle size" : "Head \(i + 1)").font(.system(size: 12)).foregroundStyle(Color.muted).frame(width: 74, alignment: .leading)
+                            Segments(all: [0.2, 0.4, 0.6, 0.8].map { ($0, short($0)) }, picked: draft.nozzle(head: i), wide: true) { set(i, $0) }
+                            NumberField(label: "Nozzle \(i + 1)", value: draft.nozzle(head: i), unit: "mm") { if (0.1...2).contains($0) { set(i, $0) } }.frame(width: 84)
+                        }
+                    }
+                }
+            }
+            .scrollBounceBehavior(.basedOnSize).frame(height: min(230, CGFloat(max(1, draft.heads)) * 38))
+            Text(draft.heads == 1 ? "Layers get thinner by themselves if they're too thick for a smaller nozzle." : "Only count heads the printer really has. Mixed sizes can leave marks on the prime tower, so try a small print first.")
+                .font(.system(size: 11)).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+    private func set(_ i: Int, _ v: Double) { var all = draft.nozzles; all[i] = v; draft.nozzles = all }
 }

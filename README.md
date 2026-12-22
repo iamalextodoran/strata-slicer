@@ -31,8 +31,8 @@ quit, or right away with **Restart to update**. Never during a slice. **Strata S
 2. Drop an STL, 3MF or OBJ on the window.
 3. **Suggest** (⌘K) shows three ways to print it for a goal (balanced, strong, looks or fast), with real times and grams. **Use this** sets
    everything in one step, and ⌘Z takes it back.
-4. **Slice** (⌘R), look through the layers, then **Save to** your SD card (⇧⌘E) and **Eject**. The button shows up when a card or USB
-   stick is in the Mac. **Export G-code** (⌘E) saves anywhere else.
+4. **Slice** (⌘R), look through the layers, then **Save to** your SD card (⇧⌘E) and **Eject**. Without a card or USB
+   stick in the Mac, the button saves to disk. The arrow next to it has the other ways, and so does **Export G-code** (⌘E).
 
 ### A new filament
 
@@ -50,12 +50,20 @@ around them. Cut a piece again if it's still too big.
 then has **Send**, and **Send and print**, which asks first. A file with the same name on the printer is replaced. Keys stay in
 your Mac's Keychain. AI apps can't send anything to a printer.
 
+**Monitor**, next to Preview, then shows what the printer is doing: its camera if it has one, the time left, the layer and the
+temperatures, with Pause and Stop. A printer that only prints from a card can't be watched.
+
 ### Several heads
 
-On a tool changer like the Flashforge Creator 5 Pro, a row of heads shows under the printer. Click one to load a filament and
+On a tool changer like the Flashforge Creator 5 Pro, a row of heads shows under the filament. Click one to load a filament and
 pick the color it shows in. Pick models and press 1 to 4 to print them with that head, or paint parts of a model with **Paint**
 (P). Slices then show each filament in its color, with the grams of each. ABS, ASA and PA-CF warm the Creator's chamber to
 60 °C on their own, and **PLA 0.2 Fast** uses its full speed with PLA High Speed.
+
+### Another nozzle
+
+Printer menu > **Nozzles…** sets the size, and how many heads there are if the printer has several. Each can be different.
+Layers that are too thick for a smaller nozzle are made thinner.
 
 ## Let an AI drive it
 
@@ -71,6 +79,8 @@ platform.claude.com. The key stays in your Mac's Keychain and only goes to Anthr
 tools and limits, and changes things only while AI control is on.
 
 ## Keys
+
+Press **?** in Strata for all of them, and **H** for short animated tutorials.
 
 | | |
 |---|---|

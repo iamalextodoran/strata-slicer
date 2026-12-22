@@ -1,7 +1,7 @@
 import Foundation
 
 /// A printer that takes prints over the network, through the program that runs it. Its key is kept apart, in the Keychain.
-public struct PrintServer: Codable, Sendable, Equatable, Identifiable {
+public struct PrintServer: Codable, Sendable, Hashable, Identifiable {
     public enum Kind: String, Codable, Sendable, CaseIterable {
         case octoPrint, moonraker, prusaLink
         public var title: String { switch self { case .octoPrint: "OctoPrint"; case .moonraker: "Klipper"; case .prusaLink: "PrusaLink" } }
@@ -95,7 +95,7 @@ public struct PrintSender: Sendable {
 
     private var notIt: Refusal { Refusal("Something answered at \(server.address), but it isn't \(server.kind.title).") }
 
-    private func request(_ path: String, timeout: Double = 10) throws -> URLRequest {
+    func request(_ path: String, timeout: Double = 10) throws -> URLRequest {
         var r = URLRequest(url: try server.url(path), cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
         r.setValue("application/json", forHTTPHeaderField: "Accept")
         if let secret, server.kind != .prusaLink {
@@ -105,10 +105,10 @@ public struct PrintSender: Sendable {
         return r
     }
 
-    private func json(_ path: String) async throws -> [String: Any] {
+    func json(_ path: String) async throws -> [String: Any] {
         Self.object(try await answer(request(path)))
     }
-    private static func object(_ d: Data) -> [String: Any] { (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] ?? [:] }
+    static func object(_ d: Data) -> [String: Any] { (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] ?? [:] }
 
     /// The first storage that can be written to: a USB stick in the printer, or the Raspberry Pi's own.
     private func firstStorage() async throws -> String {
@@ -117,8 +117,11 @@ public struct PrintSender: Sendable {
         return path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
     }
 
-    private func answer(_ r: URLRequest, sending file: URL? = nil, _ progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> Data {
-        let session = URLSession(configuration: .ephemeral)
+    /// `conflict`: what error 409 means for this request. `within`: the most seconds the whole answer may take.
+    func answer(_ r: URLRequest, sending file: URL? = nil, conflict: String? = nil, within: Double? = nil, _ progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> Data {
+        let how = URLSessionConfiguration.ephemeral
+        if let within { how.timeoutIntervalForResource = within }
+        let session = URLSession(configuration: how)
         defer { session.finishTasksAndInvalidate() }
         let d = Delegate(user: server.user, password: server.kind == .prusaLink ? secret : nil, progress: progress), data: Data, response: URLResponse
         do {
@@ -130,7 +133,7 @@ public struct PrintSender: Sendable {
         case 200..<300: return data
         case 300..<400: throw Refusal("\(server.title) points to another address. Type that one instead.")
         case 401, 403: throw Refusal("\(server.title) refused the \(server.kind == .prusaLink ? "user name or password" : "API key").")
-        case 409: throw Refusal("\(server.title) is busy, or is printing a file with this name.")
+        case 409: throw Refusal(conflict ?? "\(server.title) is busy, or is printing a file with this name.")
         case 413, 507: throw Refusal("\(server.title) has no room for this file.")
         default: throw Refusal("\(server.title) answered with error \(status).")
         }

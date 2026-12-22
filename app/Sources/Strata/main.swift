@@ -116,7 +116,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             item("Erase Everything and Restart…") { [unowned self] in model.askToReset(.everything) },
         ])]
         menu("Strata Slicer", [
-            plain("About Strata Slicer", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
+            item("About Strata Slicer") { [unowned self] in model.dialog = .about },
             item("Check for Updates…", can: { [unowned self] in !model.updater.isBusy }) { [unowned self] in model.updater.check(byHand: true) },
             item("Check for Updates Daily", on: { [unowned self] in model.preferences.checksUpdates }) { [unowned self] in model.preferences.checksUpdates.toggle() }, line(),
             item("Connect an AI…") { [unowned self] in model.showsConnect = true }] + developerItems + [line(),
@@ -163,6 +163,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         menu("View", [Camera.Preset.home, .front, .left, .right, .back, .top, .bottom].enumerated().map { n, p in item("\(p.rawValue.capitalized)", "\(n)") { [unowned self] in model.show(p) } } + [
             line(), item("Zoom to Fit", "9") { [unowned self] in model.fit() }, item("Zoom to Selection", "8", can: picked) { [unowned self] in model.fit(w().scene.selection.sorted()) },
             line(), item("Prepare or Preview", can: { [unowned self] in model.drawing != nil }) { [unowned self] in model.mode = model.mode == .prepare ? .preview : .prepare },
+            item("Monitor", on: { [unowned self] in model.mode == .monitor }) { [unowned self] in model.mode = model.mode == .monitor ? .prepare : .monitor },
             item("Show or Hide Settings", "\\") { [unowned self] in model.preferences.showsSettings.toggle() },
             line(), plain("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]),
         ])
@@ -175,6 +176,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         NSApp.windowsMenu = bar.items.last?.submenu
         menu("Help", [
             item("Strata Slicer Help") { NSWorkspace.shared.open(URL(string: "https://github.com/\(UpdateFeed.source)#readme")!) },
+            item("Learn Strata") { [unowned self] in model.learn.go(0); model.dialog = .learn },
+            item("Keyboard Shortcuts", "/") { [unowned self] in model.dialog = model.dialog == .shortcuts ? nil : .shortcuts },
             item("Welcome to Strata") { [unowned self] in model.startOnboarding() },
             item("Show Tips Again") { [unowned self] in model.showTipsAgain() },
             item("Report a Bug…") { [unowned self] in model.dialog = .bug }, line(),
@@ -212,6 +215,13 @@ final class MainWindow: NSWindow {
     private var lights: [Any] = []
     private var placing = false
     override var canBecomeKey: Bool { true }
+
+    /// The keys held at the last click. Not what the keyboard says by the time a button acts.
+    static private(set) var clickKeys: NSEvent.ModifierFlags = []
+    override func sendEvent(_ e: NSEvent) {
+        if e.type == .leftMouseDown { Self.clickKeys = e.modifierFlags }
+        super.sendEvent(e)
+    }
 
     /// The number field that's being typed in.
     static var typing: NSTextView? { NSApp.windows.lazy.compactMap { ($0 as? MainWindow)?.firstResponder as? NSTextView }.first }

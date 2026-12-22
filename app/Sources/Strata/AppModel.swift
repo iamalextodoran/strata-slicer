@@ -61,6 +61,8 @@ final class AppModel: AppSide {
     var boxKind: SupportBox = .blocker
     /// The settings panel shows the selected models' own settings instead of the print's. Off again when the selection changes.
     var settingsForSelection = false
+    /// The model whose name is being typed in the list.
+    var renaming: Int?
     @ObservationIgnored private var lastSelection: Set<Int> = []
     var showsConnect = false
     /// The welcome, while it shows. See Onboarding.swift.
@@ -83,7 +85,7 @@ final class AppModel: AppSide {
     private(set) var problems: [Problem] = []
     // MARK: the print
 
-    enum Mode { case prepare, preview }
+    enum Mode { case prepare, preview, monitor }
     var mode = Mode.prepare { didSet { if mode != oldValue { tool = nil; hoverPart = nil; hoverSide = nil; stopPlaying() } } }
     /// The settings as they are now. A copy, so that dragging a model doesn't make the settings panel work.
     private(set) var now: PrintNow
@@ -108,8 +110,11 @@ final class AppModel: AppSide {
     var showsTravel = false
     /// Goes up when the search box should get the keyboard.
     var searches = 0
-    enum Dialog { case export, printer, saveProfile, update, licenses, bug, server, calibrate }
-    var dialog: Dialog?
+    enum Dialog { case export, printer, saveProfile, update, licenses, bug, server, calibrate, shortcuts, learn, about }
+    var dialog: Dialog? { didSet { if dialog != .printer { printerPage = 0 } } }
+    /// What the printer window opens on: 1 is the nozzles.
+    var printerPage = 0
+    let learn = LearnState(), monitor = Monitor()
     /// SD cards and USB sticks that are in the Mac. See Sending.swift.
     var cards: [MemoryCard] = []
     var savingToCard = false
@@ -214,10 +219,11 @@ final class AppModel: AppSide {
         withObservationTracking { _ = workspace.scene; _ = workspace.library; _ = slicing.last?.id } onChange: { [weak self] in Task { @MainActor in self?.watchPrint() } }
         let new = PrintNow(workspace)
         if new != now { now = new; if preferences.setup != new.profile { preferences.setup = new.profile } }
-        if workspace.scene.selection != lastSelection { lastSelection = workspace.scene.selection; if settingsForSelection { settingsForSelection = false } }
+        if workspace.scene.selection != lastSelection { lastSelection = workspace.scene.selection; if lastSelection.isEmpty { settingsForSelection = false } }
         guard !workspace.isDragging else { if sliceIsCurrent { sliceIsCurrent = false }; return }
         let current = slicing.isCurrent
         if current != sliceIsCurrent { sliceIsCurrent = current }
+        slicing.followNames()
     }
 
     /// A finished slice opens in the preview, no matter who started it.
@@ -346,6 +352,11 @@ final class AppModel: AppSide {
         let ms = scopedModels
         if !ms.isEmpty { attempt { try workspace.setModelSettings([id: nil], on: ms.map(\.id)) } } else { attempt { try workspace.reset([id]) } }
     }
+    /// Everything the selected models have of their own, back to the print's.
+    func resetModelSettings() {
+        let ms = scopedModels, own = Set(ms.flatMap { $0.settings.changed.keys })
+        if !own.isEmpty { attempt { try workspace.setModelSettings(Dictionary(uniqueKeysWithValues: own.map { ($0, SettingValue?.none) }), on: ms.map(\.id)) } }
+    }
     /// The selected models, while the settings panel shows their own settings.
     var scopedModels: [Model] { settingsForSelection && mode == .prepare ? workspace.scene.selection.sorted().compactMap { workspace.scene[$0] } : [] }
     /// What the settings panel shows: the print's settings, or the first selected model's, with its own values as the changed ones.
@@ -457,6 +468,17 @@ final class AppModel: AppSide {
                 do { let read = try await ToolRunner.read([f]); models += read; tools.kept.remember(f, read) } catch { wrong.append(error.localizedDescription) }
             }
             place(models, wrong)
+        }
+    }
+    /// Counts up when recent files are taken off the list, so the start card shows it.
+    private(set) var recentsCleared = 0
+    func forget(_ r: Kept.Recent) { tools.kept.forget(r.path); recentsCleared += 1 }
+    func forgetRecents() { tools.kept.forgetAll(); recentsCleared += 1 }
+    func askToForgetRecents() {
+        let n = tools.kept.recents.count
+        Task {
+            guard await ask("Clear \(n == 1 ? "the recent file" : "all \(n) recent files")?\n\nStrata's own copies are deleted. Your files stay where they are.", yes: "Clear all", who: "Strata") else { return }
+            forgetRecents()
         }
     }
     func open(_ r: Kept.Recent) {

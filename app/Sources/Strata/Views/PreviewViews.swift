@@ -23,12 +23,8 @@ struct SliceCard: View {
                         else { ForEach(r.warnings, id: \.self) { w in HStack(alignment: .top, spacing: 7) { IconView(.warning, size: 13).foregroundStyle(Color.accentText); Text(w).font(.system(size: 11)).lineLimit(5).fixedSize(horizontal: false, vertical: true) }.help(w) } }
                     }
                     if current {
-                        let card = model.cards.first
-                        if let card { StrataButton("Save to \(card.name)", icon: .save, kind: .primary, height: 34, help: "Save to \(card.name)  ⇧⌘E") { model.save(to: card) }.wide().disabled(model.savingToCard) }
-                        HStack(spacing: 8) {
-                            if model.mode == .prepare { StrataButton("Preview", icon: .eye, height: 34) { model.mode = .preview }.wide() }
-                            StrataButton("Export", icon: .export, kind: card == nil ? .primary : .secondary, height: 34, help: "Export G-code  ⌘E") { model.showExport() }.wide()
-                        }
+                        SaveButtons(model: model)
+                        if model.mode == .prepare { StrataButton("Preview", icon: .eye, height: 34) { model.mode = .preview }.wide() }
                     } else {
                         StrataButton(s.last == nil ? "Slice" : "Slice again", icon: .slice, kind: .primary, height: 34, help: "Slice  ⌘R") { model.slice() }.wide().disabled(empty)
                     }
@@ -54,8 +50,11 @@ struct SliceCard: View {
                     }
                     .font(.system(size: 11))
                 }
-                row(.cost, "Cost", prices.text(c.total)).help("Filament \(prices.text(c.filament)), electricity \(prices.text(c.electricity))")
                 row(.layers, "Layers", "\(r.layers.count)")
+                Color.line.frame(height: 1).padding(.vertical, 2)
+                row(.material, "Filament cost", prices.text(c.filament))
+                row(.fast, "Electricity", prices.text(c.electricity)).help("\(short(r.printTime / 3600 * prices.watts / 1000, digits: 2)) kWh")
+                row(.cost, "Total", prices.text(c.total), big: true)
             }
         }
         private func row(_ i: Icon, _ title: String, _ value: String, big: Bool = false) -> some View {
@@ -68,7 +67,39 @@ extension StrataButton {
     /// As wide as there's room for.
     func wide() -> some View { frame(maxWidth: .infinity).environment(\.wideButton, true) }
 }
-extension EnvironmentValues { @Entry var wideButton = false }
+extension EnvironmentValues {
+    @Entry var wideButton = false
+    /// The side where a button touches another one in its group.
+    @Entry var joinedEdge: HorizontalEdge?
+    /// Buttons in something rounder than a card follow its corners: its radius less the space around the button.
+    @Entry var buttonRadius: CGFloat = 8
+}
+
+/// Saves to the card that's in the Mac, or to disk without one. The arrow has the other places.
+struct SaveButtons: View {
+    let model: AppModel
+    @State private var frame = CGRect.zero
+    var body: some View {
+        let card = model.cards.first
+        HStack(spacing: 1) {
+            Group {
+                if let card { StrataButton("Save to \(card.name)", icon: .save, kind: .primary, height: 34, help: "Save to \(card.name)  ⇧⌘E") { model.save(to: card) }.wide() }
+                else { StrataButton("Save to disk", icon: .save, kind: .primary, height: 34, help: "Choose where to save the G-code") { model.chooseExport() }.wide() }
+            }
+            .environment(\.joinedEdge, .trailing)
+            StrataButton(icon: .down, kind: .primary, height: 34, help: "More ways to save") { DropdownList.shared.show(others(), under: frame) }
+                .environment(\.joinedEdge, .leading)
+        }
+        .disabled(model.savingToCard)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
+    }
+    private func others() -> [DropdownList.Item] {
+        var items = model.cards.dropFirst().enumerated().map { i, c in DropdownList.Item(id: i, title: "Save to \(c.name)", icon: .save) { model.save(to: c) } }
+        if !model.cards.isEmpty { items.append(.init(id: 100, title: "Save to disk…", icon: .open) { model.chooseExport() }) }
+        items.append(.init(id: 101, title: model.preferences.servers.isEmpty ? "Check and export…" : "Export or send…", icon: .export) { model.showExport() })
+        return items
+    }
+}
 
 /// What the colors mean. Click a kind of line to hide it.
 struct Legend: View {

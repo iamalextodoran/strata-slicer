@@ -379,6 +379,24 @@ struct ControlTests {
         #expect(abs(r.filamentLengths.reduce(0, +) - r.filamentLength) < r.filamentLength * 0.01)
     }
 
+    @Test("Every head's own nozzle size decides its lines and the thickest layer", arguments: TestEngine.all)
+    func nozzleSizes(_ which: TestEngine) async throws {
+        var j = job([cube(x: 40, y: 100), { var b = cube(x: 140, y: 100); b.head = 1; return b }()])
+        j.printer.nozzles = [0.4, 0.8]; j.materials.append(.test); j.tower = SIMD2(90, 160)
+        #expect(j.printer.heads == 2 && j.problems.isEmpty, "\(j.problems)")
+        let r = try await which.make().result(of: j)
+        r.path.withPoints { p in
+            func width(_ tool: Int) -> Float { let w = p.filter { $0.extrudes && $0.feature == Feature.outerWall.rawValue && Int($0.tool) == tool && $0.z > 1 }.map { Float($0.width) / 1000 }; return w.reduce(0, +) / Float(max(1, w.count)) }
+            #expect((0.38...0.5).contains(width(0)) && (0.76...1).contains(width(1)), "\(width(0)) and \(width(1))")
+        }
+        j.printer.nozzles = [0.4, 0.2]
+        #expect(j.problems.contains { $0.contains("0.16 mm with a 0.2 mm nozzle") }, "\(j.problems)")
+        j.objects[1].head = 0; #expect(j.problems.isEmpty, "a nozzle that nothing prints with doesn't matter: \(j.problems)")
+        let kept = try JSONDecoder().decode(Printer.self, from: JSONEncoder().encode(j.printer)); #expect(kept == j.printer && kept.nozzle(head: 1) == 0.2)
+        j.printer.nozzles = [0.4, 0.4]; #expect(j.printer.moreNozzles.isEmpty)
+        j.printer.moreNozzles = [9]; #expect(!j.problems.isEmpty)
+    }
+
     @Test("Prints painted triangles with their head", arguments: TestEngine.all)
     func painting(_ which: TestEngine) async throws {
         let engine = which.make()

@@ -28,14 +28,18 @@ struct SettingsPanel: View {
     let model: AppModel
     @State private var search = ""
     var body: some View {
-        let expert = model.preferences.expert
+        let expert = model.preferences.expert, scoped = !model.scopedModels.isEmpty
         VStack(spacing: 0) {
-            ProfileBar(model: model).padding(10)
-            HStack(spacing: 6) {
+            // hidden, not gone, so the buttons below stay where they are
+            ProfileBar(model: model).opacity(scoped ? 0 : 1).allowsHitTesting(!scoped).accessibilityHidden(scoped)
+                .overlay { if scoped { ModelBar(model: model) } }
+                .padding(10)
+            Color.line.frame(height: 1)
+            VStack(spacing: 6) {
+                ScopeRow(model: model)
                 Segments(all: [(false, "Simple"), (true, "Expert")], picked: expert, wide: true) { model.preferences.expert = $0 }
-                ScopeMenu(model: model).frame(width: 112)
             }
-            .padding(.horizontal, 10).padding(.bottom, 10)
+            .padding(10)
             if expert {
                 TextBox(label: "Search settings", text: search, hint: "Search settings   /", icon: .search, live: { search = $0 }).padding(.horizontal, 10).padding(.bottom, 10).id("search\(model.searches)")
                     .background(SearchFocus(count: model.searches))
@@ -43,7 +47,8 @@ struct SettingsPanel: View {
             Color.line.frame(height: 1)
             ScrollView {
                 if expert { ExpertSettings(model: model, search: search.trimmingCharacters(in: .whitespaces)) } else { SimpleSettings(model: model) }
-                if !expert || search.isEmpty { Color.line.frame(height: 1); LayerChanges(model: model) }
+                // for the whole print only. The simple list ends with a line of its own.
+                if !scoped, !expert || search.isEmpty { if expert { Color.line.opacity(0.7).frame(height: 1) }; LayerChanges(model: model) }
             }
             .scrollIndicators(.automatic)
         }
@@ -69,7 +74,8 @@ struct SettingsPanel: View {
                 return nil
             }
             @MainActor func attempt(_ left: Int) {
-                guard let w = v.window else { return }
+                // not in the window yet, when "/" is also what opens the panel
+                guard let w = v.window else { if left > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { attempt(left - 1) } }; return }
                 if let f = w.contentView.flatMap(find) {
                     // Having it isn't the end: this can still be the old box.
                     if (w.firstResponder as? NSText)?.delegate !== f { w.makeFirstResponder(f) }
@@ -82,21 +88,53 @@ struct SettingsPanel: View {
 }
 
 /// The print's settings, or the selected models' own.
-struct ScopeMenu: View {
+struct ScopeRow: View {
     let model: AppModel
     var body: some View {
         let scene = model.workspace.scene, scoped = !model.scopedModels.isEmpty, can = model.mode == .prepare && !scene.selection.isEmpty
-        let name = scene.selection.count == 1 ? scene[scene.selection.first!]?.name ?? "Model" : "\(scene.selection.count) models"
-        Dropdown(label: "Settings for", height: 28, items: {
-            [.init(id: 0, title: "Whole print", icon: nil, picked: !scoped) { model.settingsForSelection = false },
-             .init(id: 1, title: "Only \(name)", icon: nil, picked: scoped) { model.settingsForSelection = true }]
-        }) {
-            IconView(scoped ? .box : .models, size: 13).foregroundStyle(scoped ? Color.accent : .muted)
-            Text(scoped ? name : "Whole print").lineLimit(1).foregroundStyle(scoped ? Color.accentText : .fg)
+        HStack(spacing: 2) {
+            half("Whole print", .models, on: !scoped) { model.settingsForSelection = false }
+                .help("Changes go to everything on the bed")
+            half(can ? model.selectionName : model.mode == .preview ? "One model" : "Select a model", .box, on: scoped) { model.settingsForSelection = true }
+                .disabled(!can).opacity(can ? 1 : 0.5)
+                .help(can ? "Changes go to \(model.selectionName) alone" : model.mode == .preview ? "In Prepare, a model can have its own settings" : "Select a model to give it its own settings")
         }
-        .disabled(!can).opacity(can ? 1 : 0.5)
-        .help(scoped ? "Changes go to \(name) alone. A dot marks its own value; click the dot to follow the print again."
-              : can ? "Settings for the whole print, or only the selected \(scene.selection.count == 1 ? "model" : "models")" : "Select a model to give it its own settings")
+        .padding(2).background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.surface2))
+        .accessibilityElement(children: .contain).accessibilityLabel("Settings for")
+    }
+    private func half(_ title: String, _ icon: Icon, on: Bool, pick: @escaping () -> Void) -> some View {
+        Button(action: pick) {
+            HStack(spacing: 6) { IconView(icon, size: 13); Text(title).font(.system(size: 12, weight: .medium)).lineLimit(1).truncationMode(.middle) }
+                .foregroundStyle(on ? Color.accentText : .fg).padding(.horizontal, 8).frame(maxWidth: .infinity).frame(height: 26)
+                .background { if on { RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.surface).shadow(color: .black.opacity(0.12), radius: 1.5, y: 1) } }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).focusable(false).accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+extension AppModel {
+    var selectionName: String {
+        let s = workspace.scene
+        return s.selection.count == 1 ? s[s.selection.first!]?.name ?? "Model" : "\(s.selection.count) models"
+    }
+}
+
+/// In the profile's place while the panel is about one model: the profile and the filament belong to the whole print.
+private struct ModelBar: View {
+    let model: AppModel
+    var body: some View {
+        let own = Set(model.scopedModels.flatMap { $0.settings.changed.keys }).count
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(model.selectionName).font(.system(size: 13, weight: .semibold)).lineLimit(1).truncationMode(.middle)
+                Text(own == 0 ? "Same settings as the whole print" : "\(own) \(own == 1 ? "setting" : "settings") of its own").font(.system(size: 11)).foregroundStyle(Color.muted)
+            }
+            Spacer(minLength: 4)
+            StrataButton(icon: .reset, kind: .ghost, height: 28, help: "Follow the whole print again") { model.resetModelSettings() }.disabled(own == 0)
+        }
+        .padding(.leading, 10).padding(.trailing, 6).frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.accent.opacity(0.1)))
     }
 }
 
@@ -113,10 +151,7 @@ struct ProfileBar: View {
                 StrataButton(icon: .reset, kind: .ghost, height: 28, help: "Reset to the profile") { model.resetSettings() }.disabled(!now.isChanged)
                 StrataButton(icon: .save, kind: .ghost, height: 28, help: "Save the profile  ⌘S") { model.saveProfile() }.disabled(!now.isChanged)
             }
-            HStack(spacing: 6) {
-                Dropdown(label: "Material", items: materials) { IconView(.material, size: 13).foregroundStyle(Color.muted); Text(now.setup.material.name).lineLimit(1) }.frame(width: 100)
-                Dropdown(label: "Printer", items: printers) { IconView(.printer, size: 13).foregroundStyle(Color.muted); Text(now.setup.printer.name).lineLimit(1) }
-            }
+            Dropdown(label: "Material", items: materials) { IconView(.material, size: 13).foregroundStyle(Color.muted); Text(now.setup.material.name).lineLimit(1) }
             if model.workspace.heads.count > 1 { HeadsRow(model: model).tourSpot(.heads) }
         }
     }
@@ -140,9 +175,20 @@ struct ProfileBar: View {
                 else if await model.ask("Delete the filament “\(name)”? This can't be undone.", yes: "Delete", who: "Strata") { model.attempt { try model.workspace.deleteMaterial(name) } } }
         }]
     }
+}
+
+/// In the top bar: it decides the bed, the heads and the G-code for everything.
+struct PrinterMenu: View {
+    let model: AppModel, narrow: Bool
+    var body: some View {
+        let p = model.now.setup.printer, name = p.name, least = p.nozzles.min()!, most = p.nozzles.max()!, sizes = least == most ? short(least) : "\(short(least))–\(short(most))"
+        let text = (name as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 12)]).width
+        Dropdown(label: "Printer", items: printers) { IconView(.printer, size: 13).foregroundStyle(Color.muted); Text(name).lineLimit(1); if !narrow { Text(sizes).foregroundStyle(Color.muted).fixedSize() } }
+            .frame(width: narrow ? min(170, ceil(text) + 70) : min(240, ceil(text) + 82 + CGFloat(sizes.count) * 7.5)).help("The printer: \(name), \(sizes) mm nozzle")
+    }
     private func printers() -> [DropdownList.Item] {
         model.workspace.library.printers.enumerated().map { i, p in .init(id: i, title: p.name, detail: "\(short(p.width)) × \(short(p.depth)) × \(short(p.height)) mm, \(short(p.nozzle)) nozzle", icon: nil, picked: p.name == model.now.setup.printer.name) { model.attempt { try model.workspace.use(printer: p.name) } } }
-            + [.init(id: 1000, title: "Printer settings…", icon: .edit, line: true) { model.dialog = .printer }]
+            + [.init(id: 1001, title: "Nozzles…", icon: .layer, line: true) { model.printerPage = 1; model.dialog = .printer }, .init(id: 1000, title: "Printer settings…", icon: .edit) { model.dialog = .printer }]
     }
 }
 
@@ -169,10 +215,11 @@ extension AppModel {
 struct SimpleSettings: View {
     let model: AppModel
     var body: some View {
+        let nozzle = model.now.setup.printer.nozzles.min()!          // the choices suit the smallest one
         let now = model.shown, h = now.number("layerHeight"), follows = now.isOn("adaptiveLayers"), walls = now.number("walls"), infill = now.number("infill"), pattern = now.choice("infillPattern")
         VStack(spacing: 0) {
-            Block(.layers, "Layer height", aside: follows ? "Varies" : h <= 0.14 ? "Fine detail, slow" : h <= 0.18 ? "Detailed" : h <= 0.22 ? "Standard" : h <= 0.26 ? "Faster" : "Draft, fastest") {
-                let all = [0.12, 0.16, 0.2, 0.24, 0.28, 0.32]
+            Block(.layers, "Layer height", aside: follows ? "Varies" : h <= nozzle * 0.35 ? "Fine detail, slow" : h <= nozzle * 0.45 ? "Detailed" : h <= nozzle * 0.55 ? "Standard" : h <= nozzle * 0.65 ? "Faster" : "Draft, fastest") {
+                let all = [30.0, 40, 50, 60, 70, 80].map { ($0 * nozzle).rounded() / 100 }
                 if !follows { Segments(all: (all.contains(h) ? all : ([h] + all).sorted()).map { ($0, short($0)) }, picked: h, wide: true) { model.set("layerHeight", .number($0)) } }
                 HStack(spacing: 8) {
                     Text("Follow the shape").font(.system(size: 12))
@@ -220,7 +267,6 @@ struct SimpleSettings: View {
                 }
             } }
         }
-        .padding(.bottom, 16)
     }
     /// Organic trees need even layers, so they become the kind that doesn't.
     private func follow(_ on: Bool, _ now: PrintNow) {
@@ -341,7 +387,6 @@ struct ExpertSettings: View {
                 }
             }
         }
-        .padding(.bottom, 16)
     }
     /// Settings for something that's switched off stay out of the way.
     static func matters(_ id: String, _ now: PrintNow) -> Bool {

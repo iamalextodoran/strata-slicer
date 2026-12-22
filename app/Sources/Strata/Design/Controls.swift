@@ -13,15 +13,22 @@ struct StrataButtonStyle: ButtonStyle {
         @State private var over = false
         @Environment(\.isEnabled) private var enabled
         @Environment(\.wideButton) private var wide
+        @Environment(\.joinedEdge) private var joined
+        @Environment(\.buttonRadius) private var radius
         var body: some View {
             label.font(.system(size: 12, weight: .medium)).lineLimit(1).foregroundStyle(ink)
                 .padding(.horizontal, square ? 0 : 10).frame(maxWidth: wide ? .infinity : nil).frame(width: square ? height : nil, height: height)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(fill))
-                .overlay { if kind == .secondary { RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.line) } }
+                .background(shape.fill(fill))
+                .overlay { if kind == .secondary { shape.strokeBorder(Color.line) } }
                 .contentShape(Rectangle())
-                .scaleEffect(pressed ? 0.97 : 1).opacity(enabled ? 1 : 0.45)
+                .scaleEffect(pressed && joined == nil ? 0.97 : 1).opacity(enabled ? 1 : 0.45)
                 .onHover { over = $0 }
                 .animation(.snappy, value: pressed).animation(.snappy, value: over)
+        }
+        /// Square on the side where another button touches it.
+        private var shape: UnevenRoundedRectangle {
+            let l: CGFloat = joined == .leading ? 0 : radius, r: CGFloat = joined == .trailing ? 0 : radius
+            return UnevenRoundedRectangle(topLeadingRadius: l, bottomLeadingRadius: l, bottomTrailingRadius: r, topTrailingRadius: r, style: .continuous)
         }
         private var ink: Color {
             switch kind { case .primary, .danger: .white; case .secondary, .ghost: on ? .accentText : .fg }

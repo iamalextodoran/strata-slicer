@@ -49,12 +49,12 @@ extension AppModel {
             if let secret { try keep(secret, for: s) }
         }) else { return }
         if let i = preferences.servers.firstIndex(where: { $0.id == s.id }) { preferences.servers[i] = s } else { preferences.servers.append(s) }
-        dialog = sliceIsCurrent ? .export : nil
+        dialog = sliceIsCurrent && mode != .monitor ? .export : nil
     }
     func removeServer(_ s: PrintServer) {
         try? keep(nil, for: s)
         preferences.servers.removeAll { $0.id == s.id }
-        dialog = sliceIsCurrent ? .export : nil
+        dialog = sliceIsCurrent && mode != .monitor ? .export : nil
     }
 
     /// Only from the window: AIs have no tool for it.
@@ -73,6 +73,7 @@ extension AppModel {
                 try await Export.save(s, picture: picture, to: file, replace: false)
                 let started = try await sender.send(file, as: s.fileName, print: print) { f in Task { @MainActor [weak self] in if self?.sending != nil { self?.sending?.fraction = f } } }
                 if dialog == .export { dialog = nil }
+                if started { monitor.picked = server.id; mode = .monitor }
                 tell(!print ? "Sent to \(server.title)" : started ? "\(server.title) is printing it" : "Sent to \(server.title), but it didn't start printing. Start it there.")
             } catch is CancellationError {} catch let e as URLError where e.code == .cancelled {} catch { tell(error.localizedDescription) }
         }

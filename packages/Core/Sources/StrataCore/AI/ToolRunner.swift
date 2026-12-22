@@ -600,6 +600,7 @@ public final class ToolRunner {
                 var unit = ""; if case .number(_, let u) = s.kind { unit = " " + u }
                 return "\(s.id) = \(SettingValue.number(p[s.id]!))\(unit) · \(s.label): \(s.help)"
             }
+            t.append("heads = \(p.heads) · Nozzles that each have their own filament" + (p.heads > 1 ? ". Sizes: " + p.nozzles.enumerated().map { "nozzle\($0 + 1) = \(short($1)) mm" }.joined(separator: ", ") : ""))
             t += ["start_gcode:"] + p.startGcode + ["end_gcode:"] + p.endGcode
             return t.joined(separator: "\n")
         }
@@ -613,14 +614,24 @@ public final class ToolRunner {
             try w.savePrinter(new)
             return "Made \(n), a copy of \(p.name). It's not in use yet."
         case "change":
-            var new = p
-            let values = try parse(try a.changes("changes"), Printer.settings)
+            var new = p, all = try a.changes("changes"), nozzles: [String] = []
+            // heads, and the nozzle size of each one after the first: heads=2, nozzle2=0.6
+            func whole(_ name: String, _ value: String) throws -> Int { guard let n = Int(value), (1...16).contains(n) else { throw Refusal("\(name) must be 1 to 16, not \(value).") }; return n }
+            for c in all where c.name.lowercased() == "heads" { let n = try whole("heads", c.value); new.nozzles = (0..<n).map(p.nozzle(head:)); nozzles.append("heads \(n) (was \(p.heads))") }
+            for c in all where c.name.lowercased().wholeMatch(of: /nozzle\d+/) != nil {
+                let i = Int(c.name.dropFirst(6)) ?? 0
+                guard (1...new.heads).contains(i) else { throw Refusal("\(p.name) has no head \(i).") }
+                guard let v = Double(c.value.replacingOccurrences(of: "mm", with: "").trimmingCharacters(in: .whitespaces)), (0.1...2).contains(v) else { throw Refusal("A nozzle is 0.1 to 2 mm, not \(c.value).") }
+                var list = new.nozzles; nozzles.append("nozzle \(i) \(short(v)) mm (was \(short(list[i - 1])))"); list[i - 1] = v; new.nozzles = list
+            }
+            all.removeAll { $0.name.lowercased() == "heads" || $0.name.lowercased().wholeMatch(of: /nozzle\d+/) != nil }
+            let values = try parse(all, Printer.settings)
             for (id, v) in values { if let s = Printer.settings.first(where: { $0.id == id }), let no = s.problem(with: v) { throw Refusal(no) }; if case .number(let n) = v { new[id] = n } }
             try notTooHot(values)
             if let g = try a.texts("start_gcode") { new.startGcode = g }
             if let g = try a.texts("end_gcode") { new.endGcode = g }
             guard new != p else { throw Refusal("That changes nothing.") }
-            var what = values.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value) (was \(SettingValue.number(p[$0.key]!)))" }
+            var what = nozzles + values.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value) (was \(SettingValue.number(p[$0.key]!)))" }
             if new.startGcode != p.startGcode { what.append("new start G-code: \(new.startGcode.joined(separator: " ↵ "))") }
             if new.endGcode != p.endGcode { what.append("new end G-code: \(new.endGcode.joined(separator: " ↵ "))") }
             try await agreed("Change the printer “\(p.name)”? \(what.joined(separator: ", ")).", yes: "Change it")

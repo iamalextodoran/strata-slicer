@@ -609,18 +609,20 @@ private struct TourLayer: View {
     let model: AppModel, spots: [TourSpot: CGRect], size: CGSize
     var body: some View {
         let stops = model.tourStops, i = min(model.tourStop, stops.count - 1), spot = stops[i]
-        let r = spots[spot].map { $0.insetBy(dx: -6, dy: -6) }
+        // Around it, but never past the window's edge. The settings are the edge, so there it's drawn along the panel itself.
+        let docked = spot == .settings
+        let r = spots[spot].map { docked ? $0 : $0.insetBy(dx: -6, dy: -6).intersection(CGRect(origin: .zero, size: size).insetBy(dx: 2, dy: 2)) }
         ZStack(alignment: .topLeading) {
             Rectangle().fill(Color.black.opacity(0.45))
                 .mask {
                     Rectangle().overlay {
-                        if let r { RoundedRectangle(cornerRadius: 12, style: .continuous).frame(width: r.width, height: r.height).position(x: r.midX, y: r.midY).blendMode(.destinationOut) }
+                        if let r { Outline(docked: docked).frame(width: r.width, height: r.height).position(x: r.midX, y: r.midY).blendMode(.destinationOut) }
                     }
                     .compositingGroup()
                 }
                 .contentShape(Rectangle()).onTapGesture {}
             if let r {
-                RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.accent, lineWidth: 2)
+                Outline(docked: docked, inset: 1).stroke(Color.accent, lineWidth: 2)
                     .frame(width: r.width, height: r.height).position(x: r.midX, y: r.midY).allowsHitTesting(false)
             }
             Callout(model: model, spot: spot, number: i + 1, of: stops.count)
@@ -639,6 +641,17 @@ private struct TourLayer: View {
         if r.height < 80 { return CGPoint(x: clampX(r.midX), y: clampY(r.maxY + m + h / 2)) }      // small things in the top bar: under them
         if r.maxX + m + w < size.width - m { return CGPoint(x: r.maxX + m + w / 2, y: clampY(r.midY)) }
         return CGPoint(x: r.minX - m - w / 2, y: clampY(r.midY))
+    }
+}
+
+/// Rounded around things that float. Docked at the window's left side: square, except for the window's own corner.
+private struct Outline: Shape {
+    var docked: Bool, inset: CGFloat = 0
+    func path(in r: CGRect) -> Path {
+        let r = r.insetBy(dx: inset, dy: inset)
+        if !docked { return Path(roundedRect: r, cornerRadius: 12 - inset, style: .continuous) }
+        let full = NSApp.windows.first { $0 is MainWindow }?.styleMask.contains(.fullScreen) ?? false
+        return UnevenRoundedRectangle(bottomLeadingRadius: full ? 0 : 16 - inset, style: .continuous).path(in: r)
     }
 }
 
@@ -672,7 +685,7 @@ private struct Callout: View {
         case .tools: return ("Tools", "Move, rotate, scale or lay flat the picked model, block or add supports\(heads > 1 ? ", and paint parts with another head" : ""). Each has a key: T, R, S, F, B\(heads > 1 ? ", P" : "").")
         case .suggest: return ("Suggest", "Not sure how to print a model? Suggest (⌘K) works out how it lies, its supports and settings, and slices each way for the real time and grams.")
         case .slice: return ("Slice and export", "Slice (⌘R) when it's ready, look through the layers, then export the G-code (⌘E) for the printer.")
-        case .modes: return ("Prepare and Preview", "Prepare is for placing models. Preview shows the slice layer by layer and can play the print. Tab switches.")
+        case .modes: return ("Prepare, Preview, Monitor", "Place models, check the slice layer by layer, then watch a connected printer. Tab switches the first two.")
         case .ai: return ("AI", "Let an AI app like Claude Code or Codex drive Strata, or chat with Claude right here. Both stay off until you turn them on.")
         }
     }

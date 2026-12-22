@@ -189,7 +189,10 @@ static void adapt_layers(ModelObject &object, const json &o, const json &job, co
     for (auto &[name, value] : o.at("settings").items()) s[name] = value;
     if (!s.value("adaptiveLayers", false)) { object.layer_height_profile.clear(); return; }
     SlicingParameters limits = PrintObject::slicing_parameters(config, object, 0.f, Vec3d::Ones());
-    const double thickest = job.at("printer").at("nozzle").get<double>() * 0.8;
+    const json &p = job.at("printer");
+    double smallest = p.at("nozzle");
+    if (p.contains("moreNozzles")) for (auto &n : p.at("moreNozzles")) smallest = std::min(smallest, n.get<double>());
+    const double thickest = smallest * 0.8;
     limits.max_layer_height = std::min(s.at("adaptiveThickest").get<double>(), thickest);
     limits.min_layer_height = std::min(s.at("adaptiveThinnest").get<double>(), limits.max_layer_height);
     limits.layer_height = (limits.min_layer_height + limits.max_layer_height) / 2;

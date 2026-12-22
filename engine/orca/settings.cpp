@@ -325,6 +325,15 @@ DynamicPrintConfig translate(const json &job) {
             for (size_t i = n; i < now->size(); i++) now->set_at(was.get(), i, i % n);
         }
         out.set_num_filaments(unsigned(heads));
+        // their own nozzle sizes, which also decide how wide each one's lines are
+        const json more = p.contains("moreNozzles") && p.at("moreNozzles").is_array() ? p.at("moreNozzles") : json::array();
+        std::string sizes, thickest;
+        for (size_t i = 0; i < heads; i++) {
+            const double n = i > 0 && i <= more.size() ? more[i - 1].get<double>() : nozzle;
+            sizes += (i ? "," : "") + text(n); thickest += (i ? "," : "") + text(n * 0.8);
+        }
+        t.set("nozzle_diameter", sizes);
+        t.set("max_layer_height", thickest);
         // Each head has its own nozzle, so the old filament never needs flushing out: priming on the tower is enough.
         const size_t groups = std::max<size_t>(1, out.option<ConfigOptionFloats>("flush_multiplier")->values.size());
         out.option<ConfigOptionFloats>("flush_volumes_matrix", true)->values.assign(heads * heads * groups, 0.);

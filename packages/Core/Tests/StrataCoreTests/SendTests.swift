@@ -77,5 +77,30 @@ struct SendTests {
         #expect(try await got() == ["path": "/server/files/upload", "name": "a.gcode", "size": 300_000, "print": "true", "root": "gcodes"])
         #expect(try await to(.prusaLink).send(file, as: "part 1.gcode", print: true))
         #expect(try await got() == ["path": "/api/v1/files/usb/part%201.gcode", "size": 300_000, "print": "?1", "overwrite": "?1"])
+
+        // watching a print, and stopping it
+        for (k, secret) in [(PrintServer.Kind.octoPrint, "right"), (.moonraker, nil), (.prusaLink, "right")] as [(PrintServer.Kind, String?)] {
+            let p = to(k, secret), s = try await p.status()
+            #expect(s.state == .printing && s.file == "boat.gcode" && abs(s.progress! - 0.41) < 0.02 && s.elapsed == 600 && (830...900).contains(s.left!), "\(k): \(s)")
+            #expect(s.nozzles.first == .init(now: 204.8, target: 205) && s.nozzles.count == (k == .octoPrint ? 2 : 1) && s.bed == .init(now: 60, target: 60), "\(k): \(s)")
+            #expect(s.layer == (k == .moonraker ? 42 : nil))
+            let camera = try #require(await p.camera()); #expect(try await p.picture(from: camera).starts(with: [0x89, 0x50, 0x4E, 0x47]), "\(k)")
+            try await p.control(.pause); #expect(try await p.status().state == .paused)
+            try await p.control(.resume); #expect(try await p.status().state == .printing)
+            try await p.control(.stop); #expect(try await p.status().state == .idle)
+            try? await p.control(.resume)
+            if k == .prusaLink { await #expect(throws: Refusal("P isn't printing.")) { try await p.control(.pause) } }
+            _ = try? await to(.moonraker, nil).control(.resume)
+        }
+        await #expect(throws: Refusal("P refused the API key.")) { try await to(.octoPrint, "wrong").status() }
+    }
+
+    @Test("A camera is only ever looked for on the printer's own machine")
+    func cameraPlace() {
+        let klipper = PrintSender(PrintServer(kind: .moonraker, address: "10.0.0.5:7125"), secret: nil), octo = PrintSender(PrintServer(kind: .octoPrint, address: "https://pi.local:5000"), secret: "k")
+        #expect(klipper.place("/webcam/?action=snapshot")?.absoluteString == "http://10.0.0.5/webcam/?action=snapshot")
+        #expect(octo.place("/webcam/?action=snapshot")?.absoluteString == "https://pi.local:5000/webcam/?action=snapshot")
+        #expect(octo.place("http://127.0.0.1:8080/?action=snapshot")?.absoluteString == "http://pi.local:8080/?action=snapshot")
+        for bad in ["http://evil.example/a", "//evil.example/a", "file:///etc/passwd", "ftp://pi.local/a", "", "a.png"] { #expect(octo.place(bad) == nil, "\(bad)") }
     }
 }

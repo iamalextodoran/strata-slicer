@@ -2,15 +2,22 @@ import Render
 import StrataCore
 import SwiftUI
 
+/// The space between everything that floats over the bed, and to its edges.
+enum Floating {
+    static let gap: CGFloat = 12, side: CGFloat = 244
+    /// Past what's at the edges: the tools, the panels on the right, the view buttons.
+    static let pastTools: CGFloat = gap + 42 + gap, pastSide: CGFloat = gap + side + gap, pastViews: CGFloat = gap + 178 + gap, aboveViews: CGFloat = gap + 34 + gap
+}
+
 struct MainView: View {
     let model: AppModel
     var body: some View {
-        let dock = model.preferences.showsSettings ? SettingsPanel.width : 0, side = model.showsChat ? ChatPanel.width : 0
+        let watching = model.mode == .monitor, dock = model.preferences.showsSettings && !watching ? SettingsPanel.width : 0, side = model.showsChat ? ChatPanel.width : 0
         ZStack(alignment: .top) {
             ZStack(alignment: .top) {
                 SceneRepresentable(model: model).padding(.top, TopBar.height).padding(.leading, dock).padding(.trailing, side)
-                overlays.padding(.top, TopBar.height).padding(.leading, dock).padding(.trailing, side)
-                if dock > 0 { HStack(spacing: 0) { SettingsPanel(model: model).tourSpot(.settings); Spacer(minLength: 0) }.padding(.top, TopBar.height) }
+                if watching { MonitorView(model: model).padding(.top, TopBar.height).padding(.trailing, side).transition(.opacity) } else { overlays.padding(.top, TopBar.height).padding(.leading, dock).padding(.trailing, side) }
+                if dock > 0 { HStack(spacing: 0) { SettingsPanel(model: model).tourSpot(.settings); Spacer(minLength: 0) }.padding(.top, TopBar.height).transition(.move(edge: .leading)) }
                 if model.showsChat { HStack(spacing: 0) { Spacer(minLength: 0); ChatPanel(model: model) }.padding(.top, TopBar.height).transition(.move(edge: .trailing)) }
                 TopBar(model: model)
             }
@@ -22,7 +29,7 @@ struct MainView: View {
             DropdownLayer()
         }
         .background(Color.surface).foregroundStyle(Color.fg).font(.system(size: 13)).ignoresSafeArea()
-        .animation(.snappy, value: model.tool).animation(.snappy, value: model.showsConnect).animation(.snappy, value: model.showsChat).animation(.snappy, value: model.ai.worker).animation(.snappy, value: model.message?.id).animation(.snappy, value: model.dialog).animation(.snappy, value: model.setups.shown).animation(.snappy, value: model.isFullScreen).animation(.easeOut(duration: 0.25), value: model.onboarding == nil)
+        .animation(.snappy, value: model.mode == .monitor).animation(.snappy, value: model.tool).animation(.snappy, value: model.showsConnect).animation(.snappy, value: model.showsChat).animation(.snappy, value: model.preferences.showsSettings).animation(.snappy, value: model.ai.worker).animation(.snappy, value: model.message?.id).animation(.snappy, value: model.dialog).animation(.snappy, value: model.setups.shown).animation(.snappy, value: model.isFullScreen).animation(.easeOut(duration: 0.25), value: model.onboarding == nil)
     }
 
     private var overlays: some View {
@@ -34,23 +41,23 @@ struct MainView: View {
         ZStack {
             if model.workspace.scene.models.isEmpty, model.onboarding == nil { EmptyHint(model: model) }
             if model.dropping { DropHint() }
-            VStack(spacing: 8) { StatusPills(model: model); Spacer() }.padding(.top, 12).padding(.leading, 60).padding(.trailing, 262)
-            if !preview { HStack { ToolRail(model: model).tourSpot(.tools); Spacer() }.padding(.leading, 12) }
+            VStack(spacing: 0) { VStack(spacing: Floating.gap) { StatusPills(model: model) }; Spacer() }.padding(.top, Floating.gap).padding(.leading, preview ? Floating.gap : Floating.pastTools).padding(.trailing, Floating.pastSide)
+            if !preview { HStack { ToolRail(model: model).tourSpot(.tools); Spacer() }.padding(.leading, Floating.gap) }
             if preview {
                 // the colors and the layer bar stay at the edge, out of the way of the print
-                VStack(alignment: .trailing, spacing: 10) {
-                    HStack(alignment: .top, spacing: 8) {
+                VStack(alignment: .trailing, spacing: Floating.gap) {
+                    HStack(alignment: .top, spacing: Floating.gap) {
                         Spacer()
                         Legend(model: model)
                         LayerBar(model: model).frame(maxHeight: .infinity, alignment: .top)
                     }
-                    SliceCard(model: model).frame(width: 244)
+                    SliceCard(model: model).frame(width: Floating.side)
                 }
-                .padding(12)
+                .padding(Floating.gap)
             } else {
-            HStack(alignment: .top, spacing: 10) {
+            HStack(alignment: .top, spacing: 0) {
                 Spacer()
-                VStack(spacing: 10) {
+                VStack(spacing: Floating.gap) {
                     if model.setups.shown {
                         SetupPanel(model: model).transition(.opacity.combined(with: .offset(y: 6)))
                     } else {
@@ -60,14 +67,14 @@ struct MainView: View {
                     Spacer(minLength: 0)
                     SliceCard(model: model).tourSpot(.slice)
                 }
-                .frame(width: 244)
+                .frame(width: Floating.side)
             }
-            .padding(12)
+            .padding(Floating.gap)
             }
-            VStack { Spacer(); HStack { ViewButtons(model: model); Spacer() } }.padding(12)
-            VStack(spacing: 10) { Spacer(); TipView(model: model); Toast(model: model); if preview { MoveBar(model: model, compact: narrow) } }
+            VStack { Spacer(); HStack { ViewButtons(model: model); Spacer() } }.padding(Floating.gap)
+            VStack(spacing: Floating.gap) { Spacer(minLength: 0); TipView(model: model); Toast(model: model); if preview { MoveBar(model: model, compact: narrow) } }
                 .animation(.easeOut(duration: 0.3), value: model.tip)
-                .padding(.bottom, narrow && preview ? 60 : 12).padding(.leading, narrow ? 12 : 210).padding(.trailing, 262)
+                .padding(.bottom, narrow && preview ? Floating.aboveViews : Floating.gap).padding(.leading, narrow ? Floating.gap : Floating.pastViews).padding(.trailing, Floating.pastSide)
             if let l = model.dragLabel {
                 Text(l.text).font(.system(size: 12, weight: .semibold)).monospacedDigit().foregroundStyle(.white).padding(.horizontal, 8).frame(height: 24)
                     .background(RoundedRectangle(cornerRadius: 6).fill(Color.black.opacity(0.78))).fixedSize()
@@ -83,31 +90,37 @@ struct MainView: View {
 struct TopBar: View {
     static let height: CGFloat = 40
     let model: AppModel
+    @State private var narrow = false
     var body: some View {
         let w = model.workspace
         ZStack {
-            Segments(all: [(AppModel.Mode.prepare, "Prepare"), (.preview, "Preview")], picked: model.mode) { if $0 == .prepare || model.drawing != nil { model.mode = $0 } else { model.slice() } }
+            Segments(all: [(AppModel.Mode.prepare, "Prepare"), (.preview, "Preview"), (.monitor, "Monitor")], picked: model.mode) { if $0 != .preview || model.drawing != nil { model.mode = $0 } else { model.slice() } }
                 .help(model.drawing == nil ? "Preview slices it first" : "Switch with Tab").tourSpot(.modes)
             HStack(spacing: 4) {
-                Logo().frame(width: 22, height: 22).padding(.trailing, 2)
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text("Strata").font(.system(size: 13, weight: .semibold))
-                    Text(Updater.version).font(.system(size: 10.5)).foregroundStyle(Color.muted).help("Strata Slicer \(Updater.version)")
+                Button { model.dialog = .about } label: {
+                    HStack(spacing: 6) {
+                        Logo().frame(width: 22, height: 22)
+                        HStack(alignment: .firstTextBaseline, spacing: 4) {
+                            Text("Strata").font(.system(size: 13, weight: .semibold))
+                            Text(Updater.version).font(.system(size: 10.5)).foregroundStyle(Color.muted)
+                        }
+                    }
                 }
-                .padding(.trailing, 8)
-                StrataButton(icon: .sidebar, kind: .ghost, on: model.preferences.showsSettings, help: "Settings  ⌘\\") { model.preferences.showsSettings.toggle() }
-                StrataButton("Open", icon: .open, kind: .ghost, help: "Open model files  ⌘O") { model.chooseFiles() }
+                .buttonStyle(StrataButtonStyle(kind: .ghost)).focusable(false).padding(.leading, -8).help("About Strata Slicer").accessibilityLabel("About Strata Slicer \(Updater.version)")
+                StrataButton(icon: .sidebar, kind: .ghost, on: model.preferences.showsSettings && model.mode != .monitor, help: "Settings  ⌘\\") { model.preferences.showsSettings.toggle() }.disabled(model.mode == .monitor)
+                StrataButton(narrow ? nil : "Open", icon: .open, kind: .ghost, help: "Open model files  ⌘O") { model.chooseFiles() }
                 StrataButton(icon: .undo, kind: .ghost, help: w.undoTitle.map { "Undo \($0)  ⌘Z" } ?? "Nothing to undo") { model.undo() }.disabled(w.undoTitle == nil)
                 StrataButton(icon: .redo, kind: .ghost, help: w.redoTitle.map { "Redo \($0)  ⇧⌘Z" } ?? "Nothing to redo") { model.redo() }.disabled(w.redoTitle == nil)
-                StrataButton("Suggest", icon: .special, kind: .ghost, on: model.setups.shown, help: "Suggest how to print it: orientation, supports and settings  ⌘K") { if model.setups.shown { model.setups.dismiss() } else { model.suggest() } }
+                StrataButton(narrow ? nil : "Suggest", icon: .special, kind: .ghost, on: model.setups.shown, help: "Suggest how to print it: orientation, supports and settings  ⌘K") { if model.setups.shown { model.setups.dismiss() } else { model.suggest() } }
                     .disabled(w.scene.models.isEmpty).tourSpot(.suggest)
                 Spacer()
                 if case .ready(let r) = model.updater.status {
                     StrataButton("Update", icon: .export, kind: .ghost, help: "Strata Slicer \(r.version) is ready") { model.dialog = .update }
                         .overlay(alignment: .topTrailing) { Circle().fill(Color.accent).frame(width: 7, height: 7).offset(x: -3, y: 3).allowsHitTesting(false) }
                 }
+                PrinterMenu(model: model, narrow: narrow).padding(.trailing, 4)
                 HStack(spacing: 4) {
-                    StrataButton("Chat", icon: .chat, kind: .ghost, on: model.showsChat, help: "Ask Claude to set up the print  ⌘J") { model.showsChat.toggle() }
+                    StrataButton(narrow ? nil : "Chat", icon: .chat, kind: .ghost, on: model.showsChat, help: "Ask Claude to set up the print  ⌘J") { model.showsChat.toggle() }
                     Button { model.showsConnect.toggle() } label: {
                         HStack(spacing: 6) {
                             IconView(.ai, size: 14); Text("AI")
@@ -117,11 +130,12 @@ struct TopBar: View {
                     .buttonStyle(StrataButtonStyle(kind: .ghost, on: model.showsConnect)).focusable(false).help(aiHelp).accessibilityLabel(aiHelp)
                 }
                 .tourSpot(.ai)
+                StrataButton(icon: .help, kind: .ghost, help: "Learn Strata  H") { model.dialog = .learn }
                 StrataButton(icon: theme.icon, kind: .ghost, help: "Appearance: \(theme.name)") { model.preferences.theme = theme.next }
             }
             .padding(.leading, model.isFullScreen ? 12 : 78).padding(.trailing, 8)       // room for the traffic lights, which full screen hides
         }
-        .frame(height: Self.height)
+        .frame(height: Self.height).onGeometryChange(for: Bool.self) { $0.size.width < 1180 } action: { narrow = $0 }
         .background(Color.surface.contentShape(Rectangle()).gesture(WindowDragGesture()).onTapGesture(count: 2) { NSApp.mainWindow?.performZoom(nil) })
         .overlay(alignment: .bottom) { Color.line.frame(height: 1) }
     }
@@ -189,10 +203,16 @@ struct ObjectsPanel: View {
     private struct Row: View {
         let model: AppModel, item: Model, bad: Bool
         @State private var over = false
+        @State private var clicked: Date?
         var body: some View {
+            if model.renaming == item.id { NameField(model: model, item: item) } else { row }
+        }
+        private var row: some View {
             let on = model.workspace.scene.selection.contains(item.id)
-            Button {
-                let now = model.workspace.scene.selection, keys = NSEvent.modifierFlags
+            return Button {
+                let now = model.workspace.scene.selection, keys = MainWindow.clickKeys, before = clicked
+                clicked = Date()
+                if let before, clicked!.timeIntervalSince(before) < NSEvent.doubleClickInterval, keys.isDisjoint(with: [.command, .shift]) { clicked = nil; model.renaming = item.id; return }
                 model.workspace.select(keys.contains(.command) || keys.contains(.shift) ? now.symmetricDifference([item.id]) : [item.id])
             } label: {
                 HStack(spacing: 8) {
@@ -212,8 +232,26 @@ struct ObjectsPanel: View {
                 .font(.system(size: 12, weight: on ? .semibold : .regular)).padding(.horizontal, 8).frame(height: 30)
                 .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(on ? Color.accent.opacity(0.14) : over ? .surface2 : .clear)).contentShape(Rectangle())
             }
-            .buttonStyle(.plain).focusable(false).onHover { over = $0 }.help("\(item.name)\n\(short(item.size.x)) × \(short(item.size.y)) × \(short(item.size.z)) mm").accessibilityAddTraits(on ? .isSelected : [])
+            .buttonStyle(.plain).focusable(false)
+            .onHover { over = $0 }.help("\(item.name)\n\(short(item.size.x)) × \(short(item.size.y)) × \(short(item.size.z)) mm\nDouble-click to rename").accessibilityAddTraits(on ? .isSelected : [])
         }
+    }
+}
+
+/// A model's name while it's typed. Return or a click elsewhere keeps it, Escape takes it back.
+private struct NameField: View {
+    let model: AppModel, item: Model
+    @State private var editing = false
+    var body: some View {
+        HStack(spacing: 8) {
+            IconView(.box, size: 14).foregroundStyle(Color.accentText)
+            LineInput(label: "Name", text: item.name, alignment: .left,
+                      editing: Binding { editing } set: { editing = $0; if !$0, model.renaming == item.id { model.renaming = nil } },
+                      commit: { name in model.attempt { try model.workspace.rename(model: item.id, to: name) } }, takesFocus: true)
+        }
+        .padding(.horizontal, 8).frame(height: 30)
+        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.surface))
+        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Color.accent))
     }
 }
 
@@ -265,21 +303,29 @@ struct EmptyHint: View {
                     if !model.ai.isOn { StrataButton("Connect an AI", icon: .ai, height: 32) { model.showsConnect = true } }
                 }
                 .padding(.top, 6)
-                let recents = model.tools.kept.recents.prefix(5)
+                // read so the list is new after clearing, by hand or by an AI
+                let _ = (model.recentsCleared, model.ai.worker), recents = model.tools.kept.recents.prefix(5)
                 if !recents.isEmpty {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Recent").font(.system(size: 11, weight: .semibold)).foregroundStyle(Color.muted).padding(.leading, 8)
+                        HStack {
+                            Text("Recent").font(.system(size: 11, weight: .semibold)).foregroundStyle(Color.muted).padding(.leading, 8)
+                            Spacer()
+                            StrataButton("Clear all", kind: .ghost, height: 24, help: "Take every file off this list") { model.askToForgetRecents() }
+                        }
                         ForEach(recents) { r in
-                            Button { model.open(r) } label: {
-                                HStack(spacing: 8) {
-                                    IconView(.recent, size: 13).foregroundStyle(Color.muted)
-                                    Text(r.name).lineLimit(1).truncationMode(.middle)
-                                    Spacer(minLength: 8)
-                                    Text(r.opened.formatted(.relative(presentation: .named))).font(.system(size: 11)).foregroundStyle(Color.muted).lineLimit(1)
+                            HStack(spacing: 2) {
+                                Button { model.open(r) } label: {
+                                    HStack(spacing: 8) {
+                                        IconView(.recent, size: 13).foregroundStyle(Color.muted)
+                                        Text(r.name).lineLimit(1).truncationMode(.middle)
+                                        Spacer(minLength: 8)
+                                        Text(r.opened.formatted(.relative(presentation: .named))).font(.system(size: 11)).foregroundStyle(Color.muted).lineLimit(1)
+                                    }
+                                    .font(.system(size: 12)).padding(.horizontal, 8).frame(width: 300, height: 26).contentShape(Rectangle())
                                 }
-                                .font(.system(size: 12)).padding(.horizontal, 8).frame(width: 300, height: 26).contentShape(Rectangle())
+                                .buttonStyle(StrataButtonStyle(kind: .ghost, height: 26)).help(r.path)
+                                StrataButton(icon: .close, kind: .ghost, height: 26, help: "Take \(r.name) off this list") { model.forget(r) }
                             }
-                            .buttonStyle(StrataButtonStyle(kind: .ghost, height: 26)).help(r.path)
                         }
                     }
                     .padding(.top, 10)
@@ -314,7 +360,7 @@ struct StatusPills: View {
                 StrataButton("Let it continue", kind: .secondary, height: 24) { ai.allowAgain() }
             }
         }
-        if model.opening > 0 { Pill(icon: .open, tint: .accent) { Text("Opening…"); ProgressView().controlSize(.mini) } }
+        if model.opening > 0 { Pill(icon: .open, tint: .accent) { Text("Opening…"); ProgressView().controlSize(.mini).padding(.trailing, 7) } }
         if let p = model.problems.first, !model.workspace.isDragging {
             let canFix = model.problems.contains { [.outside, .overlap].contains($0.kind) }, lift = model.problems.contains { [.belowBed, .floating].contains($0.kind) }
             Pill(icon: .warning, tint: .danger) {
@@ -328,7 +374,7 @@ struct StatusPills: View {
         var icon: Icon, tint: Color
         @ViewBuilder var content: C
         var body: some View {
-            Card(radius: 17) { HStack(spacing: 8) { IconView(icon, size: 14).foregroundStyle(tint); content }.font(.system(size: 12)).padding(.leading, 12).padding(.trailing, 5).frame(height: 34).padding(.trailing, 4) }
+            Card(radius: 17) { HStack(spacing: 8) { IconView(icon, size: 14).foregroundStyle(tint); content }.font(.system(size: 12)).padding(.leading, 12).padding(.trailing, 5).frame(height: 34).environment(\.buttonRadius, 12) }
         }
     }
 }
@@ -349,7 +395,7 @@ struct Toast: View {
     let model: AppModel
     var body: some View {
         if let m = model.message {
-            Card(radius: 10) {
+            Card(radius: 14) {
                 HStack(spacing: 10) {
                     IconView(.info).foregroundStyle(Color.accent)
                     Text(m.text).font(.system(size: 12)).lineLimit(6).textSelection(.enabled)

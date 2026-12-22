@@ -105,6 +105,14 @@ public final class Workspace {
         past = []; future = []
     }
 
+    /// An empty name, or the one it has, changes nothing.
+    public func rename(model id: Int, to name: String) throws {
+        guard let i = scene.models.firstIndex(where: { $0.id == id }) else { throw Refusal("There's no model \(id).") }
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, name != scene.models[i].name else { return }
+        guard name.count <= 200 else { throw Refusal("A name needs 1 to 200 letters.") }
+        step("Rename \(scene.models[i].name)") { $0.models[i].name = name }
+    }
     /// Saving under another name isn't a change to the print.
     func rename(profile name: String) { scene.profile.name = name }
 

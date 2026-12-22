@@ -41,6 +41,32 @@ struct UpdateDialog: View {
     }
 }
 
+/// The app itself: a click on its name in the top bar.
+struct AboutDialog: View {
+    let model: AppModel
+    var body: some View {
+        DialogFrame(icon: .info, title: "About", width: 360, close: { model.dialog = nil }) {
+            VStack(spacing: 6) {
+                Logo().frame(width: 84, height: 84).padding(.bottom, 8)
+                Text("Strata Slicer").font(.system(size: 20, weight: .semibold))
+                Text("Version \(Updater.version) (\(Updater.build))").font(.system(size: 12)).foregroundStyle(Color.muted).textSelection(.enabled)
+                Text("© 2026 Alex Todoran. Free software, under the AGPL.").font(.system(size: 11.5)).foregroundStyle(Color.muted).multilineTextAlignment(.center).padding(.top, 6)
+                HStack(spacing: 8) {
+                    StrataButton("What's new", height: 30) { NSWorkspace.shared.open(UpdateFeed.releases) }
+                    StrataButton("Source code", height: 30) { NSWorkspace.shared.open(URL(string: "https://github.com/\(UpdateFeed.source)")!) }
+                    StrataButton("Licenses", height: 30) { model.dialog = .licenses }
+                }
+                .padding(.top, 14)
+            }
+            .frame(maxWidth: .infinity).padding(20)
+        } footer: {
+            StrataButton("Check for updates", icon: .reset, kind: .ghost, height: 32) { model.dialog = nil; model.updater.check(byHand: true) }.disabled(model.updater.isBusy)
+            Spacer()
+            StrataButton("Close", kind: .primary, height: 32) { model.dialog = nil }
+        }
+    }
+}
+
 /// Strata's own license, and everyone's whose work is in it.
 struct LicensesDialog: View {
     let model: AppModel

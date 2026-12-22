@@ -32,6 +32,7 @@ extension SliceJob {
             if let c = m.color, c.wholeMatch(of: /#[0-9A-Fa-f]{6}/) == nil { out.append("A filament color must look like #F97316, not \(c).") }
         }
         if !(p.maxChamberTemp >= 0 && p.maxChamberTemp <= 100) { out.append("A chamber heater reaches 0 to 100 °C, not \(SettingValue.number(p.maxChamberTemp)).") }
+        for n in p.moreNozzles where !(0.1...2).contains(n) { out.append("Nozzle size can't be \(SettingValue.number(n)). It must be 0.1 to 2.") }
         if !(1...16).contains(p.heads) { out.append("A printer has 1 to 16 heads, not \(p.heads).") }
         if materials.count > max(1, p.heads) { out.append("\(p.name) has \(p.heads == 1 ? "one head" : "\(p.heads) heads"), but \(materials.count) filaments were given.") }
         if !(p.standbyCooling >= 0 && p.standbyCooling <= 300) { out.append("A waiting head cools 0 to 300 °C, not \(SettingValue.number(p.standbyCooling)).") }
@@ -72,10 +73,12 @@ extension SliceJob {
         if pauses.contains(where: { $0.message.contains(where: \.isNewline) }) { out.append("A pause message must fit on one line.") }
         if !out.isEmpty { return out }         // the checks below need sane numbers
 
-        func tooThick(_ height: Double) -> Bool { height > p.nozzle * 0.8 + 1e-9 }
-        let limit = SettingValue.number((p.nozzle * 800).rounded() / 1000)
-        if tooThick(settings.number("layerHeight")) { out.append("Layer height can be at most \(limit) mm with a \(SettingValue.number(p.nozzle)) mm nozzle.") }
-        if tooThick(settings.number("firstLayerHeight")) { out.append("First layer height can be at most \(limit) mm with a \(SettingValue.number(p.nozzle)) mm nozzle.") }
+        // every nozzle that prints has to manage the layers
+        let nozzle = headsUsed.map(p.nozzle(head:)).min() ?? p.nozzle
+        func tooThick(_ height: Double) -> Bool { height > nozzle * 0.8 + 1e-9 }
+        let limit = SettingValue.number((nozzle * 800).rounded() / 1000)
+        if tooThick(settings.number("layerHeight")) { out.append("Layer height can be at most \(limit) mm with a \(SettingValue.number(nozzle)) mm nozzle.") }
+        if tooThick(settings.number("firstLayerHeight")) { out.append("First layer height can be at most \(limit) mm with a \(SettingValue.number(nozzle)) mm nozzle.") }
 
         if objects.isEmpty { out.append("There's nothing on the bed.") }
         if Set(objects.map(\.id)).count != objects.count { out.append("Two objects have the same id.") }
@@ -95,7 +98,7 @@ extension SliceJob {
 
             out += o.settings.problems
             out += o.settings.changed.keys.sorted().compactMap { Setting.byID[$0].flatMap { $0.perModel ? nil : "\($0.label) is the same for every model." } }
-            if case .number(let h)? = o.settings.changed["layerHeight"], tooThick(h) { out.append("Layer height can be at most \(limit) mm with a \(SettingValue.number(p.nozzle)) mm nozzle.") }
+            if case .number(let h)? = o.settings.changed["layerHeight"], tooThick(h) { out.append("Layer height can be at most \(limit) mm with a \(SettingValue.number(nozzle)) mm nozzle.") }
 
             let own = settings.merging(o.settings)
             if own.isOn("adaptiveLayers"), own.isOn("supports") || !o.supportEnforcers.isEmpty, own.choice("supportType") == "tree", own.choice("supportTreeStyle") == "organic" {
@@ -109,7 +112,7 @@ extension SliceJob {
                 last = max(last, r.to)
                 out += r.settings.problems
                 out += r.settings.changed.keys.sorted().compactMap { Setting.byID[$0].flatMap { $0.perLayer ? nil : "\($0.label) can't change partway up." } }
-                if case .number(let h)? = r.settings.changed["layerHeight"], tooThick(h) { out.append("Layer height can be at most \(limit) mm with a \(SettingValue.number(p.nozzle)) mm nozzle.") }
+                if case .number(let h)? = r.settings.changed["layerHeight"], tooThick(h) { out.append("Layer height can be at most \(limit) mm with a \(SettingValue.number(nozzle)) mm nozzle.") }
             }
         }
         // the tower grows with every model, so they'd all need the same layers

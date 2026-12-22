@@ -112,13 +112,23 @@ extension Workspace {
     public func savePrinter(_ p: Printer) throws {
         var p = p
         p.name = try Library.cleanName(p.name)
-        let s = setup, middle = Placement(x: p.width / 2, y: p.depth / 2, z: 0)
+        var s = setup
+        // Too thick for a smaller nozzle: half its size suits any of them.
+        let own = p.name == s.printer.name, smallest = headsUsed.union([0]).filter { $0 < max(1, p.heads) }.map(p.nozzle(head:)).min() ?? p.nozzle
+        let thinner = !own ? [] : ["layerHeight", "firstLayerHeight"].filter { s.settings.number($0) > smallest * 0.8 + 1e-9 }, half = SettingValue.number((smallest * 50).rounded() / 100)
+        for id in thinner { s.settings[id] = half }
+        let middle = Placement(x: p.width / 2, y: p.depth / 2, z: 0)
         let test = SliceJob(objects: [PrintObject(name: "Test", mesh: .box(1, 1, 1), placement: middle)], printer: p, material: s.material, settings: s.settings)
         guard test.problems.isEmpty else { throw Refusal(test.problems.joined(separator: "\n")) }
         for (name, code) in [("start", p.startGcode), ("end", p.endGcode), ("pause", p.pauseGcode), ("layer", p.layerGcode), ("pressure advance", [p.advanceGcode ?? ""])] {
             if let hot = GCodeCheck.tooHot(code, p) { throw Refusal("The \(name) G-code asks for too much heat: \(hot)") }
         }
         try library.save(p)
+        guard own else { return }
+        var fitted = scene
+        for id in thinner { fitted.profile.settings[id] = half }
+        Self.fit(&fitted, heads: p.heads)
+        if fitted != scene { step("Fit the Nozzle") { $0 = fitted } }
     }
     public func deletePrinter(_ name: String) throws {
         let had = try library.printer(name).name

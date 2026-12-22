@@ -208,7 +208,7 @@ public struct ToolSpec: Sendable {
             Input("action", .choice(["list", "show", "use", "copy", "change", "delete"]), required: true, "What to do."),
             Input("name", .text, "The printer's name. Leave out for the one in use."),
             Input("new_name", .text, "For copy."),
-            Input("changes", .texts, "For change: a list of name=value, like [\"height=250\", \"nozzle=0.6\"]. Names from show."),
+            Input("changes", .texts, "For change: a list of name=value, like [\"height=250\", \"nozzle=0.6\"]. Names from show. heads=2 and nozzle2=0.6 set how many heads it has and their own nozzle sizes."),
             Input("start_gcode", .texts, "For change: all lines that run before the print."),
             Input("end_gcode", .texts, "For change: all lines that run after the print."),
         ], readOnly: false),

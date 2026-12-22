@@ -314,8 +314,20 @@ final class SceneView: NSView, CALayerDelegate {
         }
         if let q = model.question { if e.charactersIgnoringModifiers == "\u{1B}" { q.answer(false) }; return true }
         if DropdownList.shared.items != nil { if e.charactersIgnoringModifiers == "\u{1B}" { DropdownList.shared.close() }; return true }
+        if model.dialog == .learn {
+            switch e.specialKey { case .leftArrow: model.learn.back(); return true; case .rightArrow: model.learn.next(); return true; case .upArrow: model.learn.go(model.learn.lesson - 1); return true; case .downArrow: model.learn.go(model.learn.lesson + 1); return true; default: break }
+        }
         if model.dialog != nil {
             if e.charactersIgnoringModifiers == "\u{1B}" { model.dialog = nil } else if e.charactersIgnoringModifiers == "\r", model.dialog == .export { model.chooseExport() }
+            return true
+        }
+        if model.mode == .monitor {                         // the bed is out of sight, so no key may change it
+            switch e.charactersIgnoringModifiers?.lowercased() {
+            case "\t", "\u{1B}": model.mode = .prepare
+            case "?": model.dialog = .shortcuts
+            case "h": model.dialog = .learn
+            default: break
+            }
             return true
         }
         if model.mode == .preview {
@@ -340,6 +352,8 @@ final class SceneView: NSView, CALayerDelegate {
         }
         switch e.charactersIgnoringModifiers?.lowercased() {
         case "\t": if model.drawing != nil { model.mode = model.mode == .prepare ? .preview : .prepare }
+        case "?": model.dialog = .shortcuts
+        case "h": model.dialog = .learn
         case "/": model.preferences.showsSettings = true; model.preferences.expert = true; model.searches += 1
         case "\u{1B}":
             if model.workspace.isDragging { model.workspace.cancelDrag(); model.dragLabel = nil; drag = .none } else if model.tool != nil { model.tool = nil } else { model.workspace.select([]) }

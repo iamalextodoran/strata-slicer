@@ -153,6 +153,14 @@ public struct Printer: Sendable, Equatable, Codable {
     public var beyondBed: Double = 0
     /// Separate nozzles, each with its own filament. A tool changer has several; most printers have one.
     public var heads: Int = 1
+    /// The nozzle sizes of the heads after the first. Where one is missing, it's the first one's.
+    public var moreNozzles: [Double] = []
+    /// The nozzle size of a head, from 0.
+    public func nozzle(head i: Int) -> Double { i > 0 && i <= moreNozzles.count ? moreNozzles[i - 1] : nozzle }
+    public var nozzles: [Double] {
+        get { (0..<max(1, heads)).map(nozzle(head:)) }
+        set { nozzle = newValue.first ?? nozzle; heads = max(1, newValue.count); moreNozzles = newValue.dropFirst().contains { $0 != nozzle } ? Array(newValue.dropFirst()) : [] }
+    }
     /// Runs before switching heads, with `{tool}` (the next head, from 0) and `{previous_tool}`. Empty: just `T` and the head.
     public var headGcode: [String] = []
     /// A head that waits cools down this many °C, and starts heating again `reheatTime` seconds before it's needed.
@@ -184,7 +192,7 @@ public struct Printer: Sendable, Equatable, Codable {
 
     private enum CodingKeys: String, CodingKey {
         case name, width, depth, height, nozzle, filamentDiameter, maxNozzleTemp, maxBedTemp, retraction, retractionSpeed, retractionMinTravel, limits
-        case startGcode, endGcode, layerGcode, pauseGcode, filamentGcode, beyondBed, heads, headGcode, standbyCooling, reheatTime, maxChamberTemp, advanceGcode
+        case startGcode, endGcode, layerGcode, pauseGcode, filamentGcode, beyondBed, heads, headGcode, standbyCooling, reheatTime, maxChamberTemp, advanceGcode, moreNozzles
     }
     /// Printers saved before there was a filament change get M600.
     public init(from d: Decoder) throws {
@@ -198,6 +206,7 @@ public struct Printer: Sendable, Equatable, Codable {
                   filamentGcode: try c.decodeIfPresent([String].self, forKey: .filamentGcode) ?? ["M600"])
         beyondBed = try c.decodeIfPresent(Double.self, forKey: .beyondBed) ?? 0
         heads = try c.decodeIfPresent(Int.self, forKey: .heads) ?? 1
+        moreNozzles = try c.decodeIfPresent([Double].self, forKey: .moreNozzles) ?? []
         headGcode = try c.decodeIfPresent([String].self, forKey: .headGcode) ?? []
         standbyCooling = try c.decodeIfPresent(Double.self, forKey: .standbyCooling) ?? 0
         reheatTime = try c.decodeIfPresent(Double.self, forKey: .reheatTime) ?? 0
