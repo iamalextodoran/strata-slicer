@@ -35,6 +35,7 @@ struct Dialogs: View {
             case .licenses: LicensesDialog(model: model)
             case .bug: BugDialog(model: model)
             case .server: ServerDialog(model: model, draft: model.editedServer)
+            case .calibrate: CalibrationDialog(model: model)
             case nil: EmptyView()
             }
             if let q = model.question {
@@ -162,6 +163,13 @@ struct PrinterDialog: View {
                     }
                 } else {
                     Code(lines: page == 1 ? $draft.startGcode : page == 2 ? $draft.endGcode : $draft.pauseGcode).id(page)
+                    if page == 3 {
+                        HStack(spacing: 10) {
+                            Text("Pressure advance command").font(.system(size: 12)).foregroundStyle(Color.muted)
+                            TextBox(label: "Pressure advance command", text: draft.advanceGcode ?? "", hint: "M900 K{advance}", height: 28, live: { draft.advanceGcode = $0.trimmingCharacters(in: .whitespaces) }, commit: { draft.advanceGcode = $0.trimmingCharacters(in: .whitespaces) })
+                        }
+                        .help("Marlin: M900 K{advance}. Klipper: SET_PRESSURE_ADVANCE ADVANCE={advance}. Empty if the printer doesn't know it.")
+                    }
                     Text("Use {temp}, {bed_temp}, {first_layer_temp} and {first_layer_bed_temp} for the temperatures.\(page == 2 ? " {end_z} is 10 mm above the print, or the top of the printer." : "")").font(.system(size: 11)).foregroundStyle(Color.muted)
                 }
             }

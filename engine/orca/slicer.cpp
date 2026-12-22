@@ -189,6 +189,13 @@ json Slicer::prepare(const json &job) {
     check_canceled();
     for (ModelObject *object : m_model.objects) m_print->auto_assign_extruders(object);
     m_print->apply(m_model, config);
+    Calib_Params test;          // Orca's own retraction test: start, and a step more for each mm
+    if (job.contains("retractionRamp") && job.at("retractionRamp").is_object()) {
+        test.mode = CalibMode::Calib_Retraction_tower;
+        test.start = job.at("retractionRamp").at("start");
+        test.step = job.at("retractionRamp").at("perMM");
+    }
+    m_print->set_calib_params(test);
     check_canceled();
     std::vector<StringObjectException> warnings;
     const StringObjectException problem = m_print->validate(&warnings);

@@ -10,6 +10,7 @@
   "retraction": 0.8,
   "retractionSpeed": 40,
   "retractionMinTravel": 1,
+  "advanceGcode": "SET_PRESSURE_ADVANCE ADVANCE={advance}",
   "limits": {
     "speed": [
       800,

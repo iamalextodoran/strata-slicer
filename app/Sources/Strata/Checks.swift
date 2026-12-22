@@ -156,7 +156,7 @@ final class PretendAnthropic: ChatTransport, @unchecked Sendable {
             if a.count > 1, a[1] == "check" { m.updater.check(byHand: true); await rest(50) }
             if a.count > 1, a[1] == "restart" { m.updater.restart(); return "restarting" }
             return "\(m.updater.status)"
-        case "dialog": m.dialog = a[1] == "none" ? nil : [AppModel.Dialog.update, .licenses, .bug, .server, .export].first { "\($0)" == a[1] }; await rest(300); return "\(m.dialog.map { "\($0)" } ?? "none")"
+        case "dialog": m.dialog = a[1] == "none" ? nil : [AppModel.Dialog.update, .licenses, .bug, .server, .export, .calibrate, .printer].first { "\($0)" == a[1] }; await rest(300); return "\(m.dialog.map { "\($0)" } ?? "none")"
         case "report": return BugReport.facts(m).replacingOccurrences(of: "\n", with: " | ")
         case "play": if a.count > 1 { m.playSpeed = Double(a[1])! }; m.togglePlay(); await rest(50); return "playing \(m.playing)"
         case "playhead": return m.shownTime.map { "\(Int($0.now)) of \(Int($0.total))" } ?? "no timeline"

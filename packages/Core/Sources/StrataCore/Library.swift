@@ -19,7 +19,7 @@ public struct Library: Sendable {
     public private(set) var profiles: [Profile] = []
     /// Where the user's own are kept. nil for a library that can't be changed.
     private var folder: URL?
-    private var original: (printers: [Printer], profiles: [Profile]) = ([], [])
+    private var original: (printers: [Printer], materials: [Material], profiles: [Profile]) = ([], [], [])
     /// Files in the user's folder that couldn't be read.
     public private(set) var broken: [String] = []
 
@@ -40,10 +40,15 @@ public struct Library: Sendable {
     public static func load(own folder: URL = Home.folder.appending(path: "Library")) throws -> Library {
         var l = try builtIn()
         l.folder = folder
-        l.original = (l.printers, l.profiles)
+        l.original = (l.printers, l.materials, l.profiles)
         // a broken file only loses itself
         func read<T: Decodable>(_ name: String) -> [T] { Self.files(folder.appending(path: name)).compactMap { f in do { return try Self.decode(f) } catch { l.broken.append(error.localizedDescription); return nil } } }
-        for p in read("printers") as [Printer] { l.put(p) }
+        for var p in read("printers") as [Printer] {
+            // saved before there was pressure advance: as the built-in one it is, or was copied from, has it
+            if p.advanceGcode == nil { p.advanceGcode = (l.original.printers.first { same($0.name, p.name) } ?? l.original.printers.first { $0.startGcode == p.startGcode })?.advanceGcode ?? "M900 K{advance}" }
+            l.put(p)
+        }
+        for m in read("materials") as [Material] { l.put(m) }
         for p in read("profiles") as [Profile] { l.put(p) }
         return l
     }
@@ -104,13 +109,16 @@ public struct Library: Sendable {
     public enum Origin: Sendable { case builtIn, changed, own }
     public func origin(profile name: String) -> Origin { Self.origin(name, original.profiles.map(\.name), (try? profile(name)) == original.profiles.first { Self.same($0.name, name) }) }
     public func origin(printer name: String) -> Origin { Self.origin(name, original.printers.map(\.name), (try? printer(name)) == original.printers.first { Self.same($0.name, name) }) }
+    public func origin(material name: String) -> Origin { Self.origin(name, original.materials.map(\.name), (try? material(name)) == original.materials.first { Self.same($0.name, name) }) }
     private static func origin(_ name: String, _ builtIn: [String], _ unchanged: Bool) -> Origin { !builtIn.contains { same($0, name) } ? .own : unchanged ? .builtIn : .changed }
 
     private mutating func put(_ p: Printer) { if let i = printers.firstIndex(where: { Self.same($0.name, p.name) }) { printers[i] = p } else { printers.append(p) } }
+    private mutating func put(_ m: Material) { if let i = materials.firstIndex(where: { Self.same($0.name, m.name) }) { materials[i] = m } else { materials.append(m) } }
     private mutating func put(_ p: Profile) { if let i = profiles.firstIndex(where: { Self.same($0.name, p.name) }) { profiles[i] = p } else { profiles.append(p) }; sort() }
 
     /// Adds it, or takes the place of the one with the same name.
     public mutating func save(_ p: Profile) throws { try write(p, "profiles", p.name); put(p) }
+    public mutating func save(_ m: Material) throws { try write(m, "materials", m.name); put(m) }
     public mutating func save(_ p: Printer) throws { try write(p, "printers", p.name); put(p) }
 
     /// Deletes the user's own. One that comes with Strata goes back to how it was.
@@ -128,6 +136,15 @@ public struct Library: Sendable {
         case .builtIn: throw Problem("\(p.name) comes with Strata, so it can't be deleted.")
         case .changed: try delete("printers", p.name); put(original.printers.first { Self.same($0.name, name) }!)
         case .own: try delete("printers", p.name); printers.removeAll { Self.same($0.name, name) }
+        }
+    }
+
+    public mutating func remove(material name: String) throws {
+        let m = try material(name)
+        switch origin(material: name) {
+        case .builtIn: throw Problem("\(m.name) comes with Strata, so it can't be deleted.")
+        case .changed: try delete("materials", m.name); put(original.materials.first { Self.same($0.name, name) }!)
+        case .own: try delete("materials", m.name); materials.removeAll { Self.same($0.name, name) }
         }
     }
 

@@ -16,7 +16,7 @@ extension Workspace {
         // a printer or material that was deleted since doesn't leave anything broken behind
         var p = p
         if (try? library.printer(p.printer)) == nil { p.printer = library.fallbackPrinter.name }
-        if (try? library.material(p.material)) == nil { p.material = library.materials[0].name; p.materialChanges = nil }
+        if (try? library.material(p.material)) == nil { p.material = ((try? library.material("PLA")) ?? library.materials[0]).name; p.materialChanges = nil }
         p.materialChanges = p.materialChanges?.filter { key, _ in Material.settings.contains { $0.id == key } }
         return try! library.setup(for: p)
     }
@@ -115,7 +115,7 @@ extension Workspace {
         let s = setup, middle = Placement(x: p.width / 2, y: p.depth / 2, z: 0)
         let test = SliceJob(objects: [PrintObject(name: "Test", mesh: .box(1, 1, 1), placement: middle)], printer: p, material: s.material, settings: s.settings)
         guard test.problems.isEmpty else { throw Refusal(test.problems.joined(separator: "\n")) }
-        for (name, code) in [("start", p.startGcode), ("end", p.endGcode), ("pause", p.pauseGcode), ("layer", p.layerGcode)] {
+        for (name, code) in [("start", p.startGcode), ("end", p.endGcode), ("pause", p.pauseGcode), ("layer", p.layerGcode), ("pressure advance", [p.advanceGcode ?? ""])] {
             if let hot = GCodeCheck.tooHot(code, p) { throw Refusal("The \(name) G-code asks for too much heat: \(hot)") }
         }
         try library.save(p)
@@ -130,6 +130,7 @@ extension Workspace {
     /// The print as it is now, ready for an engine.
     public func job() throws -> SliceJob {
         guard !scene.models.isEmpty else { throw Refusal("The bed is empty. Add a model first.") }
+        try checkTest()
         let s = setup
         return Self.job(scene.models, scene, s, library, gap)
     }
@@ -142,6 +143,7 @@ extension Workspace {
         materials[0] = s.material
         materials[0].color = heads(scene, s.printer)[0].color
         var job = SliceJob(objects: objects, printer: s.printer, material: materials[0], more: Array(materials.dropFirst()), settings: s.settings, pauses: scene.pauses)
+        if let c = scene.test { apply(c, scene, to: &job) }
         if job.headsUsed.count > 1 { job.tower = tower(models, s.printer, gap: gap) }
         return job
     }

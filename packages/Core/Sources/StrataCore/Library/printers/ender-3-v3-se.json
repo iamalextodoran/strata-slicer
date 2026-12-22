@@ -10,6 +10,7 @@
   "retraction": 1.2,
   "retractionSpeed": 40,
   "retractionMinTravel": 2,
+  "advanceGcode": "M900 K{advance}",
   "limits": {
     "speed": [
       250,

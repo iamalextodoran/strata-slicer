@@ -43,6 +43,17 @@ extension SliceJob {
             let h = Int(settings.number(id))
             if h > materials.count { out.append("\(Setting.byID[id]!.label) is \(h), but only \(materials.count) \(materials.count == 1 ? "head is" : "heads are") loaded.") }
         }
+        for t in temps where !(t.temp > 0 && t.temp <= p.maxNozzleTemp) { out.append("The temperature test can't use \(SettingValue.number(t.temp)) °C. \(p.name) allows up to \(SettingValue.number(p.maxNozzleTemp)) °C.") }
+        if zip(temps, temps.dropFirst()).contains(where: { $0.upTo >= $1.upTo }) { out.append("The steps of a temperature test go up.") }
+        if let r = retractionRamp, !(r.start >= 0 && r.perMM >= 0 && r.length(at: p.height) <= 1000 && r.start <= 20) { out.append("A retraction test starts at 0 to 20 mm and goes up.") }
+        for m in materials { if let r = m.retraction, !(0...20).contains(r) { out.append("Retraction can't be \(SettingValue.number(r)). It must be 0 to 20.") } }
+        for m in materials { if let a = m.pressureAdvance, !(0...2).contains(a) { out.append("Pressure advance can't be \(SettingValue.number(a)). It must be 0 to 2.") } }
+        for s in advanceSteps where !(0...2).contains(s.advance) { out.append("A pressure advance test can't use \(SettingValue.number(s.advance)). It must be 0 to 2.") }
+        if zip(advanceSteps, advanceSteps.dropFirst()).contains(where: { $0.upTo >= $1.upTo }) { out.append("The steps of a pressure advance test go up.") }
+        if !advanceSteps.isEmpty, !p.takesAdvance { out.append("\(p.name) has no command for pressure advance.") }
+        if let a = p.advanceGcode, !a.isEmpty, a.contains(where: { $0.isNewline || "[]".contains($0) }) || !a.contains("{advance}") || a.replacingOccurrences(of: "{advance}", with: "").contains(where: { "{}".contains($0) }) {
+            out.append("The pressure advance command must be one line with {advance} in it, like M900 K{advance}.")
+        }
         if let t = tower, !(t.x >= 0 && t.y >= 0 && t.x <= p.width && t.y <= p.depth) { out.append("The prime tower must stand on the bed.") }
         for (name, code, names) in [("start", p.startGcode, Self.placeholders + Self.startPlaceholders), ("end", p.endGcode, Self.placeholders + Self.endPlaceholders), ("pause", p.pauseGcode, Self.placeholders),
                                     ("filament change", p.filamentGcode, Self.placeholders), ("layer", p.layerGcode, Self.placeholders + Self.layerPlaceholders),

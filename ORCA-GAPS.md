@@ -13,14 +13,13 @@ My pick, by how often they'd be missed against how much work they are.
 
 | | What | Where | Why |
 |---|---|---|---|
-| 1 | Calibration prints: temperature, flow, pressure advance, retraction, top speed | App | The usual first step with a new filament. Strata has none |
-| 2 | Pressure advance per filament | Engine | Sharper corners on Klipper and newer Marlin printers |
-| 3 | Seam painting | App | Today it's one choice for the whole print or model |
-| 4 | Cut a model, with connectors | App | The usual way to print something bigger than the bed |
-| 5 | Variable layer height that follows the shape | App | Ranges by hand are there, a smooth curve isn't |
-| 6 | Several plates, and saving a project as a file | App | Strata keeps one bed, and can't hand it to someone else |
-| 7 | STEP files | App | What CAD programs export |
-| 8 | Fuzzy skin, one wall on top, precise outer wall, brim ears, tree support styles | Engine | Small jobs, and people ask for them by name |
+| 1 | More calibration prints: top speed | App | Strata has temperature, flow, pressure advance and retraction |
+| 2 | Seam painting | App | Today it's one choice for the whole print or model |
+| 3 | Cut a model, with connectors | App | The usual way to print something bigger than the bed |
+| 4 | Variable layer height that follows the shape | App | Ranges by hand are there, a smooth curve isn't |
+| 5 | Several plates, and saving a project as a file | App | Strata keeps one bed, and can't hand it to someone else |
+| 6 | STEP files | App | What CAD programs export |
+| 7 | Fuzzy skin, one wall on top, precise outer wall, brim ears, tree support styles | Engine | Small jobs, and people ask for them by name |
 
 ## Files and projects
 
@@ -93,9 +92,9 @@ Strata has about 80 settings, Orca has several hundred. These are the ones that 
 
 | Orca | Strata | Where |
 |---|---|---|
-| Pressure advance, also changing with speed | None | Engine |
+| Pressure advance that changes with speed | One value per filament | Engine |
 | Fan speed that depends on layer time, extra and exhaust fans | One fan speed and one for bridges | Engine |
-| Shrinkage, retraction and z hop per filament | Per printer | Engine |
+| Shrinkage and z hop per filament | Per printer (retraction can be per filament) | Engine |
 | Bed temperature for each kind of plate | One bed temperature | Engine |
 | Start and end G-code per filament | Per printer | Engine |
 | One nozzle with a filament switcher: purge amounts, purging into infill or supports, ramming | Printers with a nozzle per filament | Engine and app |
@@ -122,12 +121,9 @@ Strata has about 80 settings, Orca has several hundred. These are the ones that 
 
 ## Calibration
 
-None of these are in Strata. All are **App**, on settings the engine has.
+Strata has a temperature tower, flow tiles, a pressure advance tower and a retraction tower, and saves the result in the filament. The rest is missing. All are **App**, on settings the engine has.
 
-- Temperature tower
-- Flow rate, in two passes
-- Pressure advance: tower, lines and pattern
-- Retraction tower
+- Pressure advance as lines or a pattern, which take minutes instead of half an hour
 - Most plastic per second
 - Ringing and speed bands (VFA)
 - Input shaping: frequency and damping

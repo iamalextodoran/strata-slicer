@@ -157,6 +157,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             item("Save Profile", "s", can: { [unowned self] in model.now.isChanged }) { [unowned self] in model.saveProfile() },
             item("Save Profile As…", "S", [.command, .shift]) { [unowned self] in model.dialog = .saveProfile },
             item("Reset to the Profile", can: { [unowned self] in model.now.isChanged }) { [unowned self] in model.resetSettings() }, line(),
+            item("Calibrate a Filament…") { [unowned self] in model.dialog = .calibrate },
             item("Printer…") { [unowned self] in model.dialog = .printer },
         ])
         menu("View", [Camera.Preset.home, .front, .left, .right, .back, .top, .bottom].enumerated().map { n, p in item("\(p.rawValue.capitalized)", "\(n)") { [unowned self] in model.show(p) } } + [

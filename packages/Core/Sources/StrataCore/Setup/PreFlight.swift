@@ -43,7 +43,8 @@ extension Workspace {
         let analyses = await analyze()
         let supports = isOn("supports"), adhesion = value("adhesion"), vase = isOn("vase")
         for m in scene.models {
-            guard let a = analyses[m.id] else { continue }
+            // a test hangs, tilts and gets thin on purpose
+            guard !scene.isTest(m), let a = analyses[m.id] else { continue }
             let o = a.now, grams = max(0.1, o.supportGrams)
             if !supports && o.supportVolume > max(50, a.volume * 0.02) {
                 let better = a.options.filter { $0.fits && $0.supportVolume < 30 }.first

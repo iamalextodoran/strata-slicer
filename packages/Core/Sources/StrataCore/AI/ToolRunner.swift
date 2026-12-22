@@ -57,6 +57,7 @@ public final class ToolRunner {
         case "edit_models": return [.text(try await edit(a))]
         case "layer_changes": return [.text(try layerChanges(a))]
         case "filaments": return [.text(try filaments(a))]
+        case "calibrate": return [.text(try await calibrate(a))]
         case "recent_files": return [.text(try await recent(a))]
         case "analyze_models": return [.text(try await analyze(a))]
         case "suggest_setups": return [.text(try await suggest(a))]
@@ -527,6 +528,30 @@ public final class ToolRunner {
     }
 
     private func changed() -> String { workspace.changedSettings.map { "\($0.id) \(workspace.value($0.id)!) (was \(workspace.savedValue($0.id)!))" }.joined(separator: ", ") }
+
+    private func calibrate(_ a: Arguments) async throws -> String {
+        let w = workspace, kind = try a.choice("kind").flatMap(Calibration.Kind.init(rawValue:))
+        func need() throws -> Calibration.Kind { guard let kind else { throw Refusal("Say the kind: temperature, flow, pressure or retraction.") }; return kind }
+        func list(_ c: Calibration) -> String { c.values.map(Calibration.label).joined(separator: ", ") + (c.kind.unit.isEmpty ? "" : " " + c.kind.unit) }
+        switch try a.choice("action")! {
+        case "start":
+            let k = try need(), usual = w.suggestedSpan(k)
+            let c = try w.start(k, .init(from: try a.number("from") ?? usual.from, to: try a.number("to") ?? usual.to, step: try a.number("step") ?? usual.step))
+            kept.remember(c)
+            return "On the bed: a \(k.name) test for \(c.material), \(list(c))\(k == .flow ? ", a tile for each" : ", from the bottom up"). Slice it next. \(k == .pressure ? "\(Calibration.advanceNote(w.printer)) " : "")When it's printed: \(k.advice)\n" + describe()
+        case "save":
+            let k = try need()
+            guard let c = kept.test(k) else { throw Refusal("No \(k.name) test was started yet.") }
+            guard let v = try a.number("value") else { throw Refusal("Say the value of the best part: \(list(c)). Ask the user which one it is.") }
+            let name = try a.text("name")
+            if name == nil || name!.localizedCaseInsensitiveCompare(c.material) == .orderedSame { try await agreed("Change the filament “\(c.material)”? \(k.title): \(k.amount(v)), from the test you printed.", yes: "Change it") }
+            return try w.save(v, from: c, as: name)
+        default:
+            let m = w.setup.material
+            return (["\(m.name) now: " + Calibration.Kind.allCases.map { "\($0.name) \(w.currently($0))" }.joined(separator: ", ") + "."]
+                + kept.tests.map { "Last \($0.kind.name) test, for \($0.material): \(list($0)). \($0.kind.advice)" }).joined(separator: "\n")
+        }
+    }
 
     private func profiles(_ a: Arguments) async throws -> String {
         let w = workspace, name = try a.text("name")

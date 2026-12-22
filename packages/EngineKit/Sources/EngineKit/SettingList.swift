@@ -100,6 +100,8 @@ extension Setting {
         mm("holeSize", "Hole size", .fit, -2...2, 0, "Makes holes bigger (above 0) or smaller."),
         mm("outlineSize", "Outline size", .fit, -2...2, 0, "Makes the outside bigger (above 0) or smaller."),
 
+        Setting(id: "printFlow", label: "Extra flow", group: .special, kind: .number(0.5...1.5, unit: "×"), standard: .number(1),
+                help: "On top of the filament's own flow, for one model or a few layers. 1.05 pushes out 5 % more. If the whole filament needs it, change Flow under Material.", perLayer: true),
         choice("ironing", "Ironing", .special, ["none", "topSurfaces", "highestSurface"], "none", "Goes over the top again to smooth it. Adds time."),
         percent("ironingFlow", "Ironing flow", .special, 0...100, 10, "Plastic pushed out while ironing, against a normal line. More fills gaps, too much leaves ridges."),
         mm("ironingSpacing", "Ironing spacing", .special, 0.01...1, 0.1, "Space between ironing lines. Smaller is smoother and slower."),

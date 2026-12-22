@@ -15,6 +15,8 @@ public struct Scene: Sendable, Equatable {
     public internal(set) var ranges: [LayerRange] = []
     /// What's loaded in the printer's heads, as far as it was changed. `Workspace.heads` has all of them.
     public internal(set) var heads: [Head] = []
+    /// The test that was started last. `test` is the one that's still on the bed.
+    var calibration: Calibration?
 
     public subscript(id: Int) -> Model? { models.first { $0.id == id } }
     public func bounds(of ids: some Sequence<Int>) -> Box {
@@ -115,7 +117,7 @@ public final class Workspace {
 
     private func commit(_ title: String, _ new: Scene, before: Scene) {
         scene = new
-        guard new.models != before.models || new.profile != before.profile || new.pauses != before.pauses || new.ranges != before.ranges || new.heads != before.heads else { return }            // selecting isn't a step
+        guard new.models != before.models || new.profile != before.profile || new.pauses != before.pauses || new.ranges != before.ranges || new.heads != before.heads || new.calibration != before.calibration else { return }            // selecting isn't a step
         past.append(Step(title: title, before: before))
         if past.count > Self.mostSteps { past.removeFirst() }
         future = []

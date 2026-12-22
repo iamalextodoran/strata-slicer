@@ -11,6 +11,12 @@ public struct SliceJob: Sendable, Identifiable {
     public var pauses: [Pause]
     /// Where the prime tower stands, its front-left corner on the bed, when more than one head prints.
     public var tower: SIMD2<Double>?
+    /// For a temperature test: the nozzle temperature from one height to the next, lowest first. Empty: the material's.
+    public var temps: [TempStep] = []
+    /// For a retraction test: it grows with the height. nil: the material's or the printer's.
+    public var retractionRamp: RetractionRamp?
+    /// For a pressure advance test: the value from one height to the next, lowest first. Empty: the material's.
+    public var advanceSteps: [AdvanceStep] = []
 
     /// The first head's material.
     public var material: Material {
@@ -35,6 +41,28 @@ public struct SliceJob: Sendable, Identifiable {
         if supports { for id in ["supportHead", "supportRoofHead"] where settings.number(id) > 0 { used.insert(Int(settings.number(id)) - 1) } }
         return used
     }
+}
+
+/// The first head's nozzle temperature for the layers up to this height, from where the step before it ends.
+public struct TempStep: Sendable, Equatable, Codable {
+    public var upTo: Double
+    public var temp: Double
+    public init(upTo: Double, temp: Double) { self.upTo = upTo; self.temp = temp }
+}
+
+/// The first head's pressure advance for the layers up to this height, from where the step before it ends.
+public struct AdvanceStep: Sendable, Equatable, Codable {
+    public var upTo: Double
+    public var advance: Double
+    public init(upTo: Double, advance: Double) { self.upTo = upTo; self.advance = advance }
+}
+
+/// `start` at the bed, and `perMM` more after each whole millimeter, counted from 0.4 mm up.
+public struct RetractionRamp: Sendable, Equatable, Codable {
+    public var start: Double
+    public var perMM: Double
+    public init(start: Double, perMM: Double) { self.start = start; self.perMM = perMM }
+    public func length(at z: Double) -> Double { start + max(0, z - 0.4 + 1e-6).rounded(.down) * perMM }
 }
 
 public struct PrintObject: Sendable, Identifiable {
@@ -132,6 +160,9 @@ public struct Printer: Sendable, Equatable, Codable {
     public var reheatTime: Double = 0
     /// The hottest its chamber heater can make the air inside, in °C. 0: it has none.
     public var maxChamberTemp: Double = 0
+    /// How its firmware is told the pressure advance, with `{advance}` for the value. Empty: it can't be. nil: nobody said.
+    public var advanceGcode: String?
+    public var takesAdvance: Bool { advanceGcode?.contains("{advance}") == true }
 
     /// What the printer's firmware allows. Used to work out the print time.
     public struct MotionLimits: Sendable, Equatable, Codable {
@@ -153,7 +184,7 @@ public struct Printer: Sendable, Equatable, Codable {
 
     private enum CodingKeys: String, CodingKey {
         case name, width, depth, height, nozzle, filamentDiameter, maxNozzleTemp, maxBedTemp, retraction, retractionSpeed, retractionMinTravel, limits
-        case startGcode, endGcode, layerGcode, pauseGcode, filamentGcode, beyondBed, heads, headGcode, standbyCooling, reheatTime, maxChamberTemp
+        case startGcode, endGcode, layerGcode, pauseGcode, filamentGcode, beyondBed, heads, headGcode, standbyCooling, reheatTime, maxChamberTemp, advanceGcode
     }
     /// Printers saved before there was a filament change get M600.
     public init(from d: Decoder) throws {
@@ -171,6 +202,7 @@ public struct Printer: Sendable, Equatable, Codable {
         standbyCooling = try c.decodeIfPresent(Double.self, forKey: .standbyCooling) ?? 0
         reheatTime = try c.decodeIfPresent(Double.self, forKey: .reheatTime) ?? 0
         maxChamberTemp = try c.decodeIfPresent(Double.self, forKey: .maxChamberTemp) ?? 0
+        advanceGcode = try c.decodeIfPresent(String.self, forKey: .advanceGcode)
     }
 }
 
@@ -201,6 +233,10 @@ public struct Material: Sendable, Equatable, Codable {
     public var color: String?
     /// How warm the air in a closed, heated printer should be, in °C, for filaments that warp, like ABS. nil: no heating.
     public var chamberTemp: Double?
+    /// How much of this filament is pulled back before a travel, in mm. nil: as much as the printer says.
+    public var retraction: Double?
+    /// Pushes harder when speeding up and less before slowing down, so corners stay sharp. nil: whatever the printer has.
+    public var pressureAdvance: Double?
 
     public init(name: String, type: String, temp: Double, firstLayerTemp: Double, bedTemp: Double, firstLayerBedTemp: Double, fan: Double = 100, bridgeFan: Double = 100,
                 fanOffLayers: Int = 1, minLayerTime: Double = 10, minSpeed: Double = 10, flow: Double = 1, maxFlow: Double = 10, density: Double = 1.24, color: String? = nil) {

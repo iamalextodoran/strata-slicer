@@ -129,6 +129,16 @@ struct ProfileBar: View {
     }
     private func materials() -> [DropdownList.Item] {
         model.workspace.library.materials.enumerated().map { i, m in .init(id: i, title: m.name, detail: "\(short(m.temp))° nozzle, \(short(m.bedTemp))° bed", icon: nil, picked: m.name == model.now.setup.material.name) { model.attempt { try model.workspace.use(material: m.name) } } }
+            + [.init(id: 1000, title: "Calibrate…", icon: .checks, line: true) { model.dialog = .calibrate }] + forget()
+    }
+    /// Takes back what calibrating changed.
+    private func forget() -> [DropdownList.Item] {
+        let name = model.now.setup.material.name, origin = model.workspace.library.origin(material: name)
+        if origin == .builtIn { return [] }
+        return [.init(id: 1001, title: origin == .own ? "Delete \(name)" : "Restore the original", icon: origin == .own ? .trash : .reset, danger: origin == .own) {
+            Task { if origin == .changed { model.attempt { try model.workspace.deleteMaterial(name) } }
+                else if await model.ask("Delete the filament “\(name)”? This can't be undone.", yes: "Delete", who: "Strata") { model.attempt { try model.workspace.deleteMaterial(name) } } }
+        }]
     }
     private func printers() -> [DropdownList.Item] {
         model.workspace.library.printers.enumerated().map { i, p in .init(id: i, title: p.name, detail: "\(short(p.width)) × \(short(p.depth)) × \(short(p.height)) mm, \(short(p.nozzle)) nozzle", icon: nil, picked: p.name == model.now.setup.printer.name) { model.attempt { try model.workspace.use(printer: p.name) } } }

@@ -34,6 +34,11 @@ quit, or right away with **Restart to update**. Never during a slice. **Strata S
 4. **Slice** (⌘R), look through the layers, then **Save to** your SD card (⇧⌘E) and **Eject**. The button shows up when a card or USB
    stick is in the Mac. **Export G-code** (⌘E) saves anywhere else.
 
+### A new filament
+
+**Print > Calibrate a Filament…** makes test prints for temperature, flow, pressure advance and retraction, with the values printed on them. Print one,
+pick the part that looks best, and Strata keeps it in the filament, or in a new one with the brand's name. Pressure advance needs a printer whose firmware knows it: Klipper, or Marlin with Linear Advance.
+
 ### Over the network
 
 **File > Connect a Printer…** connects OctoPrint, Klipper (Mainsail or Fluidd, through Moonraker) or PrusaLink. The export window

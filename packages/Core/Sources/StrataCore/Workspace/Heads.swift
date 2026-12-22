@@ -36,7 +36,7 @@ extension Workspace {
     nonisolated static func material(_ head: Int, _ scene: Scene, _ library: Library) throws -> Material {
         let all = heads(scene, setup(scene.profile, library).printer)
         guard all.indices.contains(head) else { throw Refusal("This printer has \(all.count == 1 ? "one head" : "\(all.count) heads"), not \(head + 1).") }
-        var m = head == 0 || all[head].material == nil ? setup(scene.profile, library).material : try library.material(all[head].material!)
+        var m = head == 0 || all[head].material == nil ? setup(scene.profile, library).material : (try? library.material(all[head].material!)) ?? setup(scene.profile, library).material
         m.color = all[head].color
         return m
     }

@@ -150,6 +150,21 @@ public struct ToolSpec: Sendable {
             Input("facing", .choice(Facing.allCases.map(\.rawValue)), "For paint: only the sides facing this way."),
             Input("degrees", .number, "For paint with facing: how far a side may lean away from it and still count. Standard: 30."),
         ], readOnly: false),
+        ToolSpec(name: "calibrate", title: "Calibrate a filament", summary: """
+            Test prints that find the best temperature, flow, pressure advance or retraction for the filament in use. The usual order: temperature, flow, pressure, retraction. The actions:
+            start: puts the test kind on the bed, instead of what's there, as one step the user can undo. Its values are printed on it. Then slice and save_gcode
+            save: once the user printed it and says which part looks best, keeps that value in the filament. With name, in a new filament, like the brand's name; without, Strata asks the user first
+            list: the tests started last, what to look for on them, and the filament's numbers now
+            Never pick the value yourself: only the user can see the print.
+            """, inputs: [
+            Input("action", .choice(["start", "save", "list"]), required: true, "What to do."),
+            Input("kind", .choice(Calibration.Kind.allCases.map(\.rawValue)), "For start and save."),
+            Input("from", .number, "For start: the first value, in °C, percent of flow, mm, or a plain number for pressure. Leave out from, to and step for a good range."),
+            Input("to", .number, "For start: the last value."),
+            Input("step", .number, "For start: between values."),
+            Input("value", .number, "For save: the number on the best part."),
+            Input("name", .text, "For save: a name for a new filament."),
+        ], readOnly: false),
         ToolSpec(name: "recent_files", title: "Recent files", summary: "The model files opened before, which Strata keeps its own copy of, so they open even if the file is gone. list them, open one onto the bed, rename one, or forget one (only when the user asks; they're asked in Strata first).", inputs: [
             Input("action", .choice(["list", "open", "rename", "forget"]), required: true, "What to do."),
             Input("name", .text, "For open, rename and forget: the name from list."),

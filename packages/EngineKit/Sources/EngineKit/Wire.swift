@@ -41,6 +41,10 @@ public enum Wire {
         public var pauses: [Pause]
         /// x and y of the prime tower's front-left corner.
         public var tower: [Double]?
+        /// Left out unless it's a test that needs it.
+        public var temps: [TempStep]?
+        public var retractionRamp: RetractionRamp?
+        public var advanceSteps: [AdvanceStep]?
         /// The heads something prints with, from 0, when there's more than one.
         public var headsUsed: [Int]?
         /// Where the results go. Empty when validating.
@@ -113,7 +117,7 @@ public enum Wire {
         }
         return (Job(id: job.id, meshes: Array(refs.values), objects: objects, printer: job.printer, material: job.material,
                     materials: job.materials.count > 1 ? job.materials : nil, settings: job.settings.complete, pauses: job.pauses,
-                    tower: job.tower.map { [$0.x, $0.y] }, headsUsed: job.materials.count > 1 ? job.headsUsed.sorted() : nil, gcode: gcode, path: path), blocks)
+                    tower: job.tower.map { [$0.x, $0.y] }, temps: job.temps.isEmpty ? nil : job.temps, retractionRamp: job.retractionRamp, advanceSteps: job.advanceSteps.isEmpty ? nil : job.advanceSteps, headsUsed: job.materials.count > 1 ? job.headsUsed.sorted() : nil, gcode: gcode, path: path), blocks)
     }
 
     /// The other way around, for engines written in Swift.
@@ -142,7 +146,9 @@ public enum Wire {
                                layerRanges: o.layerRanges, settings: PrintSettings(o.settings), head: o.head ?? 0, paint: paint)
         }
         let materials = job.materials ?? [job.material]
-        return SliceJob(id: job.id, objects: objects, printer: job.printer, material: materials[0], more: Array(materials.dropFirst()), settings: PrintSettings(job.settings),
+        var out = SliceJob(id: job.id, objects: objects, printer: job.printer, material: materials[0], more: Array(materials.dropFirst()), settings: PrintSettings(job.settings),
                         pauses: job.pauses, tower: job.tower.flatMap { $0.count == 2 ? SIMD2($0[0], $0[1]) : nil })
+        out.temps = job.temps ?? []; out.retractionRamp = job.retractionRamp; out.advanceSteps = job.advanceSteps ?? []
+        return out
     }
 }

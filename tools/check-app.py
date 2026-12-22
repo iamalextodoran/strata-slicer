@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Uses the real app like a person and like an AI do, and checks what happened. Takes about a minute.
 
-  tools/build-app.sh --checks && tools/check-app.py [folder for pictures]
+  tools/build-app.sh --checks && tools/check-app.py [folder for pictures] [--only calibration]
 
 The app gets its own empty settings folder, so it never touches yours. A window shows up while this runs.
 """
@@ -9,6 +9,8 @@ import base64, json, math, os, re, select, shutil, struct, subprocess, sys, temp
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROGRAMS = ROOT + '/build/test/Strata Slicer.app/Contents/MacOS/'
 TMP = tempfile.mkdtemp(prefix='strata-check-')
+ONLY = sys.argv.pop() if '--only' in sys.argv else None
+if ONLY: sys.argv.remove('--only')
 PICTURES = sys.argv[1] if len(sys.argv) > 1 else None
 failed = []
 
@@ -104,9 +106,31 @@ class AI:
     def quit(self): self.p.stdin.close(); return self.p.wait(5)
 
 
+def calibration():
+    """A test print for each number, from the window to the G-code, then saving what looked best."""
+    print('Calibration')
+    a = App(theme='light', aiControl=True, showsSettings=True); a('size 1280 820'); c = AI(a.home)
+    a('dialog calibrate', 'wait 300'); a.picture('calibrate'); a('dialog none')
+    for kind, name, parts in [('temperature', 'Temperature tower', 1), ('flow', 'Flow 100 %', 9), ('pressure', 'Pressure advance tower', 1), ('retraction', 'Retraction tower', 1)]:
+        r, t = c.tool('calibrate', action='start', kind=kind)
+        check(f'puts a {kind} test on the bed', not r.get('isError') and name in a.state and f'{parts} model' in a.state and 'No problems' in a.state, t)
+        r, t = c.tool('look', view='front' if parts == 1 else 'top')
+        if PICTURES: os.makedirs(PICTURES, exist_ok=True); open(f'{PICTURES}/{kind}.png', 'wb').write(base64.b64decode(r['content'][0]['data']))
+        a('menu r'); s = a('sliced'); r, t = c.tool('check_print'); check('slices it, with nothing to warn about', 'Ready to print' in t, f'{s} {t}'); a.picture(f'{kind}-sliced')
+        r, t = c.tool('look', view='front' if parts == 1 else 'top', sliced=True, zoom=1.8)
+        if PICTURES: open(f'{PICTURES}/{kind}-numbers.png', 'wb').write(base64.b64decode(r['content'][0]['data']))
+        print('   ', c.tool('slice')[1].split('\n')[0][:200])
+    a('dialog calibrate', 'wait 300'); a.picture('calibrate-pick'); a('dialog none')
+    r, t = c.tool('calibrate', action='save', kind='retraction', value=4, name='Test PLA'); check('keeps the best one in a new filament', 'Test PLA now has 4 mm' in t and 'with Test PLA' in a.state, t)
+    a.quit(); a = App(home=a.home); s = a.state; check('still there after a restart', 'with Test PLA' in s and 'Retraction tower' in s, s); a.quit()
+
+
 model = TMP + '/mushroom.stl'
 mushroom(model)
 try:
+    if ONLY: {'calibration': calibration}[ONLY](); print(f'{len(failed)} failed'); sys.exit(bool(failed))
+    calibration()
+
     print('By hand')
     a = App(theme='light', showsSettings=False)
     a('size 1280 820'); a.picture('empty')
@@ -310,7 +334,7 @@ try:
     c.quit(); a.quit()
     a = App(theme='dark', aiControl=True); a('size 1280 820')
     for v in ['2024-11-05', '2025-03-26', '2025-06-18', '2025-11-25']:
-        c = AI(a.home, v); ok = c.hello['protocolVersion'] == v and len(c.ask('tools/list')['tools']) == 20 and 'bed is empty' in c.tool('get_workspace')[1]
+        c = AI(a.home, v); ok = c.hello['protocolVersion'] == v and len(c.ask('tools/list')['tools']) == 21 and 'bed is empty' in c.tool('get_workspace')[1]
         check(f'protocol {v}', ok and c.quit() == 0, c.hello)
     c = AI(a.home)
     r, t = c.tool('add_models', files=[model]); check('opens a model', '100 × 100 × 70' in t and 'mushroom' in a.state, t)

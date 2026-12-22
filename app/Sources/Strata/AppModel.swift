@@ -83,7 +83,7 @@ final class AppModel: AppSide {
     var showsTravel = false
     /// Goes up when the search box should get the keyboard.
     var searches = 0
-    enum Dialog { case export, printer, saveProfile, update, licenses, bug, server }
+    enum Dialog { case export, printer, saveProfile, update, licenses, bug, server, calibrate }
     var dialog: Dialog?
     /// SD cards and USB sticks that are in the Mac. See Sending.swift.
     var cards: [MemoryCard] = []

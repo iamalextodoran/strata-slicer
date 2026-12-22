@@ -155,6 +155,7 @@ public:
         number("holeSize", { "xy_hole_compensation" });
         number("outlineSize", { "xy_contour_compensation" });
 
+        number("printFlow", { "print_flow_ratio" });
         choice("ironing", "ironing_type", { { "none", "no ironing" }, { "topSurfaces", "top" }, { "highestSurface", "topmost" } });
         number("ironingFlow", { "ironing_flow" }, "%");
         number("ironingSpacing", { "ironing_spacing" });
@@ -197,6 +198,19 @@ std::string code(const json &lines, const json &material, const json &printer, c
     }
     if (!out.empty()) out.pop_back();
     return out;
+}
+
+/// The printer's own command for this pressure advance, or nothing if it has none.
+std::string advance(const json &printer, double value) {
+    std::string c = printer.contains("advanceGcode") && printer.at("advanceGcode").is_string() ? printer.at("advanceGcode").get<std::string>() : "";
+    const std::string mark = "{advance}";
+    const size_t at = c.find(mark);
+    if (at == std::string::npos) return "";
+    for (size_t i = at; i != std::string::npos; i = c.find(mark, i)) c.replace(i, mark.size(), text(value));
+    return c;
+}
+double own_advance(const json &material, double otherwise) {
+    return material.contains("pressureAdvance") && material.at("pressureAdvance").is_number() ? material.at("pressureAdvance").get<double>() : otherwise;
 }
 
 } // namespace
@@ -257,8 +271,24 @@ DynamicPrintConfig translate(const json &job) {
         }
     const std::string first = heads > 1 ? "initial_tool" : "", current = heads > 1 ? "current_extruder" : "";
     out.set_key_value("machine_start_gcode", new ConfigOptionString(preheat + code(p.at("startGcode"), m, p, first)));
-    out.set_key_value("machine_end_gcode", new ConfigOptionString(code(p.at("endGcode"), m, p, current)));
-    const std::string layer = code(p.at("layerGcode"), m, p, current);
+    const json steps_up = job.contains("advanceSteps") && job.at("advanceSteps").is_array() ? job.at("advanceSteps") : json::array();
+    // The printer keeps the last value until it restarts, and a test ends on its highest: too much for a normal print.
+    const std::string calm = steps_up.empty() ? "" : advance(p, own_advance(m, steps_up[0].at("advance").get<double>())) + "\n";
+    out.set_key_value("machine_end_gcode", new ConfigOptionString(calm + code(p.at("endGcode"), m, p, current)));
+    std::string layer = code(p.at("layerGcode"), m, p, current);
+    // A temperature test: said again at every layer, so it also wins over Orca's own change after the first one.
+    if (job.contains("temps") && job.at("temps").is_array() && !job.at("temps").empty()) {
+        std::string steps;
+        for (auto &s : job.at("temps"))
+            steps += (steps.empty() ? "{if layer_z <= " : "{elsif layer_z <= ") + text(s.at("upTo").get<double>() + 0.001) + "}M104 S" + text(s.at("temp").get<double>()) + (heads > 1 ? " T0" : "");
+        layer += (layer.empty() ? "" : "\n") + steps + "{endif}";
+    }
+    if (!steps_up.empty()) {
+        std::string steps;
+        for (auto &s : steps_up)
+            steps += (steps.empty() ? "{if layer_z <= " : "{elsif layer_z <= ") + text(s.at("upTo").get<double>() + 0.001) + "}" + advance(p, s.at("advance").get<double>());
+        layer += (layer.empty() ? "" : "\n") + steps + "{endif}";
+    }
     out.set_key_value("layer_change_gcode", new ConfigOptionString(layer.empty() ? "G92 E0" : "G92 E0\n" + layer));      // Orca needs the reset with relative E
     out.set_key_value("machine_pause_gcode", new ConfigOptionString(code(p.at("pauseGcode"), m, p, current)));
 
@@ -323,16 +353,19 @@ DynamicPrintConfig translate(const json &job) {
     };
     auto number = [&](const char *key, const char *name) { each(key, [&](const json &x) { return text(x.at(name).get<double>()); }); };
     auto fixed = [&](const char *key, const std::string &v) { each(key, [&](const json &) { return v; }); };
-    std::vector<std::string> types, colors, empty(heads, "");
+    std::vector<std::string> types, colors, empty(heads, ""), starts;
     for (auto &x : materials) {
+        const double a = own_advance(x, -1);
+        starts.push_back(a >= 0 ? advance(p, a) : "");
         types.push_back(x.at("type"));
         colors.push_back(x.contains("color") && x.at("color").is_string() ? x.at("color").get<std::string>() : "#F97316");
     }
     out.set_key_value("filament_type", new ConfigOptionStrings(types));
     out.set_key_value("filament_colour", new ConfigOptionStrings(colors));
     out.set_key_value("extruder_colour", new ConfigOptionStrings(colors));
-    out.set_key_value("filament_start_gcode", new ConfigOptionStrings(empty));
+    out.set_key_value("filament_start_gcode", new ConfigOptionStrings(starts));
     out.set_key_value("filament_end_gcode", new ConfigOptionStrings(empty));
+    each("retraction_length", [&](const json &x) { return text(x.contains("retraction") && x.at("retraction").is_number() ? x.at("retraction").get<double>() : p.at("retraction").get<double>()); });
     number("nozzle_temperature", "temp");
     number("nozzle_temperature_initial_layer", "firstLayerTemp");
     fixed("nozzle_temperature_range_low", "0");       // Strata checks temperatures against the printer itself

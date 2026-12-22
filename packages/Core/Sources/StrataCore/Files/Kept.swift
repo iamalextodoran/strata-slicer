@@ -32,6 +32,7 @@ public final class Kept: @unchecked Sendable {
         var pauses: [Pause] = []
         var ranges: [LayerRange] = []
         var heads: [Head]?
+        var calibration: Calibration?
     }
 
     public static let mostRecents = 20
@@ -39,10 +40,12 @@ public final class Kept: @unchecked Sendable {
     private let queue = DispatchQueue(label: "Strata kept files", qos: .utility)
     private let lock = NSLock()
     private var recentList: [Recent]
+    private var testList: [Calibration]
 
     public init(folder: URL = Home.folder) {
         self.folder = folder
         recentList = (try? JSONDecoder.dated.decode([Recent].self, from: Data(contentsOf: folder.appending(path: "recent.json")))) ?? []
+        testList = ((try? JSONDecoder().decode([Calibration].self, from: Data(contentsOf: folder.appending(path: "tests.json")))) ?? []).filter { $0.values.count >= 3 }
     }
 
     private var meshes: URL { folder.appending(path: "models") }
@@ -101,6 +104,16 @@ public final class Kept: @unchecked Sendable {
         queue.async { [self] in save(list, "recent.json") }
     }
 
+    // MARK: tests
+
+    /// The last test of each kind, for reading the result when the print is done, even if the bed has changed since.
+    public var tests: [Calibration] { lock.withLock { testList } }
+    public func test(_ kind: Calibration.Kind) -> Calibration? { tests.first { $0.kind == kind } }
+    public func remember(_ c: Calibration) {
+        let list = lock.withLock { testList.removeAll { $0.kind == c.kind }; testList.insert(c, at: 0); return testList }
+        queue.async { [self] in save(list, "tests.json") }
+    }
+
     // MARK: the bed
 
     private var bedFile: URL { folder.appending(path: "bed.json") }
@@ -113,7 +126,7 @@ public final class Kept: @unchecked Sendable {
             return Bed.Item(name: m.name, mesh: m.mesh.id, shape: [c.0, c.1, c.2].flatMap { [$0.x, $0.y, $0.z] }, middle: [m.middle.x, m.middle.y, m.middle.z], blockers: m.blockers.map(\.inModel),
                             enforcers: m.enforcers.isEmpty ? nil : m.enforcers.map(\.inModel), settings: m.settings.changed.isEmpty ? nil : m.settings,
                             head: m.head == 0 ? nil : m.head, paint: m.paint.map { Data($0) })
-        }, pauses: scene.pauses, ranges: scene.ranges, heads: scene.heads.isEmpty ? nil : scene.heads)
+        }, pauses: scene.pauses, ranges: scene.ranges, heads: scene.heads.isEmpty ? nil : scene.heads, calibration: scene.test)
         let meshes = scene.models.map(\.mesh)
         queue.async { [self] in
             guard bed != lastBed else { return }
@@ -127,7 +140,7 @@ public final class Kept: @unchecked Sendable {
     /// The bed as it was, with the models whose copies are still there.
     public typealias KeptModel = (name: String, mesh: Mesh, shape: simd_double3x3, middle: SIMD3<Double>, blockers: [Blocker], enforcers: [Blocker], settings: PrintSettings,
                                   head: Int, paint: [UInt8]?)
-    public func bed() -> (models: [KeptModel], pauses: [Pause], ranges: [LayerRange], heads: [Head])? {
+    public func bed() -> (models: [KeptModel], pauses: [Pause], ranges: [LayerRange], heads: [Head], calibration: Calibration?)? {
         guard let bed = try? JSONDecoder().decode(Bed.self, from: Data(contentsOf: bedFile)) else { return nil }
         queue.sync { lastBed = bed }
         let models = bed.models.compactMap { item -> KeptModel? in
@@ -138,7 +151,7 @@ public final class Kept: @unchecked Sendable {
                     item.settings.map { PrintSettings($0.changed.filter { Setting.byID[$0.key]?.perModel == true }) } ?? .init(),
                     min(max(item.head ?? 0, 0), 15), item.paint.map { [UInt8]($0) })
         }
-        return (models, bed.pauses, bed.ranges, (bed.heads ?? []).filter { Head.isColor($0.color) }.prefix(16).map { $0 })
+        return (models, bed.pauses, bed.ranges, (bed.heads ?? []).filter { Head.isColor($0.color) }.prefix(16).map { $0 }, bed.calibration.flatMap { $0.values.count >= 3 ? $0 : nil })
     }
 
     /// Waits until everything is written. For tests and quitting.
@@ -202,7 +215,7 @@ extension Workspace {
             return Model(id: nextID, name: item.name, mesh: item.mesh, shape: item.shape, middle: item.middle, blockers: item.blockers,
                          enforcers: item.enforcers, settings: item.settings, head: item.head, paint: item.paint)
         }
-        scene.pauses = bed.pauses; scene.ranges = bed.ranges; scene.heads = bed.heads
+        scene.pauses = bed.pauses; scene.ranges = bed.ranges; scene.heads = bed.heads; scene.calibration = bed.calibration
         Self.fit(&scene, heads: printer.heads)
         replaceWithoutUndo(scene)
     }

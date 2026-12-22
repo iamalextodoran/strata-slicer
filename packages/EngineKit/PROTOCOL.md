@@ -30,6 +30,8 @@ Every `slice` ends with exactly one `done` or `stopped`, every `validate` with o
 The job is in `Wire.swift`. Its `settings` always hold every setting in `Setting.all`; those of a layer range only what's different.
 The engine must refuse a setting it doesn't know rather than ignore it.
 
+- **Pressure advance:** a material's `pressureAdvance` goes in the printer's `advanceGcode`, for `{advance}`, each time that filament takes over. Without either, nothing is sent.
+- **Tests:** `temps` sets the first head's nozzle temperature by height, `retractionRamp` lets the retraction grow with it, `advanceSteps` sets the pressure advance by height. All are left out for normal prints.
 - **Mesh memory:** vertices as three 32-bit floats each, then triangles as three 32-bit vertex numbers each.
 - **Toolpath memory:** the engine creates it under the name in `path`, with one 24-byte `PathPoint` per point.
 - **G-code:** the engine writes it to the file in `gcode`.
