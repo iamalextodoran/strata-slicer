@@ -16,16 +16,16 @@ struct UpdateDialog: View {
                         ScrollView { Text((try? AttributedString(markdown: notes, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(notes)).font(.system(size: 12)).frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled).padding(10) }
                             .frame(maxHeight: 220).fixedSize(horizontal: false, vertical: true).background(RoundedRectangle(cornerRadius: 8).fill(Color.surface2))
                     }
-                    Button { NSWorkspace.shared.open(r.page) } label: { Text("See it on GitHub").font(.system(size: 11, weight: .medium)).foregroundStyle(Color.accentText) }.buttonStyle(.plain)
+                    Button { NSWorkspace.shared.open(r.page) } label: { HStack(spacing: 4) { Text("See it on GitHub").font(.system(size: 11, weight: .medium)); IconView(.external, size: 11) }.foregroundStyle(Color.accentText) }.buttonStyle(.plain).help("Opens in your browser")
                 }
                 .padding(16)
             } footer: {
-                StrataButton("Skip this version", kind: .ghost, height: 32) { u.skip() }
+                if !u.isBusy { StrataButton("Skip this version", kind: .ghost, height: 32) { u.skip() } }
                 Spacer()
                 StrataButton("Later", height: 32) { model.dialog = nil }
                 switch u.status {
                 case .byHand(_, _, let dmg): StrataButton("Open the disk image", kind: .primary, height: 32) { NSWorkspace.shared.open(dmg); model.dialog = nil }
-                case .downloading: StrataButton("Downloading…", kind: .primary, height: 32) {}.disabled(true)
+                case .downloading: StrataButton("Downloading…", kind: .primary, height: 32, busy: true) {}.disabled(true)
                 default:
                     StrataButton("Restart to update", kind: .primary, height: 32, help: u.canRestart ? "Strata opens again in a few seconds, with the same bed" : "After the slice") { u.restart() }.disabled(!u.canRestart)
                 }
@@ -45,6 +45,7 @@ struct UpdateDialog: View {
 struct AboutDialog: View {
     let model: AppModel
     var body: some View {
+        let u = model.updater
         DialogFrame(icon: .info, title: "About", width: 360, close: { model.dialog = nil }) {
             VStack(spacing: 6) {
                 Logo().frame(width: 84, height: 84).padding(.bottom, 8)
@@ -53,15 +54,18 @@ struct AboutDialog: View {
                 Text("© 2026 Alex Todoran. Free software, under the AGPL 3.0.").font(.system(size: 11.5)).foregroundStyle(Color.muted).multilineTextAlignment(.center).padding(.top, 6)
                 SafetyNote().padding(.top, 8)
                 HStack(spacing: 8) {
-                    StrataButton("What's new", height: 30) { NSWorkspace.shared.open(UpdateFeed.releases) }
-                    StrataButton("Source code", height: 30) { NSWorkspace.shared.open(URL(string: "https://github.com/\(UpdateFeed.source)")!) }
+                    StrataButton("What's new", height: 30, web: true) { NSWorkspace.shared.open(UpdateFeed.releases) }
+                    StrataButton("Source code", height: 30, web: true) { NSWorkspace.shared.open(URL(string: "https://github.com/\(UpdateFeed.source)")!) }
                     StrataButton("Licenses", height: 30) { model.dialog = .licenses }
                 }
                 .padding(.top, 14)
+                if let answer = u.answer { Text(answer).font(.system(size: 12, weight: .medium)).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true).padding(.top, 12) }
             }
             .frame(maxWidth: .infinity).padding(20)
         } footer: {
-            StrataButton("Check for updates", icon: .reset, kind: .ghost, height: 32) { model.dialog = nil; model.updater.check(byHand: true) }.disabled(model.updater.isBusy)
+            // what it finds shows here, and a new version opens the update window instead
+            if let r = u.release { StrataButton("Show \(r.version)", icon: .export, kind: .ghost, height: 32) { model.dialog = .update } }
+            else { StrataButton(u.isBusy ? "Checking…" : "Check for updates", icon: .reset, kind: .ghost, height: 32, busy: u.isBusy) { u.check(byHand: true) }.disabled(u.isBusy) }
             Spacer()
             StrataButton("Close", kind: .primary, height: 32) { model.dialog = nil }
         }
@@ -75,7 +79,7 @@ struct LicensesDialog: View {
         DialogFrame(icon: .info, title: "Licenses and source code", width: 640, close: { model.dialog = nil }) {
             LicenseText().frame(height: 420)
         } footer: {
-            StrataButton("Source code of this version", icon: .open, height: 32) { NSWorkspace.shared.open(URL(string: "https://github.com/\(UpdateFeed.source)/tree/v\(Updater.version)")!) }
+            StrataButton("Source code of this version", height: 32, web: true) { NSWorkspace.shared.open(URL(string: "https://github.com/\(UpdateFeed.source)/tree/v\(Updater.version)")!) }
             Spacer()
             StrataButton("Close", kind: .primary, height: 32) { model.dialog = nil }
         }
@@ -132,7 +136,7 @@ struct BugDialog: View {
             StrataButton("Copy", icon: .clipboard, height: 32) { copy(facts); model.tell("The report is on your clipboard.") }
             Spacer()
             StrataButton("Cancel", height: 32) { model.dialog = nil }
-            StrataButton("Open on GitHub", kind: .primary, height: 32) {
+            StrataButton("Open on GitHub", kind: .primary, height: 32, web: true) {
                 copy(facts)
                 NSWorkspace.shared.open(BugReport.issue(what: what, facts: facts))
                 model.dialog = nil

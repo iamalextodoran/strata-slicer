@@ -111,7 +111,7 @@ final class AppModel: AppSide {
     /// Goes up when the search box should get the keyboard.
     var searches = 0
     enum Dialog { case export, printer, saveProfile, update, licenses, bug, server, calibrate, shortcuts, learn, about }
-    var dialog: Dialog? { didSet { if dialog != .printer { printerPage = 0 } } }
+    var dialog: Dialog? { didSet { if dialog != .printer { printerPage = 0 }; if dialog != .about { updater.forgetAnswer() } } }
     /// What the printer window opens on: 1 is the nozzles.
     var printerPage = 0
     let learn = LearnState(), monitor = Monitor()

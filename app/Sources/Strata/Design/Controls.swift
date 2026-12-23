@@ -46,21 +46,29 @@ struct StrataButtonStyle: ButtonStyle {
 
 /// Words, an icon, or both.
 struct StrataButton: View {
-    var title: String?, icon: Icon?, kind = ButtonKind.secondary, height: CGFloat = 28, on = false, help: String?, action: () -> Void
-    init(_ title: String? = nil, icon: Icon? = nil, kind: ButtonKind = .secondary, height: CGFloat = 28, on: Bool = false, help: String? = nil, action: @escaping () -> Void) {
-        self.title = title; self.icon = icon; self.kind = kind; self.height = height; self.on = on; self.help = help; self.action = action
+    var title: String?, icon: Icon?, kind = ButtonKind.secondary, height: CGFloat = 28, on = false, busy = false, web = false, help: String?, action: () -> Void
+    /// `busy` turns the icon into a spinner. `web` marks one that leaves Strata for the browser.
+    init(_ title: String? = nil, icon: Icon? = nil, kind: ButtonKind = .secondary, height: CGFloat = 28, on: Bool = false, busy: Bool = false, web: Bool = false, help: String? = nil, action: @escaping () -> Void) {
+        self.title = title; self.icon = icon; self.busy = busy; self.web = web; self.kind = kind; self.height = height; self.on = on; self.help = help; self.action = action
     }
     var body: some View {
         Button(action: action) {
             HStack(spacing: 6) {
-                if let icon { IconView(icon, size: title == nil ? min(17, height * 0.56) : 14) }
+                if busy { Spinner(light: kind == .primary || kind == .danger) } else if let icon { IconView(icon, size: title == nil ? min(17, height * 0.56) : 14) }
                 if let title { Text(title) }
+                if web { IconView(.external, size: 12).opacity(0.65) }
             }
         }
         .buttonStyle(StrataButtonStyle(kind: kind, height: height, square: title == nil, on: on))
-        .help(help ?? "").accessibilityLabel(title ?? help ?? "").accessibilityAddTraits(on ? .isSelected : [])
+        .help(help ?? (web ? "Opens in your browser" : "")).accessibilityLabel(title ?? help ?? "").accessibilityAddTraits(on ? .isSelected : [])
         .focusable(false)
     }
+}
+
+private struct Spinner: View {
+    var light: Bool
+    @Environment(\.colorScheme) private var scheme
+    var body: some View { ProgressView().controlSize(.mini).frame(width: 14, height: 14).environment(\.colorScheme, light ? .dark : scheme) }
 }
 
 /// Something that floats above the 3D view.

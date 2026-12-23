@@ -114,7 +114,7 @@ struct TopBar: View {
                 StrataButton(narrow ? nil : "Suggest", icon: .special, kind: .ghost, on: model.setups.shown, help: "Suggest how to print it: orientation, supports and settings  ⌘K") { if model.setups.shown { model.setups.dismiss() } else { model.suggest() } }
                     .disabled(w.scene.models.isEmpty).tourSpot(.suggest)
                 Spacer()
-                if case .ready(let r) = model.updater.status {
+                if let r = model.updater.release, !model.updater.isBusy {
                     StrataButton("Update", icon: .export, kind: .ghost, help: "Strata Slicer \(r.version) is ready") { model.dialog = .update }
                         .overlay(alignment: .topTrailing) { Circle().fill(Color.accent).frame(width: 7, height: 7).offset(x: -3, y: 3).allowsHitTesting(false) }
                 }

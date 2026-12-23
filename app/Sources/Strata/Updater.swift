@@ -15,6 +15,8 @@ final class Updater {
         case failed(String)
     }
     private(set) var status = Status.idle
+    /// What a check from About found, when that isn't a new version. About shows it.
+    private(set) var answer: String?
     @ObservationIgnored weak var model: AppModel?
     @ObservationIgnored private var newApp: URL?
     @ObservationIgnored private var scratch: URL?
@@ -63,7 +65,7 @@ final class Updater {
     func check(byHand: Bool) {
         guard !isBusy else { return }
         if case .ready = status { if byHand { model?.dialog = .update }; return }
-        self.byHand = byHand
+        self.byHand = byHand; answer = nil
         status = .checking
         var request = URLRequest(url: feed, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
@@ -74,18 +76,22 @@ final class Updater {
             model?.preferences.lastUpdateCheck = Date()
             guard let data = got?.0, code == 200, let r = UpdateLogic.parse(data, local: local) else {
                 status = .idle
-                if byHand { model?.tell(code == 404 ? "No version of Strata has been published yet." : code == 0 ? "Couldn't reach GitHub. Are you online?" : "GitHub answered \(code). Try again later.") }
+                if byHand { say(code == 404 ? "No version of Strata has been published yet." : code == 0 ? "Couldn't reach GitHub. Are you online?" : "GitHub answered \(code). Try again later.") }
                 return
             }
             guard UpdateLogic.isNewer(r.version, than: Self.version) else {
                 status = .upToDate
-                if byHand { model?.tell("You have the newest Strata, \(Self.version).") }
+                if byHand { say("You have the newest Strata, \(Self.version).") }
                 return
             }
             guard byHand || r.version != model?.preferences.skippedVersion else { status = .idle; return }
             download(r)
+            // the update window follows the download, unless something else was opened meanwhile
+            if byHand, model?.dialog == nil || model?.dialog == .about { model?.dialog = .update }
         }
     }
+    private func say(_ text: String) { if model?.dialog == .about { answer = text } else { model?.tell(text) } }
+    func forgetAnswer() { answer = nil }
 
     private func download(_ r: Release) {
         status = .downloading(r)
@@ -105,7 +111,7 @@ final class Updater {
                     try? fm.removeItem(at: kept)
                     let final = (try? fm.moveItem(at: dmg, to: kept)) != nil ? kept : dmg
                     status = .byHand(r, reason: reason, dmg: final)
-                    model?.dialog = .update
+                    if !byHand { model?.dialog = .update }
                     return
                 }
                 let id = Bundle.main.bundleIdentifier ?? "com.iamalextodoran.strata-slicer", team = UpdateInstall.teamID(of: app)
@@ -113,9 +119,9 @@ final class Updater {
                 try? fm.removeItem(at: dmg)
                 self.newApp = new; self.scratch = scratch
                 status = .ready(r)
-                if byHand { model?.dialog = .update }
             } catch {
                 status = .failed(error.localizedDescription)
+                if model?.dialog == .update { model?.dialog = nil }        // it has nothing to show any more
                 if byHand { model?.tell("The update didn't install: \(error.localizedDescription)") }
             }
         }

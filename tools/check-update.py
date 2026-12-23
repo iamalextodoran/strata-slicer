@@ -17,6 +17,10 @@ def check(name, ok, why=''):
     if not ok: failed.append(name)
 
 
+slow = False                 # every answer takes 1.5 s, to see what shows meanwhile
+PICTURES = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else None
+
+
 def version(app): return plistlib.load(open(app + '/Contents/Info.plist', 'rb'))['CFBundleShortVersionString']
 
 
@@ -30,6 +34,8 @@ def install(folder):
 class Feed(http.server.BaseHTTPRequestHandler):
     """GitHub's latest release, and the disk image. /bad lists another checksum."""
     def do_GET(self):
+        if slow: time.sleep(1.5)
+        if self.path == '/offline': self.send_response(503); self.end_headers(); return
         if self.path.endswith('.dmg'):
             body = open(dmg, 'rb').read(); kind = 'application/octet-stream'
         else:
@@ -47,6 +53,8 @@ class App:
         self.p = subprocess.Popen([app + '/Contents/MacOS/Strata'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=env, bufsize=1); self.p.stdout.readline()
     def __call__(self, c):
         self.p.stdin.write(c + '\n'); self.p.stdin.flush(); return self.p.stdout.readline().strip()
+    def picture(self, name):
+        if PICTURES: os.makedirs(PICTURES, exist_ok=True); self('wait 500'); self(f'shot {PICTURES}/{name}.png')
     def until(self, word, seconds=30):
         end = time.time() + seconds
         while time.time() < end:
@@ -80,7 +88,17 @@ try:
     home = TMP + '/home'; os.makedirs(home)
 
     app = install(TMP + '/Applications')
+    slow = True
+    a = App(app, 'latest', home); a('size 1280 820'); a('dialog about'); a('update check'); s = a('dialog'), a('update')
+    check('About stays open while it checks', s[0].startswith('about') and s[1] == 'checking', s); a.picture('checking')
+    a.until('downloading'); s = a('dialog'); check('a new version opens the update window at once', s.startswith('update'), s); a.picture('downloading')
+    a.until('ready'); s = a('dialog'); check('which then offers the restart', s.startswith('update'), s); a.picture('ready')
+    a.p.kill(); slow = False
+    a = App(app, 'offline', home); a('size 1280 820'); a('dialog about'); a('update check'); a.until('idle'); s = a('dialog')
+    check("About says when it couldn't check", s.startswith('about | GitHub answered 503'), s); a.picture('no-answer')
+    a('dialog none'); a('dialog about'); s = a('dialog'); check('and forgets it once closed', s.startswith('about | -'), s); a.p.kill()
     a = App(app, 'bad', home); a('update check'); s = a.until('failed')
+    check('a failed download closes the update window and says so', a('dialog').startswith("none | - | The update didn't install"), a('dialog'))
     check('refuses a download whose checksum isn\'t the one listed', 'changed on the way' in s and version(app) == OLD, s); a.quit()
 
     a = App(app, 'latest', home); start = time.time(); a('update check'); s = a.until('ready'); took = time.time() - start
