@@ -119,6 +119,7 @@ public final class AIControl {
         case "slice": return "Slicing"
         case "cancel_slice": return "Stopping the slice"
         case "save_gcode": return "Saving the G-code"
+        case "save_3mf": return "Saving the models"
         case "undo": return a["redo"] == .bool(true) ? "Redoing" : "Undoing"
         case "set_head_filament": return "Changing filaments"
         case "edit_models":

@@ -28,6 +28,26 @@ public struct Prices: Codable, Sendable, Equatable {
 public enum Export {
     /// `picture` is a JPEG from `ScreenPicture`. Never writes over a file unless told to.
     @concurrent public static func save(_ s: Sliced, picture: Data?, to file: URL, replace: Bool) async throws {
+        try write(to: file, replace: replace) { out in
+            try out.write(contentsOf: Data(header(s, picture: picture).utf8))
+            try out.write(contentsOf: Data(contentsOf: s.result.gcode.url, options: .alwaysMapped))
+        }
+    }
+
+    /// The models on the bed with their heads and painting, as a 3MF for another slicer. That one keeps its own printer and settings.
+    @concurrent public static func save(_ models: [Model], to file: URL, replace: Bool) async throws {
+        guard !models.isEmpty else { throw Refusal("The bed is empty. Add a model first.") }
+        let data = ThreeMF.write(models)
+        guard data.count < 4_000_000_000 else { throw Refusal("These models are too big for one file.") }
+        try write(to: file, replace: replace) { try $0.write(contentsOf: data) }
+    }
+    /// A name for that file.
+    public static func projectName(_ models: [Model]) -> String {
+        let first = ModelFile.safe(models.first?.name ?? "Models").replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
+        return (models.count > 1 ? "\(first) + \(models.count - 1)" : first) + ".3mf"
+    }
+
+    private static func write(to file: URL, replace: Bool, _ content: (FileHandle) throws -> Void) throws {
         let m = FileManager.default, folder = file.deletingLastPathComponent()
         var isFolder: ObjCBool = false
         guard m.fileExists(atPath: folder.path, isDirectory: &isFolder), isFolder.boolValue else { throw Refusal("There's no folder \(folder.path).") }
@@ -39,8 +59,7 @@ public enum Export {
         do {
             guard m.createFile(atPath: part.path, contents: nil) else { throw CocoaError(.fileWriteNoPermission) }
             let out = try FileHandle(forWritingTo: part)
-            try out.write(contentsOf: Data(header(s, picture: picture).utf8))
-            try out.write(contentsOf: Data(contentsOf: s.result.gcode.url, options: .alwaysMapped))
+            try content(out)
             try out.synchronize()                                  // a card may be pulled out right after
             try out.close()
             try move(part, to: file, replace: replace)

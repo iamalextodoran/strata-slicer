@@ -27,6 +27,8 @@ public enum ThreeMF {
         var partHeads: [Int: [Int?]] = [:]
         /// The model's triangles so far: which head, and how many.
         var runs: [(head: Int, paint: [UInt8]?, triangles: Int)] = []
+        /// Whether some triangles are painted in smaller pieces than they are.
+        var finer = false
         /// Parts can be made of other parts. Puts all triangles in one list.
         func collect(_ id: Int, _ path: String, _ m: simd_double4x4, head: Int, depth: Int) throws {
             guard depth < 32 else { throw Refusal("\(name) is damaged: a part contains itself.") }
@@ -48,7 +50,7 @@ public enum ThreeMF {
                 indices.append(first + o.triangles[i])
                 indices.append(first + o.triangles[turned ? i + 2 : i + 1]); indices.append(first + o.triangles[turned ? i + 1 : i + 2])
             }
-            if !o.triangles.isEmpty { runs.append((head, nil, o.triangles.count / 3)) }
+            if !o.triangles.isEmpty { runs.append((head, o.paint.contains { $0 != 0 } ? o.paint : nil, o.triangles.count / 3)); finer = finer || o.isFiner }
             for c in o.components { try collect(c.object, c.path ?? path, m * c.transform, head: head, depth: depth + 1) }
         }
 
@@ -65,7 +67,8 @@ public enum ThreeMF {
             found.append(.init(name: try part(path).objects[item.object]?.name ?? "", mesh: Mesh(vertices: vertices, indices: indices), head: head, paint: Model.joinedPaint(head: head, runs)))
         }
         guard !found.isEmpty else { throw Refusal("\(name) has no models in it.") }
-        return .init(file: name, models: found, colors: zip.file("Metadata/project_settings.config").map(Self.colors) ?? [:])
+        return .init(file: name, models: found, colors: zip.file("Metadata/project_settings.config").map(Self.colors) ?? [:],
+                     notes: finer ? ["Some of the painting in \(name) was made with a fine brush, which Strata can't read. Those spots print with the model's head."] : [])
     }
 
     /// Which head each object and its parts print with, from 0. The file counts from 1, and 0 there means like the object.
@@ -103,7 +106,10 @@ public enum ThreeMF {
 
     struct Component { var object: Int, path: String?, transform: simd_double4x4 }
     struct Item { var object: Int, path: String?, transform: simd_double4x4, printable: Bool }
-    struct Object { var name = "", type = "model", vertices: [Double] = [], triangles: [UInt32] = [], components: [Component] = [] }
+    struct Object { var name = "", type = "model", vertices: [Double] = [], triangles: [UInt32] = [], components: [Component] = []
+        /// The head each triangle is painted with, from 1, or 0.
+        var paint: [UInt8] = [], isFiner = false
+    }
 
     /// One .model file inside the 3MF.
     final class Part {
@@ -112,11 +118,14 @@ public enum ThreeMF {
         init(_ xml: Data, file: String) throws {
             var current: (id: Int, object: Object)?, bad: String?
             func close() { if let c = current { objects[c.id] = c.object }; current = nil }
-            XML.walk(xml, fast: ["vertex": ["x", "y", "z"], "triangle": ["v1", "v2", "v3"]]) { tag, numbers in
+            XML.walk(xml, fast: ["vertex": ["x", "y", "z"], "triangle": ["v1", "v2", "v3", "paint_color"]]) { tag, numbers in
                 if tag == "vertex" { current?.object.vertices += numbers } else {
                     guard let count = current.map({ $0.object.vertices.count / 3 }) else { return true }
-                    guard numbers.allSatisfy({ $0 >= 0 && $0 < Double(count) }) else { bad = "a triangle uses a corner that isn't there"; return false }
-                    current?.object.triangles += numbers.map { UInt32($0) }
+                    guard numbers[..<3].allSatisfy({ $0 >= 0 && $0 < Double(count) }) else { bad = "a triangle uses a corner that isn't there"; return false }
+                    current?.object.triangles += numbers[..<3].map { UInt32($0) }
+                    let code = numbers[3] < 0 ? nil : Int(numbers[3]), head = code.flatMap(ThreeMF.head(paintCode:))
+                    current?.object.paint.append(UInt8(head ?? 0))
+                    if code != nil && head == nil { current?.object.isFiner = true }
                 }
                 return true
             } tag: { tag, a in
@@ -202,7 +211,7 @@ enum XML {
                     let v = s.at
                     if let q, let i = q.wanted.firstIndex(where: { matches($0, key, keyEnd) }) {
                         while s.here <= 32 && !s.done { s.at += 1 }
-                        values[i] = s.number() ?? .nan
+                        values[i] = q.name == "triangle" && i == 3 ? code(b, s.at, quote) : s.number() ?? .nan
                     }
                     while !s.done && s.here != quote { s.at += 1 }
                     if q == nil, s.at <= b.count { attributes[text(b, key, keyEnd)] = unescape(text(b, v, s.at)) }
@@ -214,6 +223,16 @@ enum XML {
                 } else if !tag(text(b, name, end), attributes) { return }
             }
         }
+    }
+
+    /// A short hexadecimal number up to the quote. Longer ones all count as 0, and none as no number.
+    private static func code(_ b: UnsafeBufferPointer<UInt8>, _ from: Int, _ quote: UInt8) -> Double {
+        var i = from, v = 0
+        while i < b.count, b[i] != quote, i - from < 4 {
+            guard let d = Character(UnicodeScalar(b[i])).hexDigitValue else { return 0 }
+            v = v << 4 | d; i += 1
+        }
+        return i == from ? .nan : i - from == 4 ? 0 : Double(v)
     }
 
     private static func text(_ b: UnsafeBufferPointer<UInt8>, _ from: Int, _ to: Int) -> String { String(decoding: UnsafeBufferPointer(rebasing: b[from..<max(from, to)]), as: UTF8.self) }

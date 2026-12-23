@@ -32,7 +32,7 @@ private func steps(_ tops: [[Float]]) -> Mesh {
     return Mesh(vertices: v, indices: ix)
 }
 /// 100 × 100 × 3.4 mm, with flat tops at 2.0, 2.6 and 3.4 mm.
-private let emblem = steps((0..<10).map { y in (0..<10).map { x in
+let emblem = steps((0..<10).map { y in (0..<10).map { x in
     let d = max(abs(Float(x) - 4.5), abs(Float(y) - 4.5))
     return d < 2 ? 3.4 : d < 4 ? 2.6 : 2
 } })
@@ -110,7 +110,7 @@ struct HeadToolTests {
     @Test("A height range is exact on slanted, stretched, mirrored and doubled triangles, and keeps the shape")
     func exact() async throws {
         // a ball, and one where every triangle has its own corners, like in an STL that wasn't welded
-        let round = ball(), loose = Mesh(vertices: round.indices.flatMap { i in round.vertices[Int(i) * 3..<Int(i) * 3 + 3] }, indices: (0..<UInt32(round.indices.count)).map { $0 })
+        let round = ball(12), loose = Mesh(vertices: round.indices.flatMap { i in round.vertices[Int(i) * 3..<Int(i) * 3 + 3] }, indices: (0..<UInt32(round.indices.count)).map { $0 })
         for mesh in [round, loose] {
             let (w, r) = try setup(mesh)
             try w.perform(.turn(.x, degrees: 25), on: [1]); try w.perform(.scale(x: 1.3, y: 0.8, z: 1.1), on: [1]); try w.perform(.mirror(.x), on: [1])

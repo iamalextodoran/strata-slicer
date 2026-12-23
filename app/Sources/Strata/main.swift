@@ -130,6 +130,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                       item("Slice", "r", can: some) { [unowned self] in model.slice() },
                       item("Stop Slicing", can: { [unowned self] in model.slicing.isRunning }) { [unowned self] in model.slicing.cancel() },
                       item("Export G-code…", "e", can: { [unowned self] in model.sliceIsCurrent && !model.slicing.isRunning }) { [unowned self] in model.showExport() },
+                      item("Export for Another Slicer…", can: some) { [unowned self] in model.chooseProjectExport() },
                       item("Save to SD Card", "E", [.command, .shift], can: { [unowned self] in model.sliceIsCurrent && !model.slicing.isRunning && !model.savingToCard && !model.cards.isEmpty }, name: { [unowned self] in model.cards.first.map { "Save to \($0.name)" } ?? "Save to SD Card" }) { [unowned self] in if let c = model.cards.first { model.save(to: c) } },
                       item("Connect a Printer…") { [unowned self] in model.editServer(nil) }, line(), plain("Close Window", #selector(NSWindow.performClose(_:)), "w")])
         menu("Edit", [

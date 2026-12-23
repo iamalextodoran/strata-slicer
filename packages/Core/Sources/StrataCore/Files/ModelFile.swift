@@ -29,7 +29,9 @@ public enum ModelFile {
         public var file: String, models: [Content]
         /// The filaments' colors, by head from 0, if the file has them.
         public var colors: [Int: String] = [:]
-        public init(file: String, models: [Content], colors: [Int: String] = [:]) { self.file = file; self.models = models; self.colors = colors }
+        /// What couldn't stay as it was in the file.
+        public var notes: [String] = []
+        public init(file: String, models: [Content], colors: [Int: String] = [:], notes: [String] = []) { self.file = file; self.models = models; self.colors = colors; self.notes = notes }
         var heads: Set<Int> { models.reduce(into: []) { $0.formUnion($1.heads) } }
     }
 

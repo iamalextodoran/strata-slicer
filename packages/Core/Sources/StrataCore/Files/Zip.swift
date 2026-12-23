@@ -1,7 +1,7 @@
 import Compression
 import Foundation
 
-/// Reads files out of a ZIP, which is what a 3MF is.
+/// Reads files out of a ZIP, which is what a 3MF is, and makes one.
 struct Zip {
     private struct Entry { var method: UInt16, packed: Int, size: Int, offset: Int }
     private let data: Data
@@ -47,6 +47,16 @@ struct Zip {
     }
 
     private static func key(_ name: String) -> String { (name.hasPrefix("/") ? String(name.dropFirst()) : name).lowercased() }
+
+    /// Smaller, or nil if it doesn't get smaller.
+    static func deflated(_ d: Data) -> Data? {
+        guard d.count > 64 else { return nil }
+        var out = Data(count: d.count)
+        let n = out.withUnsafeMutableBytes { o in d.withUnsafeBytes { i in
+            compression_encode_buffer(o.bindMemory(to: UInt8.self).baseAddress!, d.count, i.bindMemory(to: UInt8.self).baseAddress!, d.count, nil, COMPRESSION_ZLIB)
+        } }
+        return n > 0 ? Data(out.prefix(n)) : nil
+    }
 
     func file(_ name: String) -> Data? {
         guard let e = entries[Self.key(name)], e.size >= 0, e.packed >= 0, e.size <= Self.most, e.offset >= 0, e.offset + 30 <= data.count else { return nil }

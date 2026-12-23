@@ -42,7 +42,7 @@ pick the part that looks best, and Strata keeps it in the filament, or in a new 
 ### Bigger than the bed
 
 **Cut** (C) slices a model in two, level or upright, with pegs or loose dowels that Strata places where there's enough material
-around them. Cut a piece again if it's still too big.
+around them. Drag the slider, type a place in mm, or pick 1/4, 1/3, 1/2, 2/3 or 3/4. Cut a piece again if it's still too big.
 
 ### Over the network
 
@@ -60,6 +60,12 @@ pick the color it shows in. Pick models and press 1 to 4 to print them with that
 (P). Slices then show each filament in its color, with the grams of each. 3MF files from
 Bambu Studio and OrcaSlicer bring the head of each part and the colors along. ABS, ASA and PA-CF warm the Creator's chamber to
 60 °C on their own, and **PLA 0.2 Fast** uses its full speed with PLA High Speed.
+
+### Checking it in another slicer
+
+**File > Export for Another Slicer…** saves the models on the bed as a 3MF, with their places, heads and painting. OrcaSlicer opens it
+and keeps the printer, filaments and settings picked there, so it makes its own G-code. Pick the filaments in the same order as
+Strata's heads: the colors aren't in the file. Print settings, layer changes and support boxes aren't either.
 
 ### Another nozzle
 

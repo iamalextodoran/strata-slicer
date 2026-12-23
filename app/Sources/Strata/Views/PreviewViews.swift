@@ -97,6 +97,7 @@ struct SaveButtons: View {
         var items = model.cards.dropFirst().enumerated().map { i, c in DropdownList.Item(id: i, title: "Save to \(c.name)", icon: .save) { model.save(to: c) } }
         if !model.cards.isEmpty { items.append(.init(id: 100, title: "Save to disk…", icon: .open) { model.chooseExport() }) }
         items.append(.init(id: 101, title: model.preferences.servers.isEmpty ? "Check and export…" : "Export or send…", icon: .export) { model.showExport() })
+        items.append(.init(id: 102, title: "For another slicer (3MF)…", icon: .export) { model.chooseProjectExport() })
         return items
     }
 }

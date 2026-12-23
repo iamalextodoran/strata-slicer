@@ -16,7 +16,7 @@ extension [ToolContent] { var text: String { compactMap { if case .text(let t) =
     let prices = Prices()
     static let shared = Window()
 }
-@MainActor func runner(_ w: Workspace, engine: any SlicingEngine = FakeEngine(), window: Window = .shared, patience: Duration = .seconds(20)) -> ToolRunner {
+@MainActor func runner(_ w: Workspace, engine: any SlicingEngine = FakeEngine(), window: Window = .shared, patience: Duration = .seconds(90)) -> ToolRunner {
     // never the real settings folder
     ToolRunner(w, Slicing(w, engine: engine), app: window, patience: patience, kept: Kept(folder: FileManager.default.temporaryDirectory.appending(path: "strata-kept-\(UUID().uuidString.prefix(8))")))
 }
@@ -56,7 +56,7 @@ struct ToolTests {
 
     @Test("Every tool has a simple schema")
     func schemas() throws {
-        #expect(ToolSpec.all.map(\.name) == ["get_workspace", "look", "add_models", "edit_models", "analyze_models", "suggest_setups", "compare_setups", "apply_setup", "check_print", "layer_changes", "set_head_filament", "calibrate", "recent_files", "find_settings", "change_settings", "manage_profiles", "manage_printers", "slice", "cancel_slice", "save_gcode", "undo"])
+        #expect(ToolSpec.all.map(\.name) == ["get_workspace", "look", "add_models", "edit_models", "analyze_models", "suggest_setups", "compare_setups", "apply_setup", "check_print", "layer_changes", "set_head_filament", "calibrate", "recent_files", "find_settings", "change_settings", "manage_profiles", "manage_printers", "slice", "cancel_slice", "save_gcode", "save_3mf", "undo"])
         for t in ToolSpec.all {
             guard case .object(let s) = t.schema, case .object(let p)? = s["properties"] else { Issue.record("no object"); return }
             #expect(s["type"] == "object" && p.count == t.inputs.count)

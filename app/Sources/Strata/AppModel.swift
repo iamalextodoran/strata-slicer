@@ -330,6 +330,23 @@ final class AppModel: AppSide {
         p.canCreateDirectories = true
         p.begin { [weak self] r in if r == .OK, let u = p.url { self?.export(s, to: u) } }          // the panel has asked about replacing
     }
+    /// The models with their heads and painting, for another slicer.
+    func chooseProjectExport() {
+        let models = workspace.scene.models
+        guard !models.isEmpty else { return }
+        let p = NSSavePanel()
+        p.nameFieldStringValue = Export.projectName(models)
+        p.allowedContentTypes = [.init(filenameExtension: "3mf") ?? .data]
+        p.canCreateDirectories = true
+        p.message = "Models, heads and painting. The other slicer keeps its own printer and settings."
+        p.begin { [weak self] r in if r == .OK, let u = p.url { self?.exportProject(models, to: u) } }
+    }
+    func exportProject(_ models: [Model], to file: URL) {
+        Task {
+            do { try await Export.save(models, to: file, replace: true); tell("Saved \(file.lastPathComponent)", show: file) }
+            catch { tell(error.localizedDescription) }
+        }
+    }
     func export(_ s: Sliced, to file: URL) {
         let picture = screenPicture(s)
         Task {

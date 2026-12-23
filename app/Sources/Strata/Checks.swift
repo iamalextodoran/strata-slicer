@@ -185,7 +185,8 @@ final class PretendAnthropic: ChatTransport, @unchecked Sendable {
                 m.chat.send(a.dropFirst().joined(separator: " ")); await m.chat.finish(); await rest(200)
                 return m.chat.lines.map { "\($0.kind): \($0.text)" }.joined(separator: " | ")
             }
-        case "cut":                                                  // cut z 0.5: sets the cut up. cut go: does it
+        case "cut":                                                  // cut z 0.5: sets the cut up. cut go: does it. cut: where it is
+            if a.count == 1 { return m.cut.map { "\($0.axis.name) \($0.at)" } ?? "no cut" }
             if a[1] == "go" { m.cutSelection(); for _ in 0..<200 where m.isCutting { await rest(50) }; return m.message?.text ?? "ok" }
             m.cutAxis = ["x": Axis.x, "y": .y, "z": .z][a[1]]!; m.cutPart = n(2); m.cutPlan = nil
             for _ in 0..<100 where m.cutPlan == nil { await rest(30) }

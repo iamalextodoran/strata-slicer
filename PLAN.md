@@ -599,6 +599,9 @@ released on its own.
   there), the flat face at a point, the sides that face one way, or everything, with `paint` in `edit_models`. It picks heads
   with `set_head` there, and loads and colors them with `set_head_filament`.
 - 3MF files from Bambu Studio and OrcaSlicer bring the head of each part and the filament colors along.
+- **Export for Another Slicer** (`save_3mf` for AIs) writes the models, heads and painting as a 3MF without any settings, because Orca
+  would swap the user's printer for the one in the file. Checked with OrcaSlicer 2.5.2: `--inspect-paint` finds each painted band, and it
+  slices the emblem with its own Creator 5 Pro profile.
 - The Creator 5 Pro: a heated chamber, warmed with M141 and M191 for filaments that want it (ABS, ASA and PA-CF at 60 °C, at
   most 65 °C), new filaments (ABS, ASA, PA-CF, PLA High Speed), and **PLA 0.2 Fast** with Flashforge's own speeds and
   accelerations. Strata still never goes past 300 °C, though the printer allows 320 °C.

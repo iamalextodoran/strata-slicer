@@ -74,6 +74,7 @@ public final class ToolRunner {
             slicing.cancel()
             return [.text("Stopped.")]
         case "save_gcode": return [.text(try await save(a))]
+        case "save_3mf": return [.text(try await saveModels(a))]
         default: return [.text(try undo(a))]
         }
     }
@@ -136,6 +137,7 @@ public final class ToolRunner {
         let w = workspace, count = w.heads.count
         var notes: [String] = [], colors: [Int: String] = [:]
         for f in files {
+            notes += f.notes
             let missing = f.heads.filter { $0 >= count }.map { $0 + 1 }.sorted()
             if !missing.isEmpty {
                 let list = missing.count == 1 ? "head \(missing[0])" : "heads " + missing.dropLast().map(String.init).joined(separator: ", ") + " and \(missing.last!)"
@@ -704,19 +706,34 @@ public final class ToolRunner {
         guard !slicing.isRunning else { throw Refusal("It's still slicing. Use get_workspace to see when it's done.") }
         guard let s = slicing.last else { throw Refusal("Nothing is sliced yet. Use slice first.") }
         guard slicing.isCurrent else { throw Refusal("Something changed since the last slice, so that G-code is out of date. Use slice first.") }
-        var file = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Downloads").appending(path: s.fileName)
+        let (file, there) = try await place(a, name: s.fileName, kind: "gcode")
+        try await Export.save(s, picture: app.screenPicture(s), to: file, replace: there)
+        return "Saved \(file.path)\n" + sliceState()
+    }
+
+    private func saveModels(_ a: Arguments) async throws -> String {
+        guard !workspace.scene.models.isEmpty else { throw Refusal("The bed is empty. Add a model first.") }
+        let (file, there) = try await place(a, name: Export.projectName(workspace.scene.models), kind: "3mf")
+        let models = workspace.scene.models
+        try await Export.save(models, to: file, replace: there)
+        return "Saved \(file.path)\n" + lines(models.map(\.id)) + (workspace.heads.count > 1 ? "\n" + headsText() : "")
+            + "\nThe other slicer keeps its own printer, filaments, colors and settings: pick them there, with the filaments in the same order as the heads here, then slice there."
+    }
+
+    /// Where to save a file, and whether it replaces one, which the user has agreed to then.
+    private func place(_ a: Arguments, name: String, kind: String) async throws -> (file: URL, replaces: Bool) {
+        var file = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Downloads").appending(path: name)
         if let path = try a.text("file") {
             let full = (path as NSString).expandingTildeInPath
-            guard full.hasPrefix("/") else { throw Refusal("\"\(path)\" isn't a full path. Give one like /Users/me/Downloads/part.gcode, or leave it out.") }
+            guard full.hasPrefix("/") else { throw Refusal("\"\(path)\" isn't a full path. Give one like /Users/me/Downloads/part.\(kind), or leave it out.") }
             file = URL(filePath: full).standardizedFileURL
             var isFolder: ObjCBool = false
-            if FileManager.default.fileExists(atPath: file.path, isDirectory: &isFolder), isFolder.boolValue { file.append(path: s.fileName) }
-            else if file.pathExtension.lowercased() != "gcode" { file.appendPathExtension("gcode") }
+            if FileManager.default.fileExists(atPath: file.path, isDirectory: &isFolder), isFolder.boolValue { file.append(path: name) }
+            else if file.pathExtension.lowercased() != kind { file.appendPathExtension(kind) }
         }
         let there = FileManager.default.fileExists(atPath: file.path)
         if there { try await agreed("Replace the file “\(file.lastPathComponent)” in \(file.deletingLastPathComponent().path)?", yes: "Replace") }
-        try await Export.save(s, picture: app.screenPicture(s), to: file, replace: there)
-        return "Saved \(file.path)\n" + sliceState()
+        return (file, there)
     }
 
     static func legend(_ c: PathColor) -> String {

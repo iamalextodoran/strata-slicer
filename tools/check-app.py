@@ -160,6 +160,9 @@ def shaping():
     t = a('cut go'); s = a.state; check('cuts it in two', '2 models' in s and 'undo takes back: Cut post' in s and 'No problems' in s, f'{t} {s}'); a('wait 300'); a.picture('cut-done')
     a('menu z'); check('one ⌘Z puts it back', '1 model' in a.state, a.state)
     a('key c', 'wait 200'); t = a('cut x 0.5'); check('dowels for a sideways cut', 'fit' in t, t); a('wait 300'); a.picture('cut-side')
+    at = []
+    for x in [1059, 1102, 1145, 1189, 1233]: a(f'click {x} 315', 'wait 100'); at.append(a('cut'))
+    check('1/4 to 3/4 cut at exact places', at == ['x 85.0', 'x 93.33', 'x 110.0', 'x 126.67', 'x 135.0'], at); a.picture('cut-places'); a('click 1145 315', 'wait 300')
     r, t = c.tool('edit_models', action='cut', axis='z', at_mm=5, connectors='pegs', count=1); check('an AI cuts too', not r.get('isError') and 'two pieces' in t and '1 peg' in t, t)
     a('menu r'); s = a('sliced'); check('slices the pieces', 'layers' in s, s); a('menu z')
     r, t = c.tool('change_settings', changes=['adaptiveLayers=true']); check('layers follow the shape', not r.get('isError'), t)
@@ -346,7 +349,7 @@ try:
         subprocess.run(['hdiutil', 'attach', '-quiet', image], check=True, stderr=subprocess.DEVNULL); a('wait 1000')
         check('sees a card that goes in', card in a('cards'), a('cards'))
         a('menu r'); a('sliced'); a.picture('card')
-        a('click 1238 779'); check('the arrow next to it has the other ways to save', a('list') == 'Save to disk…, Check and export…', a('list')); a.picture('save-menu')
+        a('click 1238 779'); check('the arrow next to it has the other ways to save', a('list') == 'Save to disk…, Check and export…, For another slicer (3MF)…', a('list')); a.picture('save-menu')
         a('pick Check and export…'); check('one of them opens the export window', 'dialog export' in a.state, a.state); a('dialog none')
         r = a(f'tocard {card}'); files = [f for f in os.listdir(f'/Volumes/{card}') if f.endswith('.gcode')]
         check('saves on it, with nothing else left there', r == f'Saved to {card}' and len(files) == 1 and not files[0].startswith('._'), f'{r} {files}'); a.picture('card-saved')
@@ -403,6 +406,8 @@ try:
     r, t = c.tool('slice'); a.picture('emblem-sliced'); r, t = c.tool('save_gcode', file=f'{TMP}/emblem.gcode'); text = open(f'{TMP}/emblem.gcode').read() if os.path.exists(f'{TMP}/emblem.gcode') else ''
     check('all three heads print it', set(re.findall(r'^T(\d)\b', text, re.M)) == {'0', '1', '2'}, t)
     r, t = c.tool('edit_models', action='paint', head=7, all=True); check('a head it doesn\'t have is refused', r.get('isError') and 'has heads 1 to 4, not 7' in t, t)
+    r, t = c.tool('save_3mf', file=f'{TMP}/for-orca.3mf'); names = zipfile.ZipFile(f'{TMP}/for-orca.3mf').namelist() if os.path.exists(f'{TMP}/for-orca.3mf') else []
+    check('saves it for another slicer, without any settings', '3D/3dmodel.model' in names and 'Metadata/project_settings.config' not in names and zipfile.ZipFile(f'{TMP}/for-orca.3mf').read('3D/3dmodel.model').count(b'paint_color="0C"') > 0, t)
     badge(f'{TMP}/badge.3mf'); a(f'open {TMP}/badge.3mf', 'wait 300'); r = a('answer no'); check('a 3MF from another slicer asks before it changes the colors', 'Head 1: #112233 instead of #DC0F0F' in r, r)
     a('wait 400'); s = a.state; check('and its parts keep their heads, in one model', '2 "badge": 60 × 40 × 8 mm' in s and 'painted with head 2 (z 4 to 8), selected' in s and 'shown #DC0F0F' in s, s); a.picture('badge')
     c.quit(); a.quit()
@@ -445,7 +450,7 @@ try:
     c.quit(); a.quit()
     a = App(theme='dark', aiControl=True); a('size 1280 820')
     for v in ['2024-11-05', '2025-03-26', '2025-06-18', '2025-11-25']:
-        c = AI(a.home, v); ok = c.hello['protocolVersion'] == v and len(c.ask('tools/list')['tools']) == 21 and 'bed is empty' in c.tool('get_workspace')[1]
+        c = AI(a.home, v); ok = c.hello['protocolVersion'] == v and len(c.ask('tools/list')['tools']) == 22 and 'bed is empty' in c.tool('get_workspace')[1]
         check(f'protocol {v}', ok and c.quit() == 0, c.hello)
     c = AI(a.home)
     r, t = c.tool('add_models', files=[model]); check('opens a model', '100 × 100 × 70' in t and 'mushroom' in a.state, t)

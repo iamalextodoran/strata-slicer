@@ -214,6 +214,9 @@ public struct ToolSpec: Sendable {
         ToolSpec(name: "save_gcode", title: "Save the G-code", summary: "Saves the last slice as a file for the printer. Slice again first if anything changed. If the file exists already, Strata asks the user.", inputs: [
             Input("file", .text, "A full path to a .gcode file, or a folder. Leave out to save in Downloads, under a name that says what's inside."),
         ], readOnly: false),
+        ToolSpec(name: "save_3mf", title: "Save for another slicer", summary: "Saves the models on the bed as a 3MF that other slicers open: where they stand, the head of each and the painting. For checking or printing with another slicer, or for someone who has one. No G-code, printer, filament, print settings, layer changes or support boxes in it, so the other slicer keeps its own and slices by itself. Needs no slice. If the file exists already, Strata asks the user.", inputs: [
+            Input("file", .text, "A full path to a .3mf file, or a folder. Leave out to save in Downloads, under the model's name."),
+        ], readOnly: false),
         ToolSpec(name: "undo", title: "Undo or redo", summary: "Takes back the last change, yours or the user's. Says what it was.", inputs: [
             Input("steps", .whole, "How many. Standard: 1."),
             Input("redo", .yesNo, "true does it again instead."),

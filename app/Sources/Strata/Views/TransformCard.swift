@@ -134,6 +134,7 @@ private struct BlockFields: View {
 private struct CutFields: View {
     let model: AppModel
     private struct Job: Equatable { var cut: Cut, model: Model }
+    private static let places = [(0.25, "1/4"), (1.0 / 3, "1/3"), (0.5, "1/2"), (2.0 / 3, "2/3"), (0.75, "3/4")]
     var body: some View {
         if let cut = model.cut, let m = model.workspace.selected.first {
             let a = cut.axis.rawValue, b = m.bounds, usual = Cut.usual(cut.axis)
@@ -142,6 +143,9 @@ private struct CutFields: View {
                 StrataSlider(label: "Where to cut", value: model.cutPart, range: 0.01...0.99, step: 0.001) { v, _ in model.cutPart = v }
                 NumberField(label: "Cut at", value: cut.at, unit: "mm") { model.cutPart = max(0, min(1, ($0 - b.min[a]) / max(1e-9, b.size[a]))) }.frame(width: 80)
             }
+            // exact places, lit up when the cut is on one; within half the last digit the field shows
+            Segments(all: Self.places, picked: Self.places.first { abs($0.0 - model.cutPart) * b.size[a] < 0.005 }?.0 ?? -1, wide: true) { model.cutPart = $0 }
+                .help("Parts of the model's size, from \(cut.axis == .z ? "the bottom" : cut.axis == .x ? "the left" : "the front")")
             Segments(all: [(Cut.Connector.pegs, "Pegs"), (.dowels, "Dowels"), (.none, "None")], picked: cut.connector, wide: true) { model.cutConnector = $0 == usual ? nil : $0; model.cutPlan = nil }
             Text(about(cut)).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
             if cut.connector != .none {
