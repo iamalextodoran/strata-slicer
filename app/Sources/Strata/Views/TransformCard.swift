@@ -100,7 +100,7 @@ private struct ScaleFields: View {
                 IconView(.mirror, size: 14).foregroundStyle(Color.muted)
                 ForEach(0..<3, id: \.self) { a in
                     Button { model.performOnSelection(.mirror(Axis(rawValue: a)!)) } label: { Text(["X", "Y", "Z"][a]).foregroundStyle(Color.axes[a]) }
-                        .buttonStyle(StrataButtonStyle(square: true)).focusable(false).help("Mirror along \(["X", "Y", "Z"][a])").accessibilityLabel("Mirror along \(["X", "Y", "Z"][a])")
+                        .buttonStyle(Reach()).buttonStyle(StrataButtonStyle(square: true)).help("Mirror along \(["X", "Y", "Z"][a])").accessibilityLabel("Mirror along \(["X", "Y", "Z"][a])")
                 }
             }
         }
@@ -203,13 +203,13 @@ private struct PaintFields: View {
                 Button { model.paintHead = i } label: {
                     ZStack {
                         Circle().fill(Color(filament: h.color, head: i))
-                        Text("\(i + 1)").font(.system(size: 10, weight: .bold)).foregroundStyle(.white).shadow(color: .black.opacity(0.4), radius: 1)
+                        Text("\(i + 1)").font(.system(size: 11, weight: .bold)).foregroundStyle(.white).shadow(color: .black.opacity(0.4), radius: 1)
                     }
                     .frame(width: 24, height: 24)
                     .overlay(Circle().inset(by: -3).strokeBorder(model.paintHead == i ? Color.accent : .clear, lineWidth: 2))
                     .padding(3).contentShape(Rectangle())
                 }
-                .buttonStyle(.plain).focusable(false).help("Head \(i + 1): \((try? w.material(head: i))?.name ?? "?")").accessibilityLabel("Paint with head \(i + 1)")
+                .buttonStyle(Reach()).buttonStyle(.plain).help("Head \(i + 1): \((try? w.material(head: i))?.name ?? "?")").accessibilityLabel("Paint with head \(i + 1)")
                 .accessibilityAddTraits(model.paintHead == i ? .isSelected : [])
             }
         }

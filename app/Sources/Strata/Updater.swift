@@ -76,7 +76,7 @@ final class Updater {
             model?.preferences.lastUpdateCheck = Date()
             guard let data = got?.0, code == 200, let r = UpdateLogic.parse(data, local: local) else {
                 status = .idle
-                if byHand { say(code == 404 ? "No version of Strata has been published yet." : code == 0 ? "Couldn't reach GitHub. Are you online?" : "GitHub answered \(code). Try again later.") }
+                if byHand { say(isProblem: true, code == 404 ? "No version of Strata has been published yet." : code == 0 ? "Couldn't reach GitHub. Are you online?" : "GitHub answered \(code). Try again later.") }
                 return
             }
             guard UpdateLogic.isNewer(r.version, than: Self.version) else {
@@ -90,7 +90,7 @@ final class Updater {
             if byHand, model?.dialog == nil || model?.dialog == .about { model?.dialog = .update }
         }
     }
-    private func say(_ text: String) { if model?.dialog == .about { answer = text } else { model?.tell(text) } }
+    private func say(isProblem: Bool = false, _ text: String) { if model?.dialog == .about { answer = text } else { model?.tell(text, isProblem: isProblem) } }
     func forgetAnswer() { answer = nil }
 
     private func download(_ r: Release) {
@@ -111,7 +111,7 @@ final class Updater {
                     try? fm.removeItem(at: kept)
                     let final = (try? fm.moveItem(at: dmg, to: kept)) != nil ? kept : dmg
                     status = .byHand(r, reason: reason, dmg: final)
-                    if !byHand { model?.dialog = .update }
+                    if !byHand, model?.isCovered == false { model?.dialog = .update }
                     return
                 }
                 let id = Bundle.main.bundleIdentifier ?? "com.iamalextodoran.strata-slicer", team = UpdateInstall.teamID(of: app)
@@ -122,7 +122,7 @@ final class Updater {
             } catch {
                 status = .failed(error.localizedDescription)
                 if model?.dialog == .update { model?.dialog = nil }        // it has nothing to show any more
-                if byHand { model?.tell("The update didn't install: \(error.localizedDescription)") }
+                if byHand { model?.fail("The update didn't install: \(error.localizedDescription)") }
             }
         }
     }

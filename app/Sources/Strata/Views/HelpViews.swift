@@ -8,7 +8,7 @@ struct UpdateDialog: View {
     var body: some View {
         let u = model.updater
         if let r = u.release {
-            DialogFrame(icon: .export, title: "Strata Slicer \(r.version)", width: 460, close: { model.dialog = nil }) {
+            DialogFrame(icon: .export, title: "Strata Slicer \(r.version)", width: 460, close: { model.closeDialog() }, confirm: { u.restart() }) {
                 VStack(alignment: .leading, spacing: 10) {
                     Text(text(u.status, r)).font(.system(size: 13)).fixedSize(horizontal: false, vertical: true)
                     let notes = UpdateLogic.shortNotes(r.notes)
@@ -16,7 +16,7 @@ struct UpdateDialog: View {
                         ScrollView { Text((try? AttributedString(markdown: notes, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(notes)).font(.system(size: 12)).frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled).padding(10) }
                             .frame(maxHeight: 220).fixedSize(horizontal: false, vertical: true).background(RoundedRectangle(cornerRadius: 8).fill(Color.surface2))
                     }
-                    Button { NSWorkspace.shared.open(r.page) } label: { HStack(spacing: 4) { Text("See it on GitHub").font(.system(size: 11, weight: .medium)); IconView(.external, size: 11) }.foregroundStyle(Color.accentText) }.buttonStyle(.plain).help("Opens in your browser")
+                    Button { NSWorkspace.shared.open(r.page) } label: { HStack(spacing: 4) { Text("See it on GitHub").font(.system(size: 11, weight: .medium)); IconView(.external, size: 11) }.foregroundStyle(Color.accentText) }.buttonStyle(Reach()).buttonStyle(.plain).help("Opens in your browser")
                 }
                 .padding(16)
             } footer: {
@@ -46,7 +46,7 @@ struct AboutDialog: View {
     let model: AppModel
     var body: some View {
         let u = model.updater
-        DialogFrame(icon: .info, title: "About", width: 360, close: { model.dialog = nil }) {
+        DialogFrame(icon: .info, title: "About", width: 360, close: { model.closeDialog() }, confirm: { model.dialog = nil }) {
             VStack(spacing: 6) {
                 Logo().frame(width: 84, height: 84).padding(.bottom, 8)
                 Text("Strata Slicer").font(.system(size: 20, weight: .semibold))
@@ -76,7 +76,7 @@ struct AboutDialog: View {
 struct LicensesDialog: View {
     let model: AppModel
     var body: some View {
-        DialogFrame(icon: .info, title: "Licenses and source code", width: 640, close: { model.dialog = nil }) {
+        DialogFrame(icon: .info, title: "Licenses and source code", width: 640, close: { model.closeDialog() }, confirm: { model.dialog = nil }) {
             LicenseText().frame(height: 420)
         } footer: {
             StrataButton("Source code of this version", height: 32, web: true) { NSWorkspace.shared.open(URL(string: "https://github.com/\(UpdateFeed.source)/tree/v\(Updater.version)")!) }
@@ -120,7 +120,7 @@ struct BugDialog: View {
     @State private var what = ""
     var body: some View {
         let facts = BugReport.facts(model)
-        DialogFrame(icon: .warning, title: "Report a bug", width: 560, close: { model.dialog = nil }) {
+        DialogFrame(icon: .warning, title: "Report a bug", width: 560, close: { model.closeDialog() }, isChanged: { !what.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
             VStack(alignment: .leading, spacing: 8) {
                 Text("What happened, and what did you expect?").font(.system(size: 12, weight: .medium))
                 TextEditor(text: $what).font(.system(size: 13)).scrollContentBackground(.hidden).padding(6).frame(height: 110)
@@ -135,7 +135,7 @@ struct BugDialog: View {
         } footer: {
             StrataButton("Copy", icon: .clipboard, height: 32) { copy(facts); model.tell("The report is on your clipboard.") }
             Spacer()
-            StrataButton("Cancel", height: 32) { model.dialog = nil }
+            StrataButton("Cancel", height: 32) { model.closeDialog() }
             StrataButton("Open on GitHub", kind: .primary, height: 32, web: true) {
                 copy(facts)
                 NSWorkspace.shared.open(BugReport.issue(what: what, facts: facts))

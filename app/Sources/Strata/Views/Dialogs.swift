@@ -5,6 +5,8 @@ import SwiftUI
 /// A card in the middle, with everything behind it dimmed.
 struct DialogFrame<C: View, F: View>: View {
     var icon: Icon, title: String, width: CGFloat, close: () -> Void
+    /// What Return does, and whether closing would lose something.
+    var confirm: (() -> Void)?, isChanged: () -> Bool = { false }
     @ViewBuilder var content: C
     @ViewBuilder var footer: F
     var body: some View {
@@ -18,8 +20,10 @@ struct DialogFrame<C: View, F: View>: View {
                 }
             }
             .frame(width: width).fixedSize(horizontal: false, vertical: true).padding(.vertical, 24)
+                .accessibilityElement(children: .contain).accessibilityLabel(title).accessibilityAddTraits(.isModal).accessibilityAction(.escape, close)
         }
         .transition(.opacity)
+        .onAppear { DialogKeys.shared.confirm = confirm; DialogKeys.shared.isChanged = isChanged }
     }
 }
 
@@ -27,7 +31,7 @@ struct Dialogs: View {
     let model: AppModel
     var body: some View {
         ZStack {
-            switch model.dialog {
+            Group { switch model.dialog {
             case .export: if let s = model.slicing.last { ExportDialog(model: model, s: s) }
             case .printer: PrinterDialog(model: model, draft: model.workspace.printer, page: model.printerPage)
             case .saveProfile: SaveProfileDialog(model: model)
@@ -39,18 +43,47 @@ struct Dialogs: View {
             case .bug: BugDialog(model: model)
             case .server: ServerDialog(model: model, draft: model.editedServer)
             case .calibrate: CalibrationDialog(model: model)
+            case .settings: SettingsDialog(model: model)
             case nil: EmptyView()
-            }
+            } }
+            .environment(\.isBehind, model.question != nil).accessibilityHidden(model.question != nil)
             if let q = model.question {
-                DialogFrame(icon: .ai, title: "\(q.who) asks", width: 420, close: { q.answer(false) }) {
-                    ScrollView { Text(q.text).font(.system(size: 13)).frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled).padding(16) }.frame(maxHeight: 320).fixedSize(horizontal: false, vertical: true)
-                } footer: {
-                    Spacer()
-                    StrataButton("No", height: 32) { q.answer(false) }
-                    StrataButton(q.yes, kind: .primary, height: 32) { q.answer(true) }
-                }
+                QuestionDialog(q: q)
             }
         }
+    }
+}
+
+/// The question is the title, and the answers say what they do.
+struct QuestionDialog: View {
+    let q: AppModel.Question
+    var body: some View {
+        let (title, rest) = q.parts
+        ZStack {
+            Color.black.opacity(0.35).contentShape(Rectangle()).onTapGesture {}
+            Card(radius: 14) {
+                VStack(alignment: .leading, spacing: 16) {
+                    HStack(alignment: .top, spacing: 12) {
+                        IconView(q.fromAI ? .ai : q.weight == .destructive ? .warning : .help, size: 22).foregroundStyle(q.weight == .destructive && !q.fromAI ? Color.danger : .accent)
+                        VStack(alignment: .leading, spacing: 6) {
+                            if q.fromAI { Text("\(q.who) asks").font(.system(size: 12)).foregroundStyle(Color.muted) }
+                            Text(title).font(.system(size: 14, weight: .semibold)).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+                            if !rest.isEmpty { ScrollView { Text(rest).font(.system(size: 13)).frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled) }.scrollBounceBehavior(.basedOnSize).frame(maxHeight: 280).fixedSize(horizontal: false, vertical: true) }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    HStack(spacing: 8) {
+                        Spacer()
+                        StrataButton("Cancel", height: 32) { q.answer(false) }
+                        StrataButton(q.yes, kind: q.weight == .destructive ? .destructive : .primary, height: 32) { q.answer(true) }
+                    }
+                }
+                .padding(18)
+            }
+            .frame(width: 420).fixedSize(horizontal: false, vertical: true).padding(.vertical, 24)
+            .accessibilityElement(children: .contain).accessibilityLabel(title).accessibilityAddTraits(.isModal).accessibilityAction(.escape) { q.answer(false) }
+        }
+        .transition(.opacity)
     }
 }
 
@@ -61,7 +94,7 @@ struct ExportDialog: View {
     @State private var check: PreFlight?
     var body: some View {
         let p = model.prices, c = p.cost(grams: s.grams, seconds: s.printTime)
-        DialogFrame(icon: .export, title: "Export G-code", width: 520, close: { model.dialog = nil }) {
+        DialogFrame(icon: .export, title: "Check and export", width: 520, close: { model.closeDialog() }, confirm: { model.chooseExport() }) {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .top, spacing: 16) {
                     VStack(spacing: 6) {
@@ -78,7 +111,7 @@ struct ExportDialog: View {
                         Color.line.frame(height: 1).padding(.vertical, 5)
                         line("Together", "", p.text(c.total), bold: true)
                         Text("\(s.filaments.isEmpty ? s.setup.material.name : s.filaments.map(\.material.name).joined(separator: " + ")) · \(short(s.setup.settings.number("layerHeight"))) mm · \(s.layers.count) layers · \(s.setup.printer.name)").font(.system(size: 11)).foregroundStyle(Color.muted).padding(.top, 8)
-                        Button { editsPrices.toggle() } label: { Text(editsPrices ? "Hide prices" : "Change prices").font(.system(size: 11, weight: .medium)).foregroundStyle(Color.accentText).contentShape(Rectangle()) }.buttonStyle(.plain).padding(.top, 6)
+                        Button { editsPrices.toggle() } label: { Text(editsPrices ? "Hide prices" : "Change prices").font(.system(size: 11, weight: .medium)).foregroundStyle(Color.accentText).contentShape(Rectangle()) }.buttonStyle(Reach()).buttonStyle(.plain).padding(.top, 6)
                     }
                 }
                 if editsPrices { PriceFields(prices: p) { model.preferences.prices = $0 } }
@@ -91,7 +124,7 @@ struct ExportDialog: View {
         } footer: {
             Text(s.fileName).font(.system(size: 11)).foregroundStyle(Color.muted).lineLimit(1).truncationMode(.middle)
             Spacer()
-            StrataButton("Cancel", height: 32) { model.dialog = nil }
+            StrataButton("Cancel", height: 32) { model.closeDialog() }
             StrataButton("Save…", icon: .export, kind: .primary, height: 32) { model.chooseExport() }
         }
         .task(id: s.id) { picture = model.screenPixels(s, size: 336); check = await model.workspace.preFlight(sliced: s, current: model.sliceIsCurrent) }
@@ -127,7 +160,7 @@ struct SaveProfileDialog: View {
     @State private var name = ""
     var body: some View {
         let same = model.now.profiles.contains { $0.localizedCaseInsensitiveCompare(name.trimmingCharacters(in: .whitespaces)) == .orderedSame }
-        DialogFrame(icon: .save, title: "Save as a new profile", width: 380, close: { model.dialog = nil }) {
+        DialogFrame(icon: .save, title: "Save as a new profile", width: 380, close: { model.closeDialog() }, confirm: save) {
             VStack(alignment: .leading, spacing: 8) {
                 TextBox(label: "Name", text: name, hint: "Like “PLA 0.2 fast”", height: 34, live: { name = $0 }, takesFocus: true, commit: { name = $0; save() })
                 Text(same ? "There's already a profile with this name." : "Keeps the settings as they are now.").font(.system(size: 11)).foregroundStyle(same ? Color.danger : .muted)
@@ -135,12 +168,12 @@ struct SaveProfileDialog: View {
             .padding(16)
         } footer: {
             Spacer()
-            StrataButton("Cancel", height: 32) { model.dialog = nil }
+            StrataButton("Cancel", height: 32) { model.closeDialog() }
             StrataButton("Save", kind: .primary, height: 32, action: save).disabled(same || name.trimmingCharacters(in: .whitespaces).isEmpty)
         }
     }
     private func save() {
-        guard !model.now.profiles.contains(where: { $0.localizedCaseInsensitiveCompare(name.trimmingCharacters(in: .whitespaces)) == .orderedSame }) else { return }
+        guard !name.trimmingCharacters(in: .whitespaces).isEmpty, !model.now.profiles.contains(where: { $0.localizedCaseInsensitiveCompare(name.trimmingCharacters(in: .whitespaces)) == .orderedSame }) else { return }
         if model.attempt({ try model.workspace.saveProfile(as: name) }) { model.dialog = nil }
     }
 }
@@ -151,7 +184,7 @@ struct PrinterDialog: View {
     @State var page = 0
     var body: some View {
         let origin = model.workspace.library.origin(printer: draft.name), saved = model.workspace.printer
-        DialogFrame(icon: .printer, title: saved.name, width: 560, close: { model.dialog = nil }) {
+        DialogFrame(icon: .printer, title: saved.name, width: 560, close: { model.closeDialog() }, confirm: save, isChanged: { draft != model.workspace.printer }) {
             VStack(alignment: .leading, spacing: 12) {
                 Segments(all: [(0, "Size and limits"), (1, "Nozzles"), (2, "Start G-code"), (3, "End G-code"), (4, "Pause G-code")], picked: page, wide: true) { page = $0 }
                 if page == 0 {
@@ -160,7 +193,7 @@ struct PrinterDialog: View {
                             HStack {
                                 Text(s.label).font(.system(size: 12)).foregroundStyle(Color.muted).lineLimit(1)
                                 Spacer()
-                                if case .number(_, let unit) = s.kind { NumberField(label: s.label, value: draft[s.id]!, unit: unit) { v in if let no = s.problem(with: .number(v)) { model.tell(no) } else { draft[s.id] = v } }.frame(width: 100) }
+                                if case .number(_, let unit) = s.kind { NumberField(label: s.label, value: draft[s.id]!, unit: unit) { v in if let no = s.problem(with: .number(v)) { model.fail(no) } else { draft[s.id] = v } }.frame(width: 100) }
                             }
                             .help(s.help)
                         }
@@ -183,9 +216,13 @@ struct PrinterDialog: View {
             else if origin == .own { StrataButton("Delete", icon: .trash, kind: .ghost, height: 32) { if model.attempt({ try model.workspace.deletePrinter(saved.name) }) { model.dialog = nil } } }
             StrataButton("Duplicate", icon: .copy, kind: .ghost, height: 32) { duplicate() }
             Spacer()
-            StrataButton("Cancel", height: 32) { model.dialog = nil }
-            StrataButton("Save", kind: .primary, height: 32) { NSApp.keyWindow?.makeFirstResponder(nil); DispatchQueue.main.async { if model.attempt({ try model.workspace.savePrinter(draft) }) { model.dialog = nil } } }.disabled(false)
+            StrataButton("Cancel", height: 32) { model.closeDialog() }
+            StrataButton("Save", kind: .primary, height: 32, action: save)
         }
+    }
+    private func save() {
+        MainWindow.stopTyping()
+        DispatchQueue.main.async { if model.attempt({ try model.workspace.savePrinter(draft) }) { model.dialog = nil } }
     }
     private func duplicate() {
         var p = draft, n = 2

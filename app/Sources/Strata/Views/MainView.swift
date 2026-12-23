@@ -21,11 +21,12 @@ struct MainView: View {
                 if model.showsChat { HStack(spacing: 0) { Spacer(minLength: 0); ChatPanel(model: model) }.padding(.top, TopBar.height).transition(.move(edge: .trailing)) }
                 TopBar(model: model)
             }
+            .environment(\.isBehind, model.isCovered).accessibilityHidden(model.isCovered)
             // the welcome goes over the window, and points at parts of it
-            .overlayPreferenceValue(TourSpots.self) { spots in GeometryReader { g in OnboardingView(model: model, spots: spots.mapValues { g[$0] }, size: g.size) } }
+            .overlayPreferenceValue(TourSpots.self) { spots in GeometryReader { g in OnboardingView(model: model, spots: spots.mapValues { g[$0] }, size: g.size) }.environment(\.isBehind, model.dialog != nil || model.question != nil || model.showsConnect) }
             if let name = model.ai.worker { WorkingFrame().accessibilityLabel("\(name) is working") } else if model.showsFrameAnyway { WorkingFrame().accessibilityHidden(true) }
             Dialogs(model: model)
-            if model.showsConnect { ConnectView(model: model) }
+            if model.showsConnect { ConnectView(model: model).environment(\.isBehind, model.question != nil) }
             DropdownLayer()
         }
         .background(Color.surface).foregroundStyle(Color.fg).font(.system(size: 13)).ignoresSafeArea()
@@ -102,12 +103,12 @@ struct TopBar: View {
                         Logo().frame(width: 22, height: 22)
                         HStack(alignment: .firstTextBaseline, spacing: 4) {
                             Text("Strata").font(.system(size: 13, weight: .semibold))
-                            Text(Updater.version).font(.system(size: 10.5)).foregroundStyle(Color.muted)
+                            Text(Updater.version).font(.system(size: 11)).foregroundStyle(Color.muted)
                         }
                     }
                 }
-                .buttonStyle(StrataButtonStyle(kind: .ghost)).focusable(false).padding(.leading, -8).help("About Strata Slicer").accessibilityLabel("About Strata Slicer \(Updater.version)")
-                StrataButton(icon: .sidebar, kind: .ghost, on: model.preferences.showsSettings && model.mode != .monitor, help: "Settings  ⌘\\") { model.preferences.showsSettings.toggle() }.disabled(model.mode == .monitor)
+                .buttonStyle(Reach()).buttonStyle(StrataButtonStyle(kind: .ghost)).padding(.leading, -8).help("About Strata Slicer").accessibilityLabel("About Strata Slicer \(Updater.version)")
+                StrataButton(icon: .sidebar, kind: .ghost, on: model.preferences.showsSettings && model.mode != .monitor, help: "Print settings  ⌘\\") { model.preferences.showsSettings.toggle() }.disabled(model.mode == .monitor)
                 StrataButton(narrow ? nil : "Open", icon: .open, kind: .ghost, help: "Open model files  ⌘O") { model.chooseFiles() }
                 StrataButton(icon: .undo, kind: .ghost, help: w.undoTitle.map { "Undo \($0)  ⌘Z" } ?? "Nothing to undo") { model.undo() }.disabled(w.undoTitle == nil)
                 StrataButton(icon: .redo, kind: .ghost, help: w.redoTitle.map { "Redo \($0)  ⇧⌘Z" } ?? "Nothing to redo") { model.redo() }.disabled(w.redoTitle == nil)
@@ -127,11 +128,10 @@ struct TopBar: View {
                             Circle().fill(dot).frame(width: 7, height: 7)
                         }
                     }
-                    .buttonStyle(StrataButtonStyle(kind: .ghost, on: model.showsConnect)).focusable(false).help(aiHelp).accessibilityLabel(aiHelp)
+                    .buttonStyle(Reach()).buttonStyle(StrataButtonStyle(kind: .ghost, on: model.showsConnect)).help(aiHelp).accessibilityLabel(aiHelp)
                 }
                 .tourSpot(.ai)
                 StrataButton(icon: .help, kind: .ghost, help: "Learn Strata  H") { model.dialog = .learn }
-                StrataButton(icon: theme.icon, kind: .ghost, help: "Appearance: \(theme.name)") { model.preferences.theme = theme.next }
             }
             .padding(.leading, model.isFullScreen ? 12 : 78).padding(.trailing, 8)       // room for the traffic lights, which full screen hides
         }
@@ -144,9 +144,6 @@ struct TopBar: View {
         if !model.ai.isOn { return "AI control is off. Click to set it up" }
         if model.ai.stopped { return "AI control is paused" }
         return model.ai.connected.isEmpty ? "AI control is on" : "Connected: \(model.ai.connected.joined(separator: ", "))"
-    }
-    private var theme: (icon: Icon, name: String, next: Preferences.Theme) {
-        switch model.preferences.theme { case .light: (.sun, "light", .dark); case .dark: (.moon, "dark", .auto); case .auto: (.auto, "like macOS", .light) }
     }
 }
 
@@ -173,7 +170,7 @@ struct ObjectsPanel: View {
             VStack(spacing: 0) {
                 HStack(spacing: 8) {
                     IconView(.models).foregroundStyle(Color.accent)
-                    Text("Models").font(.system(size: 13, weight: .semibold))
+                    Text("Models").font(.system(size: 13, weight: .semibold)).accessibilityAddTraits(.isHeader)
                     if !models.isEmpty { Text("\(models.count)").font(.system(size: 11, weight: .medium)).foregroundStyle(Color.muted).padding(.horizontal, 6).frame(height: 18).background(Capsule().fill(Color.surface2)) }
                     Spacer()
                     StrataButton(icon: .add, kind: .ghost, height: 24, help: "Add models") { model.chooseFiles() }
@@ -232,7 +229,7 @@ struct ObjectsPanel: View {
                 .font(.system(size: 12, weight: on ? .semibold : .regular)).padding(.horizontal, 8).frame(height: 30)
                 .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(on ? Color.accent.opacity(0.14) : over ? .surface2 : .clear)).contentShape(Rectangle())
             }
-            .buttonStyle(.plain).focusable(false)
+            .buttonStyle(Reach()).buttonStyle(.plain)
             .onHover { over = $0 }.help("\(item.name)\n\(short(item.size.x)) × \(short(item.size.y)) × \(short(item.size.z)) mm\nDouble-click to rename").accessibilityAddTraits(on ? .isSelected : [])
         }
     }
@@ -262,7 +259,7 @@ struct ViewButtons: View {
             HStack(spacing: 1) {
                 ForEach([Camera.Preset.home, .front, .left, .right, .back, .top], id: \.self) { p in
                     Button { model.show(p) } label: { CubeIcon(side: p).frame(width: 17, height: 17) }
-                        .buttonStyle(StrataButtonStyle(kind: .ghost, height: 28, square: true)).focusable(false).help("\(p.rawValue.capitalized) view  \(Self.key(p))").accessibilityLabel("\(p.rawValue.capitalized) view")
+                        .buttonStyle(Reach()).buttonStyle(StrataButtonStyle(kind: .ghost, height: 28, square: true)).help("\(p.rawValue.capitalized) view  \(Self.key(p))").accessibilityLabel("\(p.rawValue.capitalized) view")
                 }
             }
             .padding(3)
@@ -397,7 +394,7 @@ struct Toast: View {
         if let m = model.message {
             Card(radius: 14) {
                 HStack(spacing: 10) {
-                    IconView(.info).foregroundStyle(Color.accent)
+                    IconView(m.isProblem ? .warning : .info).foregroundStyle(m.isProblem ? Color.danger : .accent)
                     Text(m.text).font(.system(size: 12)).lineLimit(6).textSelection(.enabled)
                     if let f = m.file { StrataButton("Show in Finder", height: 24) { NSWorkspace.shared.activateFileViewerSelecting([f]) } }
                     if let c = m.card, model.cards.contains(where: { $0.id == c.id }) { StrataButton("Eject", kind: .primary, height: 24, help: "Makes \(c.name) safe to take out") { model.eject(c) } }

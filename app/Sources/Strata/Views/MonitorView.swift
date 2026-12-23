@@ -46,8 +46,8 @@ extension AppModel {
         monitor.controlling = true
         Task {
             defer { monitor.controlling = false }
-            if c == .stop { guard await ask("Stop the print on \(server.title)? It can't go on afterwards.", yes: "Stop the print", who: "Strata") else { return } }
-            do { try await sender.control(c); if watched?.id == server.id { await monitor.ask(sender) } } catch { tell(error.localizedDescription) }
+            if c == .stop { guard await ask("Stop the print on \(server.title)? It can't go on afterwards.", yes: "Stop the print", who: "Strata", .destructive) else { return } }
+            do { try await sender.control(c); if watched?.id == server.id { await monitor.ask(sender) } } catch { fail(error.localizedDescription) }
         }
     }
 }

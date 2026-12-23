@@ -74,7 +74,7 @@ struct LearnView: View {
                         .font(.system(size: 12.5, weight: .medium)).foregroundStyle(on ? Color.accentText : .fg).padding(.horizontal, 10).frame(height: 34)
                         .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(on ? Color.accent.opacity(0.14) : .clear)).contentShape(Rectangle())
                 }
-                .buttonStyle(.plain).focusable(false).accessibilityAddTraits(on ? .isSelected : [])
+                .buttonStyle(Reach()).buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
             }
             Spacer(minLength: 8)
             StrataButton("All shortcuts", icon: .info, kind: .ghost, height: 30) { model.dialog = .shortcuts }

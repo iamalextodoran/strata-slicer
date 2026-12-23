@@ -12,10 +12,10 @@ enum Shortcuts {
     static func columns(heads: Int) -> [[Section]] {
         [[
             Section(title: "Print", icon: .slice, lines: [
-                l("Open files", "⌘O"), l("Suggest setups", "⌘K"), l("Slice", "⌘R"), l("Export", "⌘E"), l("Save to SD card", "⇧⌘E"),
+                l("Open files", "⌘O"), l("Suggest setups", "⌘K"), l("Slice", "⌘R"), l("Check and export", "⌘E"), l("Save to SD card", "⇧⌘E"),
             ]),
             Section(title: "Tools", icon: .move, lines: Tool.allCases.filter { $0 != .paint || heads > 1 }.map { Line(what: $0.title, keys: [$0.key]) }),
-            Section(title: "Settings", icon: .sidebar, lines: [
+            Section(title: "Print settings", icon: .sidebar, lines: [
                 l("Show or hide", "⌘\\"), l("Search", "/"), l("Save the profile", "⌘S"), l("Save as a new one", "⇧⌘S"),
             ]),
             Section(title: "AI", icon: .ai, lines: [l("Chat with Claude", "⌘J"), l("Stop the AI", "⌘.")]),
@@ -34,7 +34,7 @@ enum Shortcuts {
             Section(title: "Preview", icon: .layers, lines: [
                 l("Prepare or Preview", "Tab"), l("One layer", "↑", "↓"), l("Ten layers", "⇧↑", "⇧↓"), l("Along the layer", "←", "→"), l("Play or pause", "P"), l("Back to Prepare", "Esc"),
             ]),
-            Section(title: "Help", icon: .info, lines: [l("This list", "?", "⌘/"), l("Tutorials", "H")]),
+            Section(title: "Help", icon: .info, lines: [l("This list", "?", "⌘/"), l("Tutorials", "H"), l("Settings", "⌘,")]),
         ]]
     }
 
@@ -58,7 +58,7 @@ struct ShortcutsDialog: View {
     @State private var tall: CGFloat = 600
     var body: some View {
         GeometryReader { g in
-        DialogFrame(icon: .info, title: "Keyboard shortcuts", width: 800, close: { model.dialog = nil }) {
+        DialogFrame(icon: .info, title: "Keyboard shortcuts", width: 800, close: { model.closeDialog() }, confirm: { model.dialog = nil }) {
             // scrolls when the window is too small for all of it
             ScrollView { list.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tall = $0 } }
                 .scrollBounceBehavior(.basedOnSize).frame(height: min(tall, g.size.height - 160))

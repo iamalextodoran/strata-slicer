@@ -19,7 +19,7 @@ struct ConnectView: View {
                 VStack(spacing: 0) {
                     HStack(spacing: 10) {
                         IconView(.ai, size: 18).foregroundStyle(Color.accent)
-                        Text("Connect an AI").font(.system(size: 15, weight: .semibold))
+                        Text("Connect an AI").font(.system(size: 15, weight: .semibold)).accessibilityAddTraits(.isHeader)
                         Spacer()
                         StrataButton(icon: .close, kind: .ghost, help: "Close") { model.showsConnect = false }
                     }
@@ -28,7 +28,7 @@ struct ConnectView: View {
                     VStack(alignment: .leading, spacing: 16) { permission; setup; check }.padding(18)
                 }
             }
-            .frame(width: 560).transition(.opacity.combined(with: .scale(scale: 0.98)))
+            .frame(width: 560).accessibilityElement(children: .contain).accessibilityLabel("Connect an AI").accessibilityAddTraits(.isModal).accessibilityAction(.escape) { model.showsConnect = false }.transition(.opacity.combined(with: .scale(scale: 0.98)))
         }
         .transition(.opacity)
     }

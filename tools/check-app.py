@@ -86,10 +86,10 @@ def gcode(path):
 
 
 class App:
-    def __init__(self, home=None, **preferences):
+    def __init__(self, home=None, args=(), **preferences):
         self.home = home or tempfile.mkdtemp(dir=TMP)
         if not home: json.dump(preferences, open(self.home + '/preferences.json', 'w'))
-        self.p = subprocess.Popen([PROGRAMS + 'Strata'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env={**os.environ, 'STRATA_HOME': self.home}, bufsize=1)
+        self.p = subprocess.Popen([PROGRAMS + 'Strata', *args], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env={**os.environ, 'STRATA_HOME': self.home}, bufsize=1)
         self.ready = int(self.line().split()[1])
 
     def line(self):
@@ -141,6 +141,39 @@ def limits():
         a('key /', 'type acceleration', 'wait 900'); a.picture(f'limits-{theme}'); a.quit()
 
 
+def guidelines():
+    """What people expect of a Mac app: dialogs that keep to themselves, the keyboard everywhere, names for VoiceOver."""
+    print('Like a Mac app')
+    here = lambda a: a('dialog').split(' | ')[0]
+    a = App(theme='light', showsSettings=True); a('size 1280 820', f'open {model}', 'menu a', 'dialog printer', 'wait 200')
+    before = a.state; a('menu d', 'menu z', 'menu r', 'menu k', 'menu a')
+    check('no shortcut changes the bed behind a dialog', a.state == before and a('sliced') == 'nothing', f'{before}\n    {a.state}')
+    t = a('titles'); check('and the menus say so', all(f'{i} (off)' in t for i in ('Open…', 'Slice', 'Settings…', 'Arrange', 'Printer…')) and 'Quit Strata Slicer (off)' not in t, t)
+    a('key return', 'wait 200'); check('Return saves the printer', here(a) == 'none', a('dialog'))
+    def edit(): a('dialog printer', 'wait 300', 'click 580 347', 'type 200')
+    edit(); a('key return', 'key esc', 'wait 200'); a.picture('discard'); a('key return', 'wait 100'); r = a('answer no')
+    check("Esc asks before it drops what's typed, and Return doesn't say yes", r.startswith('Discard your changes?') and here(a) == 'printer', r)
+    edit(); a('click 822 554', 'wait 300'); r = a('answer yes'); a('wait 200'); check('Cancel counts a number that is still being typed', r.startswith('Discard') and here(a) == 'none', r)
+    check('and nothing was saved', '220 × 220' in a.state, a.state)
+    a('dialog printer', 'wait 200', 'key esc', 'wait 200'); check('Esc closes it when nothing changed', here(a) == 'none', a('dialog'))
+    a('reset everything', 'wait 200'); a.picture('erase'); a('key return', 'wait 100'); r = a('answer no'); check("Return doesn't erase everything", r.startswith('Erase everything'), r)
+    a('menu ,', 'wait 200'); check('⌘, opens the settings', here(a) == 'settings', a('dialog')); a.picture('settings'); a('key return', 'wait 200'); check('Return closes them', here(a) == 'none', a('dialog'))
+    a('menu r', 'sliced', 'export /nowhere/x.gcode', 'wait 6000'); check('an error stays until you close it', 'nowhere' in a('dialog'), a('dialog'))
+    for i, d in enumerate(('none', 'export', 'printer', 'server', 'about', 'settings', 'calibrate', 'learn')):
+        a(f'dialog {d}', 'wait 200'); r = a('unnamed'); check(f'VoiceOver has a name for every control: {"the window" if d == "none" else d}', r.endswith('without a name: none') and int(r.split()[0]) >= (40 if i == 0 else 5), r)
+    a.quit()
+
+    a = App(theme='light', args=['--tabs'], showsSettings=True); a('size 1280 820', f'open {model}')
+    def round(n): return [a('next') for _ in range(n)]
+    r = round(90); check('Tab reaches the whole window', len(set(r)) > 60 and 'SceneView' in r, sorted(set(r)))
+    for d, least in (('about', 6), ('printer', 19), ('settings', 9)):
+        a(f'dialog {d}', 'wait 300'); r = round(24); check(f'and stays in the open dialog: {d}', len(set(r)) >= least and not set(r) & {'SceneView', 'Infill', '144 100'}, r)
+    a('back'); a.picture('focus'); a('dialog about', 'wait 300')
+    while a('next') != '781 593': pass
+    a('space down', 'space up', 'wait 300'); check('Space presses the button', here(a) == 'none', a('dialog')); a.quit()
+    for theme in ('light', 'dark'): a = App(theme=theme, args=['--contrast'], showsSettings=True, expert=True); a('size 1280 820', f'open {model}'); a.picture(f'contrast-{theme}'); a.quit()
+
+
 def calibration():
     """A test print for each number, from the window to the G-code, then saving what looked best."""
     print('Calibration')
@@ -183,10 +216,11 @@ def shaping():
 model = TMP + '/mushroom.stl'
 mushroom(model)
 try:
-    if ONLY: {'calibration': calibration, 'shaping': shaping, 'limits': limits}[ONLY](); print(f'{len(failed)} failed'); sys.exit(bool(failed))
+    if ONLY: {'calibration': calibration, 'shaping': shaping, 'limits': limits, 'guidelines': guidelines}[ONLY](); print(f'{len(failed)} failed'); sys.exit(bool(failed))
     calibration()
     shaping()
     limits()
+    guidelines()
 
     print('By hand')
     a = App(theme='light', showsSettings=False)
@@ -218,7 +252,7 @@ try:
     r = a('resizes 60'); m = re.search(r'middle ([\d.]+) ms.*worst ([\d.]+) ms \(', r)
     check('resizing the window keeps up, with no stalls', m and float(m.group(1)) < 25 and float(m.group(2)) < 250, r)
     a('theme dark'); a.picture('dark')
-    a('theme light', 'size 1040 640', 'click 966 21', 'key t'); check('nothing happens behind the Connect screen', 'tool none' in a.state, a.state)
+    a('theme light', 'size 1040 640', 'click 998 21', 'key t'); check('nothing happens behind the Connect screen', 'tool none' in a.state, a.state)
     a('key esc', 'key t'); check('Esc closes the Connect screen', 'tool move' in a.state, a.state)
     r = a('report'); check('a bug report says the version, the Mac and the bed, and no paths', re.match(r'Strata Slicer \d+\.\d+\.\d+ ', r) and 'macOS' in r and 'mushroom' in r and '/Users/' not in r, r)
     a('dialog bug'); a.picture('bug'); a('dialog licenses'); a.picture('licenses'); check('the licenses window', 'dialog licenses' in a.state, a.state); a('dialog none')
@@ -274,7 +308,7 @@ try:
     a('click 1140 110', 'click 210 150'); s = a('scope model'); check("the settings can be one model's", 'Rose' in s, s); a.picture('model-scope')
     a('click 1140 141', 'click 34 263'); s = a.state; check('and follow to the next one', 'Change Layer height for two' in s, s)
     a('click 640 700', 'click 1140 110', 'click 34 263'); s = a.state; check('but not after letting go', 'layerHeight 0.12 (was' in s or 'Changed: layerHeight 0.12' in s, s)
-    a('click 1028 21', 'wait 200'); s = a('list'); check('the printer is in the top bar', 'Ender-3 V2' in s and 'Printer settings…' in s, s); a('key esc')
+    a('click 1060 21', 'wait 200'); s = a('list'); check('the printer is in the top bar', 'Ender-3 V2' in s and 'Printer settings…' in s, s); a('key esc')
     a('menu \\', 'wait 500'); a.picture('panel-hidden'); a('menu \\', 'wait 500'); a.picture('panel-back')
     a.quit()
 
@@ -360,7 +394,7 @@ try:
         subprocess.run(['hdiutil', 'attach', '-quiet', image], check=True, stderr=subprocess.DEVNULL); a('wait 1000')
         check('sees a card that goes in', card in a('cards'), a('cards'))
         a('menu r'); a('sliced'); a.picture('card')
-        a('click 1238 779'); check('the arrow next to it has the other ways to save', a('list') == 'Save to disk…, Check and export…, For another slicer (3MF)…', a('list')); a.picture('save-menu')
+        a('click 1238 779'); check('the arrow next to it has the other ways to save', a('list') == 'Save G-code…, Check and export…, For another slicer (3MF)…', a('list')); a.picture('save-menu')
         a('pick Check and export…'); check('one of them opens the export window', 'dialog export' in a.state, a.state); a('dialog none')
         r = a(f'tocard {card}'); files = [f for f in os.listdir(f'/Volumes/{card}') if f.endswith('.gcode')]
         check('saves on it, with nothing else left there', r == f'Saved to {card}' and len(files) == 1 and not files[0].startswith('._'), f'{r} {files}'); a.picture('card-saved')

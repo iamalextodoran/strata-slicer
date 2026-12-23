@@ -23,7 +23,7 @@ struct Destinations: View {
                     }
                 }
             }
-            Button { model.editServer(nil) } label: { Text("Connect a printer: OctoPrint, Klipper or PrusaLink").font(.system(size: 11, weight: .medium)).foregroundStyle(Color.accentText).contentShape(Rectangle()) }.buttonStyle(.plain)
+            Button { model.editServer(nil) } label: { Text("Connect a printer: OctoPrint, Klipper or PrusaLink").font(.system(size: 11, weight: .medium)).foregroundStyle(Color.accentText).contentShape(Rectangle()) }.buttonStyle(Reach()).buttonStyle(.plain)
         }
     }
     private func row(_ icon: Icon, _ title: String, _ detail: String, @ViewBuilder _ buttons: () -> some View) -> some View {
@@ -46,7 +46,7 @@ struct ServerDialog: View {
     @State private var test = ConnectView.Test.none
     var body: some View {
         let known = model.preferences.servers.contains { $0.id == draft.id }
-        DialogFrame(icon: .printer, title: known ? draft.title : "Connect a printer", width: 460, close: { model.dialog = nil }) {
+        DialogFrame(icon: .printer, title: known ? draft.title : "Connect a printer", width: 460, close: { model.closeDialog() }, confirm: save, isChanged: { draft != model.editedServer || !secret.isEmpty }) {
             VStack(alignment: .leading, spacing: 10) {
                 Segments(all: PrintServer.Kind.allCases.map { ($0, $0.title) }, picked: draft.kind, wide: true) { draft.kind = $0; test = .none }
                 field("Address") { TextBox(label: "Address", text: draft.address, hint: "192.168.1.20 or octopi.local", live: { draft.address = $0; test = .none }, takesFocus: true) }
@@ -58,7 +58,7 @@ struct ServerDialog: View {
                 field(draft.kind.secret) {
                     SecureField(hasSecret ? "Saved. Type to change it" : draft.kind == .moonraker ? "If it asks for one" : "", text: $secret).textFieldStyle(.plain).font(.system(size: 12)).padding(.horizontal, 9).frame(height: 30)
                         .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.surface2)).overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Color.line))
-                        .accessibilityLabel(draft.kind.secret).onChange(of: secret) { test = .none }
+                        .accessibilityLabel(draft.kind.secret).onChange(of: secret) { test = .none }.onSubmit(save)
                 }
                 Text("\(draft.kind.hint) It stays in this Mac's Keychain.").font(.system(size: 11)).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
                 switch test {
@@ -73,14 +73,15 @@ struct ServerDialog: View {
             if known { StrataButton("Remove", icon: .trash, kind: .ghost, height: 32) { model.removeServer(draft) } }
             StrataButton("Test", icon: .play, height: 32) { run() }.disabled(draft.base == nil || test == .running)
             Spacer()
-            StrataButton("Cancel", height: 32) { model.dialog = nil }
-            StrataButton("Save", kind: .primary, height: 32) { model.saveServer(draft, secret: secret.isEmpty ? nil : secret) }.disabled(draft.base == nil)
+            StrataButton("Cancel", height: 32) { model.closeDialog() }
+            StrataButton("Save", kind: .primary, height: 32, action: save).disabled(draft.base == nil)
         }
         .onAppear { hasSecret = model.secret(of: draft) != nil }
     }
     private func field(_ title: String, @ViewBuilder _ content: () -> some View) -> some View {
         HStack { Text(title).font(.system(size: 12)).foregroundStyle(Color.muted).frame(width: 84, alignment: .leading); content() }
     }
+    private func save() { if draft.base != nil { model.saveServer(draft, secret: secret.isEmpty ? nil : secret) } }
     private func run() {
         test = .running
         let tried = draft, sender = PrintSender(draft, secret: secret.isEmpty ? model.secret(of: draft) : secret)

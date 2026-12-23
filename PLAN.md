@@ -495,7 +495,7 @@ Result (21 December), version 0.6.0:
   checks the checksum, the size, the app id, the version and the signature (and the signer, once there's a Developer ID), and keeps
   the new app ready. An **Update** button shows in the top bar. It goes in when you quit, or with **Restart to update**, which waits
   while a slice runs. Where it can't replace itself (run from the disk image, or a folder it can't write), the disk image goes to
-  Downloads. **Skip this version** and **Check for Updates Daily** are there too. Each install is logged in
+  Downloads. **Skip this version** is there too, and the daily check is a switch in **Settings…**. Each install is logged in
   `~/Library/Logs/Strata Slicer/update.log`.
 - **Release:** `tools/dmg.sh` makes `Strata-Slicer-<version>.dmg` (27 MB, the app is 64 MB). `tools/release.sh` checks that the
   source is a clean checkout of the public source repository and both repositories are public, runs every check, builds, tags,

@@ -69,7 +69,9 @@ Strata's G-code is checked by automated tests and by Strata itself, and one test
 ## Help
 
 - Nine animated tutorials, a welcome that sets up your printer, tips, and guides to infill, supports and adhesion.
-- Light and dark mode.
+- Light and dark mode, and stronger colors with Increase Contrast in System Settings.
+- Works with the keyboard alone when Keyboard navigation is on in System Settings: Tab goes from button to button, Space presses.
+- Strata's own settings (⌘,): appearance, update checks, tips and prices.
 - Checks for updates once a day and installs them when you quit, or when you say so. Each download's checksum is checked first.
 - A bug report you see in full before you send it.
 

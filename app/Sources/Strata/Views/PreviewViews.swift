@@ -84,7 +84,7 @@ struct SaveButtons: View {
         HStack(spacing: 1) {
             Group {
                 if let card { StrataButton("Save to \(card.name)", icon: .save, kind: .primary, height: 34, help: "Save to \(card.name)  ⇧⌘E") { model.save(to: card) }.wide() }
-                else { StrataButton("Save to disk", icon: .save, kind: .primary, height: 34, help: "Choose where to save the G-code") { model.chooseExport() }.wide() }
+                else { StrataButton("Save G-code", icon: .save, kind: .primary, height: 34, help: "Choose where to save the G-code") { model.chooseExport() }.wide() }
             }
             .environment(\.joinedEdge, .trailing)
             StrataButton(icon: .down, kind: .primary, height: 34, help: "More ways to save") { DropdownList.shared.show(others(), under: frame) }
@@ -95,7 +95,7 @@ struct SaveButtons: View {
     }
     private func others() -> [DropdownList.Item] {
         var items = model.cards.dropFirst().enumerated().map { i, c in DropdownList.Item(id: i, title: "Save to \(c.name)", icon: .save) { model.save(to: c) } }
-        if !model.cards.isEmpty { items.append(.init(id: 100, title: "Save to disk…", icon: .open) { model.chooseExport() }) }
+        if !model.cards.isEmpty { items.append(.init(id: 100, title: "Save G-code…", icon: .open) { model.chooseExport() }) }
         items.append(.init(id: 101, title: model.preferences.servers.isEmpty ? "Check and export…" : "Export or send…", icon: .export) { model.showExport() })
         items.append(.init(id: 102, title: "For another slicer (3MF)…", icon: .export) { model.chooseProjectExport() })
         return items
@@ -126,7 +126,7 @@ struct Legend: View {
                                     Button { if model.hiddenKinds.remove(s.feature) == nil { model.hiddenKinds.insert(s.feature) } } label: {
                                         RoundedRectangle(cornerRadius: 2.5).fill(Color(hex: s.feature.color.hex)).frame(width: 10, height: 10).opacity(on ? 1 : 0.25).padding(2).contentShape(Rectangle())
                                     }
-                                    .buttonStyle(.plain).focusable(false).help("\(s.feature.title): click to \(on ? "hide" : "show")")
+                                    .buttonStyle(Reach()).buttonStyle(.plain).help("\(s.feature.title): click to \(on ? "hide" : "show")").accessibilityLabel(s.feature.title).accessibilityValue(on ? "Shown" : "Hidden")
                                 }
                             }
                             .padding(.horizontal, 8).padding(.bottom, 7)
@@ -186,7 +186,7 @@ struct Legend: View {
                 .font(.system(size: 12)).padding(.horizontal, 8).frame(height: 25)
                 .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(over ? Color.surface2 : .clear)).contentShape(Rectangle())
             }
-            .buttonStyle(.plain).focusable(false).onHover { over = $0 }.accessibilityAddTraits(on ? .isSelected : [])
+            .buttonStyle(Reach()).buttonStyle(.plain).onHover { over = $0 }.accessibilityAddTraits(on ? .isSelected : [])
         }
     }
 }
@@ -216,7 +216,7 @@ struct LayerBar: View {
             Card {
                 VStack(spacing: 4) {
                     LayerNumber(value: hi + 1) { model.layers = min(lo, max(0, min(last, $0 - 1)))...max(0, min(last, $0 - 1)) }
-                    Text("\(short(d.layers[hi].z, digits: 1)) mm").font(.system(size: 10)).monospacedDigit().lineLimit(1).fixedSize().foregroundStyle(Color.muted)
+                    Text("\(short(d.layers[hi].z, digits: 1)) mm").font(.system(size: 11)).monospacedDigit().lineLimit(1).fixedSize().foregroundStyle(Color.muted)
                     GeometryReader { g in
                         let h = g.size.height - 14, y = { (l: Int) -> Double in 7 + h * (1 - Double(l) / Double(max(1, last))) }
                         ZStack(alignment: .top) {
@@ -280,7 +280,7 @@ struct MoveBar: View {
             Card(radius: 10) {
                 HStack(spacing: 10) {
                     Button { model.togglePlay() } label: { IconView(model.playing ? .pause : .play, size: 14).foregroundStyle(model.timeline == nil ? Color.muted : .accent).frame(width: 22, height: 22).contentShape(Rectangle()) }
-                        .buttonStyle(.plain).focusable(false).disabled(model.timeline == nil).help(model.playing ? "Pause  P" : "Play the print  P").accessibilityLabel(model.playing ? "Pause" : "Play the print")
+                        .buttonStyle(Reach()).buttonStyle(.plain).disabled(model.timeline == nil).help(model.playing ? "Pause  P" : "Play the print  P").accessibilityLabel(model.playing ? "Pause" : "Play the print")
                     Dropdown(label: "Playback speed", height: 24, items: { [1.0, 5, 20, 100, 500].enumerated().map { i, v in .init(id: i, title: "\(Int(v))×", icon: nil, picked: model.playSpeed == v) { model.playSpeed = v } } }) {
                         Text("\(Int(model.playSpeed))×").font(.system(size: 11)).monospacedDigit()
                     }

@@ -68,6 +68,26 @@ final class PretendAnthropic: ChatTransport, @unchecked Sendable {
             }
             await rest(300)
         case "type": (w.firstResponder as? NSTextView)?.insertText(a.dropFirst().joined(separator: " "), replacementRange: NSRange(location: NSNotFound, length: 0)); await rest(100)
+        case "unnamed":                                              // the controls VoiceOver would have no name for, and how many it finds
+            NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface")); await rest(300)     // SwiftUI only names things when something listens
+            var all = 0, without: [String] = [], seen: Set<ObjectIdentifier> = []
+            func ask(_ x: NSObject, _ what: String) -> Any? { let s = NSSelectorFromString(what); return x.responds(to: s) ? x.perform(s)?.takeUnretainedValue() : nil }
+            func walk(_ x: NSObject, _ deep: Int) {
+                guard deep < 80, seen.insert(ObjectIdentifier(x)).inserted else { return }
+                if let r = ask(x, "accessibilityRole") as? String, ["AXButton", "AXCheckBox", "AXSlider", "AXTextField", "AXPopUpButton", "AXRadioButton", "AXMenuButton"].contains(r), !(x is NSButton), !(x is NSCell) {
+                    all += 1
+                    if ["accessibilityLabel", "accessibilityTitle"].allSatisfy({ (ask(x, $0) as? String ?? "").isEmpty }) { let f = (x as? NSAccessibilityProtocol)?.accessibilityFrame() ?? .zero; without.append("\(r) at \(Int(f.midX - w.frame.minX)) \(Int(w.frame.maxY - f.midY))") }
+                }
+                if ask(x, "accessibilityRole") as? String == "AXScrollBar" { return }      // macOS's own
+                for c in ask(x, "accessibilityChildren") as? [NSObject] ?? [] { walk(c, deep + 1) }
+            }
+            if let v = w.contentView { walk(v, 0) }
+            return "\(all) found, without a name: \(without.isEmpty ? "none" : without.joined(separator: ", "))"
+        case "titles": NSApp.mainMenu!.items.forEach { $0.submenu?.update() }; return NSApp.mainMenu!.items.flatMap { $0.submenu?.items ?? [] }.map { "\($0.title)\($0.isEnabled ? "" : " (off)")" }.joined(separator: ", ")
+        case "next", "back":                                         // what Tab and ⇧Tab do, which macOS only does itself in the app in front
+            if let t = w.firstResponder as? NSTextView, t.isFieldEditor { if a[0] == "next" { t.insertTab(nil) } else { t.insertBacktab(nil) } }
+            else if a[0] == "next" { w.selectNextKeyView(nil) } else { w.selectPreviousKeyView(nil) }
+            await rest(60); return Focused.now.map { "\(Int($0.frame.midX)) \(Int($0.frame.midY))" } ?? ((w.firstResponder as? NSTextView)?.delegate as? NSTextField)?.accessibilityLabel() ?? String(describing: type(of: w.firstResponder!))
         case "focus": return String(describing: type(of: w.firstResponder!))
         case "theme": m.preferences.theme = Preferences.Theme(rawValue: a[1])!; await rest(300)
         case "size": w.setContentSize(NSSize(width: n(1), height: n(2))); await rest(300)
@@ -153,7 +173,7 @@ final class PretendAnthropic: ChatTransport, @unchecked Sendable {
         case "devmenu":                                              // devmenu on|off: as if the menu opened with ⌥ held or not, then what it shows
             let menu = NSApp.mainMenu!.items[0].submenu!
             app.developer.show(a[1] == "on")
-            let shown = menu.items.filter { !$0.isHidden && $0.submenu != nil }.flatMap { [$0.title] + $0.submenu!.items.map(\.title).filter { !$0.isEmpty } }
+            let shown = menu.items.filter { !$0.isHidden && $0.submenu != nil && $0.submenu !== NSApp.servicesMenu }.flatMap { [$0.title] + $0.submenu!.items.map(\.title).filter { !$0.isEmpty } }
             return shown.isEmpty ? "none" : shown.joined(separator: " | ")
         case "reset": if a[1] == "cache" { m.askToClearCache() } else { m.askToReset(a[1] == "everything" ? .everything : .preferences) }; await rest(300); return m.question?.text.replacingOccurrences(of: "\n", with: " ") ?? "no question"
         case "drawn": return "\(w.scene?.framesDrawn ?? 0)"
@@ -170,7 +190,7 @@ final class PretendAnthropic: ChatTransport, @unchecked Sendable {
             if a.count > 1, a[1] == "restart" { m.updater.restart(); return "restarting" }
             return "\(m.updater.status)"
         case "dialog" where a.count == 1: return "\(m.dialog.map { "\($0)" } ?? "none") | \(m.updater.answer ?? "-") | \(m.message?.text ?? "-")"
-        case "dialog": m.dialog = a[1] == "none" ? nil : [AppModel.Dialog.update, .licenses, .bug, .server, .export, .calibrate, .printer, .learn, .about].first { "\($0)" == a[1] }; await rest(300); return "\(m.dialog.map { "\($0)" } ?? "none")"
+        case "dialog": m.dialog = a[1] == "none" ? nil : [AppModel.Dialog.update, .licenses, .bug, .server, .export, .calibrate, .printer, .learn, .about, .settings].first { "\($0)" == a[1] }; await rest(300); return "\(m.dialog.map { "\($0)" } ?? "none")"
         case "report": return BugReport.facts(m).replacingOccurrences(of: "\n", with: " | ")
         case "play": if a.count > 1 { m.playSpeed = Double(a[1])! }; m.togglePlay(); await rest(50); return "playing \(m.playing)"
         case "playhead": return m.shownTime.map { "\(Int($0.now)) of \(Int($0.total))" } ?? "no timeline"

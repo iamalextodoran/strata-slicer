@@ -49,7 +49,7 @@ final class AppModel: AppSide {
         isCutting = true
         Task {
             defer { isCutting = false }
-            do { try await workspace.cut(m.id, cut); tool = nil } catch { tell(error.localizedDescription) }
+            do { try await workspace.cut(m.id, cut); tool = nil } catch { fail(error.localizedDescription) }
         }
     }
     /// How big a new support blocker or enforcer is, in mm.
@@ -64,7 +64,7 @@ final class AppModel: AppSide {
     /// The model whose name is being typed in the list.
     var renaming: Int?
     @ObservationIgnored private var lastSelection: Set<Int> = []
-    var showsConnect = false
+    var showsConnect = false { didSet { if showsConnect, !oldValue { MainWindow.stopTyping() } } }
     /// The welcome, while it shows. See Onboarding.swift.
     var onboarding: Onboarding?
     var tourStop = 0
@@ -81,7 +81,7 @@ final class AppModel: AppSide {
     /// What to take away once everything has stopped, on the way out. See Developer.swift.
     @ObservationIgnored var resetting: Reset?
     private(set) var opening = 0
-    private(set) var message: (text: String, id: UUID, file: URL?, card: MemoryCard?)?
+    private(set) var message: (text: String, id: UUID, file: URL?, card: MemoryCard?, isProblem: Bool)?
     private(set) var problems: [Problem] = []
     // MARK: the print
 
@@ -110,8 +110,8 @@ final class AppModel: AppSide {
     var showsTravel = false
     /// Goes up when the search box should get the keyboard.
     var searches = 0
-    enum Dialog { case export, printer, saveProfile, update, licenses, bug, server, calibrate, shortcuts, learn, about }
-    var dialog: Dialog? { didSet { if dialog != .printer { printerPage = 0 }; if dialog != .about { updater.forgetAnswer() } } }
+    enum Dialog { case export, printer, saveProfile, update, licenses, bug, server, calibrate, shortcuts, learn, about, settings }
+    var dialog: Dialog? { didSet { if dialog != oldValue { DialogKeys.shared.clear(); if dialog != nil { MainWindow.stopTyping() } }; if dialog != .printer { printerPage = 0 }; if dialog != .about { updater.forgetAnswer() } } }
     /// What the printer window opens on: 1 is the nozzles.
     var printerPage = 0
     let learn = LearnState(), monitor = Monitor()
@@ -124,7 +124,28 @@ final class AppModel: AppSide {
     var editedServer = PrintServer()
     /// The test build never touches the Keychain.
     @ObservationIgnored var testSecrets: [UUID: String] = [:]
-    struct Question { var text: String, yes: String, who: String, answer: (Bool) -> Void }
+    struct Question {
+        var text: String, yes: String, who: String, weight: Weight, fromAI: Bool, answer: (Bool) -> Void
+        /// The question itself, and the rest of the words.
+        var parts: (title: String, rest: String) {
+            guard let end = text.range(of: #"\?(?=\s|$)"#, options: .regularExpression) else { return (text, "") }
+            return (String(text[..<end.upperBound]), text[end.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+    }
+    /// How a yes looks. `careful` doesn't take Return for one, and `destructive` doesn't stand out either.
+    enum Weight { case plain, careful, destructive }
+    /// Something is over the window, so nothing behind it may change.
+    var isCovered: Bool { dialog != nil || question != nil || showsConnect || onboarding != nil }
+    var hasEdits: Bool { dialog != nil && DialogKeys.shared.isChanged() }
+    /// Asks first when something typed would be lost.
+    func closeDialog() {
+        MainWindow.stopTyping()                               // a number that's still being typed counts
+        DispatchQueue.main.async { [self] in
+            guard hasEdits else { dialog = nil; return }
+            let open = dialog
+            Task { if await ask("Discard your changes?\n\nWhat you changed here isn't saved yet.", yes: "Discard", who: "Strata", .destructive), dialog == open { dialog = nil } }
+        }
+    }
     private(set) var question: Question?
 
     /// The size of the 3D view, in points.
@@ -150,7 +171,7 @@ final class AppModel: AppSide {
         camera = framed(Camera(), workspace.scene.models.isEmpty ? nil : workspace.scene.models.map(\.id))
         applyTheme()
         watchProblems(); watchPrint(); watchSlice(); watchKeep(); watchCards()
-        if !library.broken.isEmpty { tell(library.broken.joined(separator: "\n")) }
+        if !library.broken.isEmpty { fail(library.broken.joined(separator: "\n")) }
         // until a printer is picked, the welcome shows; after the first part, from the printer on
         if !saved.pickedPrinter { onboarding = saved.seenTips.contains("welcome") ? .printer : .welcome }
     }
@@ -344,19 +365,19 @@ final class AppModel: AppSide {
     func exportProject(_ models: [Model], to file: URL) {
         Task {
             do { try await Export.save(models, to: file, replace: true); tell("Saved \(file.lastPathComponent)", show: file) }
-            catch { tell(error.localizedDescription) }
+            catch { fail(error.localizedDescription) }
         }
     }
     func export(_ s: Sliced, to file: URL) {
         let picture = screenPicture(s)
         Task {
             do { try await Export.save(s, picture: picture, to: file, replace: true); dialog = nil; tell("Saved \(file.lastPathComponent)", show: file) }
-            catch { tell(error.localizedDescription) }
+            catch { fail(error.localizedDescription) }
         }
     }
 
     /// Runs something that can be refused, and says why.
-    @discardableResult func attempt(_ what: () throws -> Void) -> Bool { do { try what(); return true } catch { tell(error.localizedDescription); return false } }
+    @discardableResult func attempt(_ what: () throws -> Void) -> Bool { do { try what(); return true } catch { fail(error.localizedDescription); return false } }
     func set(_ id: String, _ v: SettingValue) { set([id: v]) }
     /// Several settings as one step.
     func set(_ values: [String: SettingValue]) {
@@ -386,18 +407,19 @@ final class AppModel: AppSide {
     }
 
     /// An AI wants to do something that can't be taken back. No answer in a minute means no.
-    func ask(_ text: String, yes: String) async -> Bool { await ask(text, yes: yes, who: nil) }
-    func ask(_ text: String, yes: String, who: String?) async -> Bool {
+    func ask(_ text: String, yes: String) async -> Bool { await ask(text, yes: yes, who: nil, ["Delete", "Replace", "Forget"].contains(yes) ? .destructive : .careful) }
+    func ask(_ text: String, yes: String, who: String?, _ weight: Weight = .plain) async -> Bool {
         question?.answer(false)
+        MainWindow.stopTyping()                               // so nothing typed for something else answers it
         let id = UUID()
         return await withTaskCancellationHandler {
             await withCheckedContinuation { c in
                 var open = true
                 @MainActor func end(_ v: Bool) { guard open else { return }; open = false; if asking == id { question = nil; asking = nil }; c.resume(returning: v) }
                 asking = id
-                question = Question(text: text, yes: yes, who: who ?? ai.worker ?? "The AI", answer: end)
+                question = Question(text: text, yes: yes, who: who ?? ai.worker ?? "The AI", weight: weight, fromAI: who == nil, answer: end)
                 if Task.isCancelled { end(false) }
-                Task { try? await Task.sleep(for: .seconds(60)); end(false) }
+                if who == nil { Task { try? await Task.sleep(for: .seconds(60)); end(false) } }
             }
         } onCancel: { Task { @MainActor in if self.asking == id { self.question?.answer(false) } } }
     }
@@ -459,17 +481,17 @@ final class AppModel: AppSide {
     func suggest(_ goal: Goal? = nil) {
         guard !workspace.scene.models.isEmpty else { return }
         mode = .prepare; tool = nil
-        Task { do { try await setups.suggest(goal: goal ?? setups.goal) } catch { tell(error.localizedDescription) } }
+        Task { do { try await setups.suggest(goal: goal ?? setups.goal) } catch { fail(error.localizedDescription) } }
     }
     func use(_ id: String) { if attempt({ try setups.apply(id) }) { tell("Using setup \(id). ⌘Z takes it back.") } }
 
-    func perform(_ a: Action, on ids: [Int]? = nil) { do { try workspace.perform(a, on: ids) } catch { tell(error.localizedDescription) } }
+    func perform(_ a: Action, on ids: [Int]? = nil) { do { try workspace.perform(a, on: ids) } catch { fail(error.localizedDescription) } }
     /// Menus and shortcuts only work on what's picked, so a slip of the finger can't change something else.
     func performOnSelection(_ a: Action) { if mode == .prepare, a.kind == .arrange || !workspace.scene.selection.isEmpty { perform(a) } }
     func undo() { workspace.undo() }
     func redo() { workspace.redo() }
     func toggle(_ t: Tool) {
-        if t == .paint && workspace.heads.count < 2 { tell("Painting needs a printer with several heads, like the Flashforge Creator 5 Pro."); return }
+        if t == .paint && workspace.heads.count < 2 { fail("Painting needs a printer with several heads, like the Flashforge Creator 5 Pro."); return }
         mode = .prepare; tool = tool == t ? nil : t
         if tool == .paint { paintHead = min(max(paintHead, 0), workspace.heads.count - 1) }
     }
@@ -494,12 +516,12 @@ final class AppModel: AppSide {
     func askToForgetRecents() {
         let n = tools.kept.recents.count
         Task {
-            guard await ask("Clear \(n == 1 ? "the recent file" : "all \(n) recent files")?\n\nStrata's own copies are deleted. Your files stay where they are.", yes: "Clear all", who: "Strata") else { return }
+            guard await ask("Clear \(n == 1 ? "the recent file" : "all \(n) recent files")?\n\nStrata's own copies are deleted. Your files stay where they are.", yes: "Clear all", who: "Strata", .destructive) else { return }
             forgetRecents()
         }
     }
     func open(_ r: Kept.Recent) {
-        do { let opened = try tools.kept.open(r); Task { await place([opened], []) } } catch { tell(error.localizedDescription) }
+        do { let opened = try tools.kept.open(r); Task { await place([opened], []) } } catch { fail(error.localizedDescription) }
     }
     private func place(_ files: [ModelFile.Opened], _ wrong: [String]) async {
         var wrong = wrong
@@ -511,7 +533,7 @@ final class AppModel: AppSide {
         } catch { wrong.append(error.localizedDescription) }
         if !files.isEmpty { mode = .prepare }
         if wasEmpty && !files.isEmpty { fit() }
-        if !wrong.isEmpty { tell(wrong.joined(separator: "\n")) }
+        if !wrong.isEmpty { fail(wrong.joined(separator: "\n")) }
         offerSimpler(ids)
         if !ids.isEmpty { hint(.tools) }
     }
@@ -531,7 +553,7 @@ final class AppModel: AppSide {
     func simplify(_ id: Int, to n: Int) async {
         simplifying += 1
         defer { simplifying -= 1 }
-        do { try await workspace.simplify(id, to: n) } catch { tell(error.localizedDescription) }
+        do { try await workspace.simplify(id, to: n) } catch { fail(error.localizedDescription) }
     }
     private(set) var simplifying = 0
     /// Halves the triangles of the selected models.
@@ -553,7 +575,7 @@ final class AppModel: AppSide {
                     guard read.count == 1 else { throw Refusal("\(f.lastPathComponent) has \(read.count) models. Pick a file with one.") }
                     try self.workspace.replace(m.id, with: read[0].mesh, name: read[0].name)
                     self.tools.kept.remember(f, opened)
-                } catch { self.tell(error.localizedDescription) }
+                } catch { self.fail(error.localizedDescription) }
             }
         }
     }
@@ -583,9 +605,13 @@ final class AppModel: AppSide {
         p.begin { [weak self] r in if r == .OK { self?.open(p.urls) } }
     }
 
-    func tell(_ text: String, show file: URL? = nil, card: MemoryCard? = nil) {
+    /// Something went wrong: it stays until it's closed, or something newer comes.
+    func fail(_ text: String) { tell(text, isProblem: true) }
+    func tell(_ text: String, show file: URL? = nil, card: MemoryCard? = nil, isProblem: Bool = false) {
         let id = UUID()
-        message = (text, id, file, card)
+        message = (text, id, file, card, isProblem)
+        AccessibilityNotification.Announcement(text).post()
+        if isProblem { return }
         Task { try? await Task.sleep(for: .seconds(card != nil ? 12 : max(4, Double(text.count) / 14))); if message?.id == id { message = nil } }
     }
     func dismissMessage() { message = nil }

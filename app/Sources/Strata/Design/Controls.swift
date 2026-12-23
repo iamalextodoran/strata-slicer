@@ -1,7 +1,9 @@
+import AppKit
 import StrataCore
 import SwiftUI
 
-enum ButtonKind { case primary, secondary, ghost, danger }
+/// `destructive` is for the answer that loses something: red words, never the button that stands out.
+enum ButtonKind { case primary, secondary, ghost, danger, destructive }
 
 /// Every button in the app.
 struct StrataButtonStyle: ButtonStyle {
@@ -19,7 +21,7 @@ struct StrataButtonStyle: ButtonStyle {
             label.font(.system(size: 12, weight: .medium)).lineLimit(1).foregroundStyle(ink)
                 .padding(.horizontal, square ? 0 : 10).frame(maxWidth: wide ? .infinity : nil).frame(width: square ? height : nil, height: height)
                 .background(shape.fill(fill))
-                .overlay { if kind == .secondary { shape.strokeBorder(Color.line) } }
+                .overlay { if kind == .secondary || kind == .destructive { shape.strokeBorder(Color.line) } }
                 .contentShape(Rectangle())
                 .scaleEffect(pressed && joined == nil ? 0.97 : 1).opacity(enabled ? 1 : 0.45)
                 .onHover { over = $0 }
@@ -31,13 +33,13 @@ struct StrataButtonStyle: ButtonStyle {
             return UnevenRoundedRectangle(topLeadingRadius: l, bottomLeadingRadius: l, bottomTrailingRadius: r, topTrailingRadius: r, style: .continuous)
         }
         private var ink: Color {
-            switch kind { case .primary, .danger: .white; case .secondary, .ghost: on ? .accentText : .fg }
+            switch kind { case .primary, .danger: .white; case .destructive: .danger; case .secondary, .ghost: on ? .accentText : .fg }
         }
         private var fill: Color {
             switch kind {
-            case .primary: pressed ? .accentPressed : over ? .accentHover : .accent
-            case .danger: .danger.opacity(pressed ? 0.8 : over ? 0.9 : 1)
-            case .secondary: pressed ? .surface3 : over ? .surface2 : .surface
+            case .primary: pressed ? .accentPressed : over ? .accentHover : .accentFill
+            case .danger: .dangerFill.opacity(pressed ? 0.8 : over ? 0.9 : 1)
+            case .secondary, .destructive: pressed ? .surface3 : over ? .surface2 : .surface
             case .ghost: on ? .accent.opacity(0.16) : pressed ? .surface3 : over ? .surface2 : .clear
             }
         }
@@ -59,9 +61,8 @@ struct StrataButton: View {
                 if web { IconView(.external, size: 12).opacity(0.65) }
             }
         }
-        .buttonStyle(StrataButtonStyle(kind: kind, height: height, square: title == nil, on: on))
+        .buttonStyle(Reach()).buttonStyle(StrataButtonStyle(kind: kind, height: height, square: title == nil, on: on))
         .help(help ?? (web ? "Opens in your browser" : "")).accessibilityLabel(title ?? help ?? "").accessibilityAddTraits(on ? .isSelected : [])
-        .focusable(false)
     }
 }
 
@@ -87,7 +88,7 @@ struct CardHeader: View {
     var body: some View {
         HStack(spacing: 8) {
             IconView(icon).foregroundStyle(Color.accent)
-            Text(title).font(.system(size: 13, weight: .semibold))
+            Text(title).font(.system(size: 13, weight: .semibold)).accessibilityAddTraits(.isHeader)
             Spacer()
             if let close { StrataButton(icon: .close, kind: .ghost, height: 24, help: "Close", action: close) }
         }
@@ -170,6 +171,7 @@ struct LineInput: NSViewRepresentable {
         let f = Field(string: text)
         f.isBordered = false; f.drawsBackground = false; f.focusRingType = .none; f.alignment = alignment; f.usesSingleLineMode = true; f.cell?.isScrollable = true
         f.font = alignment == .right ? .monospacedDigitSystemFont(ofSize: 12, weight: .regular) : .systemFont(ofSize: 12); f.textColor = NSColor(Color.fg)
+        f.refusesFirstResponder = context.environment.isBehind
         f.placeholderString = hint; f.takesFocus = takesFocus
         f.delegate = context.coordinator
         f.setAccessibilityLabel(label)
@@ -177,6 +179,7 @@ struct LineInput: NSViewRepresentable {
     }
     func updateNSView(_ f: Field, context: Context) {
         context.coordinator.parent = self
+        f.refusesFirstResponder = context.environment.isBehind
         f.began = { [binding = $editing] in binding.wrappedValue = true }
         if f.currentEditor() == nil && f.stringValue != text { f.stringValue = text }
     }
@@ -190,7 +193,7 @@ struct TextBox: View {
         HStack(spacing: 6) {
             if let icon { IconView(icon, size: 13).foregroundStyle(Color.muted) }
             LineInput(label: label, text: text, hint: hint, alignment: .left, editing: $editing, commit: commit, live: live, takesFocus: takesFocus)
-            if live != nil, icon == .search, !text.isEmpty { Button { live?("") } label: { IconView(.close, size: 12).foregroundStyle(Color.muted).contentShape(Rectangle()) }.buttonStyle(.plain).help("Clear") }
+            if live != nil, icon == .search, !text.isEmpty { Button { live?("") } label: { IconView(.close, size: 12).foregroundStyle(Color.muted).contentShape(Rectangle()) }.buttonStyle(Reach()).buttonStyle(.plain).help("Clear") }
         }
         .padding(.horizontal, 9).frame(height: height)
         .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(editing ? Color.surface : .surface2))
@@ -204,7 +207,23 @@ struct TextBox: View {
     struct Item: Identifiable { var id: Int, title: String, detail: String? = nil, icon: Icon? = nil, picked = false, danger = false, line = false, run: () -> Void }
     private(set) var items: [Item]?
     private(set) var frame = CGRect.zero
-    func show(_ new: [Item], under f: CGRect) { items = new; frame = f }
+    /// The one the arrow keys are on.
+    var current: Int?
+    func show(_ new: [Item], under f: CGRect) { items = new; frame = f; current = nil }
+    func key(_ e: NSEvent) {
+        guard let items, !items.isEmpty else { return close() }
+        let at = items.firstIndex { $0.id == current } ?? items.firstIndex(where: \.picked)
+        switch e.specialKey {
+        case .downArrow: current = items[current == nil ? at ?? 0 : min(items.count - 1, at! + 1)].id
+        case .upArrow: current = items[current == nil ? at ?? items.count - 1 : max(0, at! - 1)].id
+        default:
+            switch e.charactersIgnoringModifiers {
+            case "\u{1B}", "\t": close()
+            case "\r", " ": if let i = items.first(where: { $0.id == current }) { close(); i.run() }
+            default: break
+            }
+        }
+    }
     func close() { items = nil }
 }
 
@@ -219,7 +238,10 @@ struct DropdownLayer: View {
                 ZStack(alignment: .topLeading) {
                     Color.black.opacity(0.001).onTapGesture { list.close() }
                     Card(radius: 10) {
-                        ScrollView { VStack(spacing: 0) { ForEach(items) { i in if i.line { Color.line.frame(height: 1).padding(.vertical, 4) }; Row(item: i) } }.padding(4) }.scrollIndicators(.automatic)
+                        ScrollViewReader { r in
+                            ScrollView { VStack(spacing: 0) { ForEach(items) { i in if i.line { Color.line.frame(height: 1).padding(.vertical, 4) }; Row(item: i).id(i.id) } }.padding(4) }.scrollIndicators(.automatic)
+                                .onChange(of: list.current) { if let c = list.current { r.scrollTo(c) } }
+                        }
                     }
                     .frame(width: width, height: height).offset(x: min(list.frame.minX, g.size.width - width - 8), y: y)
                 }
@@ -236,13 +258,13 @@ struct DropdownLayer: View {
                     if let icon = item.icon { IconView(icon, size: 14).foregroundStyle(item.danger ? Color.danger : .muted) }
                     VStack(alignment: .leading, spacing: 1) {
                         Text(item.title).font(.system(size: 12, weight: item.picked ? .semibold : .regular)).foregroundStyle(item.danger ? Color.danger : item.picked ? .accentText : .fg).lineLimit(1)
-                        if let d = item.detail { Text(d).font(.system(size: 10.5)).foregroundStyle(Color.muted).lineLimit(1) }
+                        if let d = item.detail { Text(d).font(.system(size: 11)).foregroundStyle(Color.muted).lineLimit(1) }
                     }
                     Spacer(minLength: 4)
                     if item.picked { IconView(.check, size: 13).foregroundStyle(Color.accentText) }
                 }
                 .padding(.horizontal, 8).frame(height: item.detail == nil ? 30 : 42)
-                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(over ? Color.surface2 : .clear)).contentShape(Rectangle())
+                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(over || DropdownList.shared.current == item.id ? Color.surface2 : .clear)).contentShape(Rectangle())
             }
             .buttonStyle(.plain).focusable(false).onHover { over = $0 }.accessibilityAddTraits(item.picked ? .isSelected : [])
         }
@@ -262,7 +284,7 @@ struct Dropdown<L: View>: View {
                 .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(over ? Color.surface2 : .surface))
                 .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Color.line)).contentShape(Rectangle())
         }
-        .buttonStyle(.plain).focusable(false).onHover { over = $0 }.accessibilityLabel(label)
+        .buttonStyle(Reach()).buttonStyle(.plain).onHover { over = $0 }.accessibilityLabel(label)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
     }
 }
@@ -320,11 +342,11 @@ struct StrataSwitch: View {
     var label: String, isOn: Bool, change: (Bool) -> Void
     var body: some View {
         Button { change(!isOn) } label: {
-            Capsule().fill(isOn ? Color.accent : .surface3).frame(width: 34, height: 20)
+            Capsule().fill(isOn ? Color.accentFill : .track).frame(width: 34, height: 20)
                 .overlay(alignment: isOn ? .trailing : .leading) { Circle().fill(.white).shadow(color: .black.opacity(0.2), radius: 1, y: 1).padding(2) }
                 .animation(.snappy, value: isOn).contentShape(Rectangle())
         }
-        .buttonStyle(.plain).accessibilityLabel(label).accessibilityValue(isOn ? "On" : "Off").accessibilityAddTraits(.isToggle)
+        .buttonStyle(Reach(radius: 10)).buttonStyle(.plain).accessibilityLabel(label).accessibilityValue(isOn ? "On" : "Off").accessibilityAddTraits(.isToggle)
     }
 }
 
@@ -339,7 +361,7 @@ struct Segments<T: Hashable>: View {
                         .background { if value == picked { RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.surface).shadow(color: .black.opacity(0.12), radius: 1.5, y: 1) } }
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain).accessibilityAddTraits(value == picked ? .isSelected : [])
+                .buttonStyle(Reach()).buttonStyle(.plain).accessibilityAddTraits(value == picked ? .isSelected : [])
             }
         }
         .padding(2).background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.surface2))

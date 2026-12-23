@@ -161,7 +161,7 @@ private struct OnboardingCard: View {
                     Progress(step: step)
                     Spacer()
                     if step != .printer {
-                        Button("Skip all") { model.skipAllOnboarding() }.buttonStyle(.plain).focusable(false)
+                        Button("Skip all") { model.skipAllOnboarding() }.buttonStyle(Reach()).buttonStyle(.plain)
                             .font(.system(size: 12)).foregroundStyle(Color.muted).help("Keep the rest as it is")
                     }
                 }
@@ -343,10 +343,11 @@ private struct PrinterCard: View {
                 BedSketch(printer: printer, picked: picked, biggest: biggest).frame(width: 54, height: 46)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(printer.name).font(.system(size: 12, weight: .semibold)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
-                    Text("\(short(printer.width)) × \(short(printer.depth)) × \(short(printer.height)) mm").font(.system(size: 10.5)).foregroundStyle(Color.muted).monospacedDigit()
-                    if printer.untested { Text("Not tried on a real one yet").font(.system(size: 10.5)).foregroundStyle(Color.muted).help("Its settings come from published ones. Watch your first print.") }
-                    if printer.heads > 1 { Text("\(printer.heads) heads").font(.system(size: 10.5, weight: .medium)).foregroundStyle(Color.accentText) }
+                    Text("\(short(printer.width)) × \(short(printer.depth)) × \(short(printer.height)) mm").font(.system(size: 11)).foregroundStyle(Color.muted).monospacedDigit().lineLimit(1).minimumScaleFactor(0.85)
+                    if printer.untested { Text("Not tried on a real one yet").font(.system(size: 11)).foregroundStyle(Color.muted).help("Its settings come from published ones. Watch your first print.") }
+                    if printer.heads > 1 { Text("\(printer.heads) heads").font(.system(size: 11, weight: .medium)).foregroundStyle(Color.accentText) }
                 }
+                .layoutPriority(1)
                 Spacer(minLength: 0)
             }
             .padding(8).frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
@@ -354,8 +355,8 @@ private struct PrinterCard: View {
             .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(picked ? Color.accent : .line, lineWidth: picked ? 1.5 : 1))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).focusable(false).onHover { over = $0 }
-        .accessibilityLabel(printer.name).accessibilityAddTraits(picked ? .isSelected : [])
+        .buttonStyle(Reach()).buttonStyle(.plain).onHover { over = $0 }
+        .accessibilityLabel(printer.name).accessibilityValue("\(short(printer.width)) by \(short(printer.depth)) by \(short(printer.height)) mm\(printer.untested ? ", not tried on a real one yet" : "")").accessibilityAddTraits(picked ? .isSelected : [])
     }
 }
 
@@ -393,7 +394,7 @@ private struct OtherCard: View {
                 IconView(.add, size: 18).foregroundStyle(Color.muted).frame(width: 54, height: 46)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Another printer").font(.system(size: 12, weight: .semibold))
-                    Text("Type in its size").font(.system(size: 10.5)).foregroundStyle(Color.muted)
+                    Text("Type in its size").font(.system(size: 11)).foregroundStyle(Color.muted)
                 }
                 Spacer(minLength: 0)
             }
@@ -402,7 +403,7 @@ private struct OtherCard: View {
             .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.line, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).focusable(false).onHover { over = $0 }.accessibilityLabel("Another printer")
+        .buttonStyle(Reach()).buttonStyle(.plain).onHover { over = $0 }.accessibilityLabel("Another printer")
     }
 }
 
@@ -437,15 +438,15 @@ private struct OtherPrinter: View {
     }
     private func size(_ label: String, _ text: String, _ unit: String = "mm", _ set: @escaping (String) -> Void) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text("\(label), \(unit)").font(.system(size: 10.5)).foregroundStyle(Color.muted)
+            Text("\(label), \(unit)").font(.system(size: 11)).foregroundStyle(Color.muted)
             TextBox(label: "\(label) in \(unit)", text: text, live: set)
         }
     }
     private func add(_ base: Printer) {
-        guard let w = Double(width), let d = Double(depth), let h = Double(height), w > 0, d > 0, h > 0 else { model.tell("The size is three numbers in mm, like 220, 220 and 250."); return }
+        guard let w = Double(width), let d = Double(depth), let h = Double(height), w > 0, d > 0, h > 0 else { model.fail("The size is three numbers in mm, like 220, 220 and 250."); return }
         let clean = (try? Library.cleanName(name)) ?? name
-        if (try? model.workspace.library.printer(clean)) != nil { model.tell("There's already a printer called \(clean). Pick it, or use another name."); return }
-        guard let hot = Double(nozzleTemp), let bed = Double(bedTemp), 150...GCodeCheck.hottestNozzle ~= hot, 0...GCodeCheck.hottestBed ~= bed else { model.tell("The nozzle's limit is 150 to 300 °C and the bed's is 0 to 120 °C."); return }
+        if (try? model.workspace.library.printer(clean)) != nil { model.fail("There's already a printer called \(clean). Pick it, or use another name."); return }
+        guard let hot = Double(nozzleTemp), let bed = Double(bedTemp), 150...GCodeCheck.hottestNozzle ~= hot, 0...GCodeCheck.hottestBed ~= bed else { model.fail("The nozzle's limit is 150 to 300 °C and the bed's is 0 to 120 °C."); return }
         let p = Printer.custom(clean, width: w, depth: d, height: h, maxNozzleTemp: hot, maxBedTemp: bed, from: base)
         if model.attempt({ try model.workspace.savePrinter(p) }) { model.pickPrinter(clean); done() }
     }
@@ -488,14 +489,14 @@ private struct Chip: View {
                     Spacer()
                     if picked { IconView(.check, size: 12).foregroundStyle(Color.accentText) }
                 }
-                Text(detail).font(.system(size: 10.5)).foregroundStyle(Color.muted).monospacedDigit()
+                Text(detail).font(.system(size: 11)).foregroundStyle(Color.muted).monospacedDigit()
             }
             .padding(.horizontal, 10).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(picked ? Color.accent.opacity(0.1) : over ? Color.surface2 : .surface))
             .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(picked ? Color.accent : .line, lineWidth: picked ? 1.5 : 1))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).focusable(false).onHover { over = $0 }.accessibilityLabel(title).accessibilityAddTraits(picked ? .isSelected : [])
+        .buttonStyle(Reach()).buttonStyle(.plain).onHover { over = $0 }.accessibilityLabel(title).accessibilityAddTraits(picked ? .isSelected : [])
     }
 }
 
@@ -520,7 +521,7 @@ private struct HeadLine: View {
                             .overlay(Circle().strokeBorder(c == info.color ? Color.accent : Color.line, lineWidth: c == info.color ? 2 : 1))
                             .frame(width: 18, height: 18).contentShape(Circle())
                     }
-                    .buttonStyle(.plain).focusable(false).help(c).accessibilityLabel("Color \(c) for head \(head + 1)")
+                    .buttonStyle(Reach()).buttonStyle(.plain).help(c).accessibilityLabel("Color \(c) for head \(head + 1)")
                 }
             }
         }
@@ -585,7 +586,7 @@ private struct Option: View {
             .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(picked ? Color.accent : .line, lineWidth: picked ? 1.5 : 1))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).focusable(false).onHover { over = $0 }.accessibilityLabel(title).accessibilityAddTraits(picked ? .isSelected : [])
+        .buttonStyle(Reach()).buttonStyle(.plain).onHover { over = $0 }.accessibilityLabel(title).accessibilityAddTraits(picked ? .isSelected : [])
     }
 }
 
@@ -684,7 +685,7 @@ private struct Callout: View {
             Text(title).font(.system(size: 15, weight: .semibold))
             Text(text).font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 6) {
-                Button("Skip tour") { model.onboardingSkip() }.buttonStyle(.plain).focusable(false).font(.system(size: 12)).foregroundStyle(Color.muted)
+                Button("Skip tour") { model.onboardingSkip() }.buttonStyle(Reach()).buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(Color.muted)
                 Spacer()
                 StrataButton(icon: .left, kind: .ghost, height: 28, help: "Back") { model.onboardingBack() }
                 StrataButton(number == of ? "Done" : "Next", kind: .primary, height: 28) { model.onboardingNext() }

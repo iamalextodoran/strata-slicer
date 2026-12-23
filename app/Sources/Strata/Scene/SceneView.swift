@@ -59,7 +59,7 @@ final class SceneView: NSView, CALayerDelegate {
     static var pretendLive = false
 
     override var isFlipped: Bool { true }
-    override var acceptsFirstResponder: Bool { true }
+    override var acceptsFirstResponder: Bool { !model.isCovered }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
 
@@ -307,18 +307,23 @@ final class SceneView: NSView, CALayerDelegate {
     func handleKeyDown(_ e: NSEvent) -> Bool {
         let step = e.modifierFlags.contains(.shift) ? 10.0 : 1
         if e.modifierFlags.contains(.command) { return false }
-        if model.onboarding != nil { model.onboardingKey(e); return true }     // nothing happens behind the welcome
+        // with Keyboard navigation on, Tab goes from button to button, as everywhere on the Mac
+        if e.charactersIgnoringModifiers == "\t" || e.charactersIgnoringModifiers == "\u{19}", MainWindow.tabsThrough { return false }
+        if let q = model.question {
+            switch e.charactersIgnoringModifiers { case "\u{1B}": q.answer(false); case "\r", "\u{3}": if q.weight == .plain, !e.isARepeat { q.answer(true) }; default: break }
+            return true
+        }
+        if model.onboarding != nil, model.dialog == nil, !model.showsConnect { model.onboardingKey(e); return true }     // nothing happens behind the welcome
         if model.showsConnect {                             // nothing happens behind the Connect screen
             if e.charactersIgnoringModifiers == "\u{1B}" { model.showsConnect = false }
             return true
         }
-        if let q = model.question { if e.charactersIgnoringModifiers == "\u{1B}" { q.answer(false) }; return true }
         if DropdownList.shared.items != nil { if e.charactersIgnoringModifiers == "\u{1B}" { DropdownList.shared.close() }; return true }
         if model.dialog == .learn {
             switch e.specialKey { case .leftArrow: model.learn.back(); return true; case .rightArrow: model.learn.next(); return true; case .upArrow: model.learn.go(model.learn.lesson - 1); return true; case .downArrow: model.learn.go(model.learn.lesson + 1); return true; default: break }
         }
         if model.dialog != nil {
-            if e.charactersIgnoringModifiers == "\u{1B}" { model.dialog = nil } else if e.charactersIgnoringModifiers == "\r", model.dialog == .export { model.chooseExport() }
+            if e.charactersIgnoringModifiers == "\u{1B}" { model.closeDialog() } else if ["\r", "\u{3}"].contains(e.charactersIgnoringModifiers), !e.isARepeat { DialogKeys.shared.confirm?() }
             return true
         }
         if model.mode == .monitor {                         // the bed is out of sight, so no key may change it
@@ -377,7 +382,7 @@ final class SceneView: NSView, CALayerDelegate {
     func handleKeyUp(_ e: NSEvent) -> Bool { if e.charactersIgnoringModifiers == " " { spaceDown = false; return true }; return false }
     override func resignFirstResponder() -> Bool { spaceDown = false; return super.resignFirstResponder() }
     private func nudge(_ dx: Double, _ dy: Double) { model.performOnSelection(.moveBy(x: dx, y: dy, z: 0)) }
-    override func selectAll(_ sender: Any?) { model.workspace.select(Set(model.workspace.scene.models.map(\.id))) }
+    override func selectAll(_ sender: Any?) { if model.isCovered { return }; model.workspace.select(Set(model.workspace.scene.models.map(\.id))) }
 
     // MARK: files dropped on the window
 

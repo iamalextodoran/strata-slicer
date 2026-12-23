@@ -45,7 +45,7 @@ struct SetupCard: View {
                     .background(Circle().fill(best ? Color.accent : .surface3))
                 Text(s.title).font(.system(size: 12, weight: .semibold)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 2)
-                if best { Text("Best").font(.system(size: 10, weight: .semibold)).foregroundStyle(Color.accentText).padding(.horizontal, 6).frame(height: 18).background(Capsule().fill(Color.accent.opacity(0.14))) }
+                if best { Text("Best").font(.system(size: 11, weight: .semibold)).foregroundStyle(Color.accentText).padding(.horizontal, 6).frame(height: 18).background(Capsule().fill(Color.accent.opacity(0.14))) }
             }
             Text(changes).font(.system(size: 11)).foregroundStyle(Color.muted).lineLimit(3).fixedSize(horizontal: false, vertical: true)
             if let t = trial {

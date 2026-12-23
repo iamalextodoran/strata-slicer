@@ -10,7 +10,7 @@ struct CalibrationDialog: View {
     @State private var name = ""
     var body: some View {
         let w = model.workspace, s = span ?? w.suggestedSpan(kind), last = model.tools.kept.test(kind)
-        DialogFrame(icon: .checks, title: "Calibrate a filament", width: 620, close: { model.dialog = nil }) {
+        DialogFrame(icon: .checks, title: "Calibrate a filament", width: 620, close: { model.closeDialog() }) {
             VStack(alignment: .leading, spacing: 14) {
                 Segments(all: Calibration.Kind.allCases.map { ($0, $0.title) }, picked: kind, wide: true) { open($0) }
                 step(1, "Print the test") {
@@ -37,7 +37,7 @@ struct CalibrationDialog: View {
                                     Text(Calibration.label(v)).font(.system(size: 13, weight: .semibold)).monospacedDigit().foregroundStyle(picked == v ? Color.white : .fg).frame(maxWidth: .infinity).frame(height: 32)
                                         .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(picked == v ? Color.accent : .surface2)).contentShape(Rectangle())
                                 }
-                                .buttonStyle(.plain).accessibilityLabel(kind.amount(v)).accessibilityAddTraits(picked == v ? .isSelected : [])
+                                .buttonStyle(Reach()).buttonStyle(.plain).accessibilityLabel(kind.amount(v)).accessibilityAddTraits(picked == v ? .isSelected : [])
                             }
                         }
                         HStack(spacing: 10) {

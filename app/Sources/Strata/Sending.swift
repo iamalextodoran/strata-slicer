@@ -24,15 +24,15 @@ extension AppModel {
         Task {
             defer { savingToCard = false }
             let there = FileManager.default.fileExists(atPath: file.path)
-            if there { guard await ask("\(card.name) already has “\(s.fileName)”. Replace it?", yes: "Replace", who: "Strata") else { return } }
+            if there { guard await ask("\(card.name) already has “\(s.fileName)”. Replace it?", yes: "Replace", who: "Strata", .destructive) else { return } }
             do { try await Export.save(s, picture: picture, to: file, replace: there); dialog = nil; tell("Saved to \(card.name)", show: file, card: card) }
-            catch { tell(error.localizedDescription) }
+            catch { fail(error.localizedDescription) }
         }
     }
     func eject(_ card: MemoryCard) {
         tell("Ejecting \(card.name)… Leave it in.")
         Task {
-            do { try await card.eject(); refreshCards(); tell("You can take \(card.name) out now.") } catch { tell(error.localizedDescription) }
+            do { try await card.eject(); refreshCards(); tell("You can take \(card.name) out now.") } catch { fail(error.localizedDescription) }
         }
     }
 
@@ -72,16 +72,16 @@ extension AppModel {
             let made = s.setup.printer
             switch server.match(made.name) {
             case .same: break
-            case .other: return tell("Not sent: this G-code is for the \(made.name), and \(server.title) is the \(server.printer ?? ""). Pick that printer and slice again, or change the connection.")
+            case .other: return fail("Not sent: this G-code is for the \(made.name), and \(server.title) is the \(server.printer ?? ""). Pick that printer and slice again, or change the connection.")
             case .unknown:
-                guard await ask("Is \(server.title) the \(made.name)?\n\nThis G-code was made for the \(made.name). On another printer it could crash the nozzle or overheat it. Strata remembers your answer.", yes: "Yes, it is", who: "Strata") else { return }
+                guard await ask("Is \(server.title) the \(made.name)?\n\nThis G-code was made for the \(made.name). On another printer it could crash the nozzle or overheat it. Strata remembers your answer.", yes: "Yes, it is", who: "Strata", .careful) else { return }
                 if let i = preferences.servers.firstIndex(where: { $0.id == server.id }) { preferences.servers[i].printer = made.name }
             }
             if print {
                 // checked again here, since the window may not have finished its own check
-                guard await workspace.preFlight(sliced: s, current: slicing.isCurrent).verdict != .blocked, slicing.isCurrent else { return tell("Not sent: something blocks this print. The export window says what.") }
+                guard await workspace.preFlight(sliced: s, current: slicing.isCurrent).verdict != .blocked, slicing.isCurrent else { return fail("Not sent: something blocks this print. The export window says what.") }
                 let new = made.untested ? "\n\nStrata's settings for the \(made.name) haven't been tried on a real one yet." : ""
-                guard await ask("Start printing on \(server.title) right after sending? It's for the \(made.name). Make sure the bed is empty, and stay nearby while it starts.\(new)", yes: "Print", who: "Strata") else { return }
+                guard await ask("Start printing on \(server.title) right after sending? It's for the \(made.name). Make sure the bed is empty, and stay nearby while it starts.\(new)", yes: "Print", who: "Strata", .careful) else { return }
             }
             let folder = FileManager.default.temporaryDirectory.appending(path: "strata-send-\(UUID().uuidString)")
             defer { try? FileManager.default.removeItem(at: folder) }
@@ -92,8 +92,8 @@ extension AppModel {
                 let started = try await sender.send(file, as: s.fileName, print: print) { f in Task { @MainActor [weak self] in if self?.sending != nil { self?.sending?.fraction = f } } }
                 if dialog == .export { dialog = nil }
                 if started { monitor.picked = server.id; mode = .monitor }
-                tell(!print ? "Sent to \(server.title)" : started ? "\(server.title) is printing it" : "Sent to \(server.title), but it didn't start printing. Start it there.")
-            } catch is CancellationError {} catch let e as URLError where e.code == .cancelled {} catch { tell(error.localizedDescription) }
+                tell(!print ? "Sent to \(server.title)" : started ? "\(server.title) is printing it" : "Sent to \(server.title), but it didn't start printing. Start it there.", isProblem: print && !started)
+            } catch is CancellationError {} catch let e as URLError where e.code == .cancelled {} catch { fail(error.localizedDescription) }
         }
     }
     func stopSending() { sendTask?.cancel() }

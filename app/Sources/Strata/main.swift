@@ -30,7 +30,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         do {
             try FileManager.default.createDirectory(at: Home.folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
             try model.ai.start(Home.socket.path)
-        } catch { model.tell(error.localizedDescription) }
+        } catch { model.fail(error.localizedDescription) }
         if Home.isTest { window.orderFrontRegardless() } else { window.makeKeyAndOrderFront(nil) }
         model.open(early); early = []
         // the checks start it themselves, with a server of their own
@@ -40,6 +40,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         #endif
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ a: NSApplication) -> Bool { true }
+    /// Asks first when a dialog has something that isn't saved.
+    func windowShouldClose(_ w: NSWindow) -> Bool { mayLeave() }
+    func applicationShouldTerminate(_ a: NSApplication) -> NSApplication.TerminateReply { mayLeave() ? .terminateNow : .terminateCancel }
+    private func mayLeave() -> Bool {
+        guard let model, model.hasEdits else { return true }
+        model.closeDialog(); return false
+    }
     func applicationSupportsSecureRestorableState(_ a: NSApplication) -> Bool { true }
     func applicationWillTerminate(_ n: Notification) {
         model?.ai.shutDown(); model?.slicing.cancel(); model?.tools.kept.flush()
@@ -72,7 +79,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 let list = model().tools.kept.recents
                 for r in list {
                     let i = Item(title: r.name, action: #selector(Item.go), keyEquivalent: "")
-                    i.target = i; i.toolTip = r.path; i.run = { [unowned self] in model().open(r) }
+                    i.target = i; i.toolTip = r.path; i.can = { [unowned self] in !model().isCovered }; i.run = { [unowned self] in model().open(r) }
                     menu.addItem(i)
                 }
                 if list.isEmpty { menu.addItem(NSMenuItem(title: "No Recent Files", action: nil, keyEquivalent: "")) }
@@ -86,9 +93,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         @objc func go() { run() }
         func validateMenuItem(_ i: NSMenuItem) -> Bool { if let name { title = name() }; if let on { state = on() ? .on : .off }; return can() }
     }
-    private func item(_ title: String, _ key: String = "", _ keys: NSEvent.ModifierFlags = .command, can: @escaping () -> Bool = { true }, name: (() -> String)? = nil, on: (() -> Bool)? = nil, _ run: @escaping () -> Void) -> NSMenuItem {
+    /// Nothing behind a dialog changes, so only an item that says `anytime` works while one is open.
+    private func item(_ title: String, _ key: String = "", _ keys: NSEvent.ModifierFlags = .command, anytime: Bool = false, can: @escaping () -> Bool = { true }, name: (() -> String)? = nil, on: (() -> Bool)? = nil, _ run: @escaping () -> Void) -> NSMenuItem {
         let i = Item(title: title, action: #selector(Item.go), keyEquivalent: key)
-        i.target = i; i.keyEquivalentModifierMask = keys; i.run = run; i.can = can; i.name = name; i.on = on
+        i.target = i; i.keyEquivalentModifierMask = keys; i.run = run; i.can = { [unowned self] in (anytime || !model.isCovered) && can() }; i.name = name; i.on = on
         return i
     }
 
@@ -115,11 +123,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             item("Reset Preferences and Restart…") { [unowned self] in model.askToReset(.preferences) },
             item("Erase Everything and Restart…") { [unowned self] in model.askToReset(.everything) },
         ])]
+        let services = submenu("Services", [])
+        NSApp.servicesMenu = services.submenu
         menu("Strata Slicer", [
             item("About Strata Slicer") { [unowned self] in model.dialog = .about },
             item("Check for Updates…", can: { [unowned self] in !model.updater.isBusy }) { [unowned self] in model.updater.check(byHand: true) },
-            item("Check for Updates Daily", on: { [unowned self] in model.preferences.checksUpdates }) { [unowned self] in model.preferences.checksUpdates.toggle() }, line(),
-            item("Connect an AI…") { [unowned self] in model.showsConnect = true }] + developerItems + [line(),
+            line(), item("Settings…", ",") { [unowned self] in model.dialog = .settings }, line(),
+            item("Connect an AI…") { [unowned self] in model.showsConnect = true }] + developerItems + [line(), services, line(),
             plain("Hide Strata Slicer", #selector(NSApplication.hide(_:)), "h"), plain("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]), plain("Show All", #selector(NSApplication.unhideAllApplications(_:))), line(),
             plain("Quit Strata Slicer", #selector(NSApplication.terminate(_:)), "q"),
         ])
@@ -128,15 +138,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         recent.submenu = NSMenu(title: "Open Recent"); recent.submenu!.delegate = recentMenu
         menu("File", [item("Open…", "o") { [unowned self] in model.chooseFiles() }, recent, line(),
                       item("Slice", "r", can: some) { [unowned self] in model.slice() },
-                      item("Stop Slicing", can: { [unowned self] in model.slicing.isRunning }) { [unowned self] in model.slicing.cancel() },
-                      item("Export G-code…", "e", can: { [unowned self] in model.sliceIsCurrent && !model.slicing.isRunning }) { [unowned self] in model.showExport() },
+                      item("Stop Slicing", anytime: true, can: { [unowned self] in model.slicing.isRunning }) { [unowned self] in model.slicing.cancel() },
+                      item("Save G-code…", can: { [unowned self] in model.sliceIsCurrent && !model.slicing.isRunning }) { [unowned self] in model.chooseExport() },
+                      item("Check and Export…", "e", can: { [unowned self] in model.sliceIsCurrent && !model.slicing.isRunning }) { [unowned self] in model.showExport() },
                       item("Export for Another Slicer…", can: some) { [unowned self] in model.chooseProjectExport() },
                       item("Save to SD Card", "E", [.command, .shift], can: { [unowned self] in model.sliceIsCurrent && !model.slicing.isRunning && !model.savingToCard && !model.cards.isEmpty }, name: { [unowned self] in model.cards.first.map { "Save to \($0.name)" } ?? "Save to SD Card" }) { [unowned self] in if let c = model.cards.first { model.save(to: c) } },
                       item("Connect a Printer…") { [unowned self] in model.editServer(nil) }, line(), plain("Close Window", #selector(NSWindow.performClose(_:)), "w")])
         menu("Edit", [
             // while a number is being typed, undo is about the typing
-            item("Undo", "z", can: { typing()?.undoManager?.canUndo ?? (w().undoTitle != nil) }, name: { w().undoTitle.map { "Undo \($0)" } ?? "Undo" }) { [unowned self] in if let t = typing() { t.undoManager?.undo() } else { model.undo() } },
-            item("Redo", "Z", [.command, .shift], can: { typing()?.undoManager?.canRedo ?? (w().redoTitle != nil) }, name: { w().redoTitle.map { "Redo \($0)" } ?? "Redo" }) { [unowned self] in if let t = typing() { t.undoManager?.redo() } else { model.redo() } },
+            item("Undo", "z", anytime: true, can: { [unowned self] in typing()?.undoManager?.canUndo ?? (!model.isCovered && w().undoTitle != nil) }, name: { w().undoTitle.map { "Undo \($0)" } ?? "Undo" }) { [unowned self] in if let t = typing() { t.undoManager?.undo() } else { model.undo() } },
+            item("Redo", "Z", [.command, .shift], anytime: true, can: { [unowned self] in typing()?.undoManager?.canRedo ?? (!model.isCovered && w().redoTitle != nil) }, name: { w().redoTitle.map { "Redo \($0)" } ?? "Redo" }) { [unowned self] in if let t = typing() { t.undoManager?.redo() } else { model.redo() } },
             line(), plain("Cut", #selector(NSText.cut(_:)), "x"), plain("Copy", #selector(NSText.copy(_:)), "c"), plain("Paste", #selector(NSText.paste(_:)), "v"), plain("Select All", #selector(NSResponder.selectAll(_:)), "a"),
         ])
         var actions: [NSMenuItem] = Tool.allCases.map { t in item(t.title, can: some) { [unowned self] in model.toggle(t) } } + [line()]
@@ -163,22 +174,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         ])
         menu("View", [Camera.Preset.home, .front, .left, .right, .back, .top, .bottom].enumerated().map { n, p in item("\(p.rawValue.capitalized)", "\(n)") { [unowned self] in model.show(p) } } + [
             line(), item("Zoom to Fit", "9") { [unowned self] in model.fit() }, item("Zoom to Selection", "8", can: picked) { [unowned self] in model.fit(w().scene.selection.sorted()) },
-            line(), item("Prepare or Preview", can: { [unowned self] in model.drawing != nil }) { [unowned self] in model.mode = model.mode == .prepare ? .preview : .prepare },
+            line(), item("Show Preview", can: { [unowned self] in model.drawing != nil }, name: { [unowned self] in model.mode == .prepare ? "Show Preview" : "Show Prepare" }) { [unowned self] in model.mode = model.mode == .prepare ? .preview : .prepare },
             item("Monitor", on: { [unowned self] in model.mode == .monitor }) { [unowned self] in model.mode = model.mode == .monitor ? .prepare : .monitor },
-            item("Show or Hide Settings", "\\") { [unowned self] in model.preferences.showsSettings.toggle() },
+            item("Hide Print Settings", "\\", name: { [unowned self] in model.preferences.showsSettings ? "Hide Print Settings" : "Show Print Settings" }) { [unowned self] in model.preferences.showsSettings.toggle() },
             line(), plain("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]),
         ])
         menu("AI", [
             item("Connect an AI…") { [unowned self] in model.showsConnect = true },
-            item("Stop the AI", ".", can: { [unowned self] in model.ai.isOn && !model.ai.stopped }) { [unowned self] in model.ai.stop() },
-            item("Let It Continue", can: { [unowned self] in model.ai.stopped }) { [unowned self] in model.ai.allowAgain() },
+            item("Stop the AI", ".", anytime: true, can: { [unowned self] in model.ai.isOn && !model.ai.stopped }) { [unowned self] in model.ai.stop() },
+            item("Let It Continue", anytime: true, can: { [unowned self] in model.ai.stopped }) { [unowned self] in model.ai.allowAgain() },
         ])
-        menu("Window", [plain("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"), plain("Zoom", #selector(NSWindow.performZoom(_:)))])
+        menu("Window", [plain("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"), plain("Zoom", #selector(NSWindow.performZoom(_:))), line(), plain("Bring All to Front", #selector(NSApplication.arrangeInFront(_:)))])
         NSApp.windowsMenu = bar.items.last?.submenu
         menu("Help", [
-            item("Strata Slicer Help") { NSWorkspace.shared.open(URL(string: "https://github.com/\(UpdateFeed.source)#readme")!) },
+            item("Strata Slicer Help", anytime: true) { NSWorkspace.shared.open(URL(string: "https://github.com/\(UpdateFeed.source)#readme")!) },
             item("Learn Strata") { [unowned self] in model.learn.go(0); model.dialog = .learn },
-            item("Keyboard Shortcuts", "/") { [unowned self] in model.dialog = model.dialog == .shortcuts ? nil : .shortcuts },
+            item("Keyboard Shortcuts", "/", anytime: true, can: { [unowned self] in !model.isCovered || model.dialog == .shortcuts && model.question == nil }) { [unowned self] in model.dialog = model.dialog == .shortcuts ? nil : .shortcuts },
             item("Welcome to Strata") { [unowned self] in model.startOnboarding() },
             item("Show Tips Again") { [unowned self] in model.showTipsAgain() },
             item("Report a Bug…") { [unowned self] in model.dialog = .bug }, line(),
@@ -220,12 +231,26 @@ final class MainWindow: NSWindow {
     /// The keys held at the last click. Not what the keyboard says by the time a button acts.
     static private(set) var clickKeys: NSEvent.ModifierFlags = []
     override func sendEvent(_ e: NSEvent) {
-        if e.type == .leftMouseDown { Self.clickKeys = e.modifierFlags }
+        if e.type == .leftMouseDown || e.type == .keyDown { Self.clickKeys = e.modifierFlags }
+        if e.type == .keyDown, DropdownList.shared.items != nil, !e.modifierFlags.contains(.command) { DropdownList.shared.key(e); return }
         super.sendEvent(e)
     }
 
     /// The number field that's being typed in.
     static var typing: NSTextView? { NSApp.windows.lazy.compactMap { ($0 as? MainWindow)?.firstResponder as? NSTextView }.first }
+
+    /// Ends typing, wherever it is, and uses what was typed.
+    static func stopTyping() { for w in NSApp.windows where w is MainWindow { w.makeFirstResponder(nil) } }
+    /// Keyboard navigation is on in System Settings.
+    static var tabsThrough: Bool {
+        #if CHECKS
+        if pretendTabs { return true }
+        #endif
+        return NSApp.isFullKeyboardAccessEnabled
+    }
+    #if CHECKS
+    static let pretendTabs = CommandLine.arguments.contains("--tabs")
+    #endif
 
     var scene: SceneView? {
         func find(_ v: NSView) -> SceneView? { (v as? SceneView) ?? v.subviews.lazy.compactMap(find).first }

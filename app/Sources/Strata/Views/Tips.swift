@@ -25,7 +25,7 @@ struct TipView: View {
                 IconView(.bulb, size: 14).foregroundStyle(Color.accent)
                 Text(t.text).font(.system(size: 12)).foregroundStyle(Color.fg).fixedSize(horizontal: false, vertical: true)
                 Button { model.dismissTip() } label: { IconView(.close, size: 12).foregroundStyle(Color.muted).frame(width: 18, height: 18).contentShape(Rectangle()) }
-                    .buttonStyle(.plain).focusable(false).help("Close")
+                    .buttonStyle(Reach()).buttonStyle(.plain).help("Close")
             }
             .padding(.leading, 11).padding(.trailing, 6).padding(.vertical, 6)
             .background(Capsule().fill(Color.surface).shadow(color: .black.opacity(0.1), radius: 8, y: 2))
@@ -56,7 +56,7 @@ struct WhichOne: View {
             .background(Capsule().fill(Color.accent.opacity(over || open ? 0.16 : 0.08)))
             .contentShape(Capsule())
         }
-        .buttonStyle(.plain).focusable(false).onHover { over = $0 }.help("What each choice is good for")
+        .buttonStyle(Reach()).buttonStyle(.plain).onHover { over = $0 }.help("What each choice is good for")
         .popover(isPresented: $open, arrowEdge: .trailing) { GuideView(guide: guide) }
         .accessibilityLabel("Which \(guide.title.lowercased()) should I pick?")
     }

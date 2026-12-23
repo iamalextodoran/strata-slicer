@@ -109,7 +109,7 @@ struct ScopeRow: View {
                 .background { if on { RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.surface).shadow(color: .black.opacity(0.12), radius: 1.5, y: 1) } }
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).focusable(false).accessibilityAddTraits(on ? .isSelected : [])
+        .buttonStyle(Reach()).buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
@@ -172,7 +172,7 @@ struct ProfileBar: View {
         if origin == .builtIn { return [] }
         return [.init(id: 1001, title: origin == .own ? "Delete \(name)" : "Restore the original", icon: origin == .own ? .trash : .reset, danger: origin == .own) {
             Task { if origin == .changed { model.attempt { try model.workspace.deleteMaterial(name) } }
-                else if await model.ask("Delete the filament “\(name)”? This can't be undone.", yes: "Delete", who: "Strata") { model.attempt { try model.workspace.deleteMaterial(name) } } }
+                else if await model.ask("Delete the filament “\(name)”? This can't be undone.", yes: "Delete", who: "Strata", .destructive) { model.attempt { try model.workspace.deleteMaterial(name) } } }
         }]
     }
 }
@@ -383,7 +383,7 @@ struct ExpertSettings: View {
                         }
                         .padding(.horizontal, 12).frame(height: 36).background(Color.surface).overlay(alignment: .top) { Color.line.opacity(0.7).frame(height: 1) }.contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain).focusable(false).allowsHitTesting(search.isEmpty)
+                    .buttonStyle(Reach()).buttonStyle(.plain).allowsHitTesting(search.isEmpty)
                 }
             }
         }
@@ -410,10 +410,10 @@ struct SettingRow: View {
         let printer = model.workspace.printer, limit = printer.limit(on: setting.id, value)
         HStack(spacing: 6) {
             Button { model.resetSetting(setting.id) } label: { Circle().fill(changed ? Color.accent : .clear).frame(width: 6, height: 6).frame(width: 14, height: 24).contentShape(Rectangle()) }
-                .buttonStyle(.plain).focusable(false).disabled(!changed).help(changed ? model.scopedModels.isEmpty ? "Changed. Click to put it back" : "This model's own value. Click to follow the print again" : "").accessibilityLabel(changed ? "Reset \(setting.label)" : "").accessibilityHidden(!changed)
+                .buttonStyle(Reach()).buttonStyle(.plain).disabled(!changed).help(changed ? model.scopedModels.isEmpty ? "Changed. Click to put it back" : "This model's own value. Click to follow the print again" : "").accessibilityLabel(changed ? "Reset \(setting.label)" : "").accessibilityHidden(!changed)
             VStack(alignment: .leading, spacing: 1) {
                 Text(setting.label).font(.system(size: 12)).foregroundStyle(changed ? Color.fg : .muted).lineLimit(1).truncationMode(.tail)
-                if let limit { Text("Printer limit: \(short(limit))").font(.system(size: 10)).foregroundStyle(Color.accentText).lineLimit(1) }
+                if let limit { Text("Printer limit: \(short(limit))").font(.system(size: 11)).foregroundStyle(Color.accentText).lineLimit(1) }
             }
             Spacer(minLength: 4)
             switch setting.kind {
@@ -456,7 +456,7 @@ private struct HeadChip: View {
             HStack(spacing: 5) {
                 ZStack {
                     Circle().fill(Color(filament: info.color, head: head))
-                    Text("\(head + 1)").font(.system(size: 9, weight: .bold)).foregroundStyle(Self.dark(info.color) ? .white : .black)
+                    Text("\(head + 1)").font(.system(size: 11, weight: .bold)).foregroundStyle(Self.dark(info.color) ? .white : .black)
                 }
                 .frame(width: 16, height: 16)
                 Text(material).font(.system(size: 11, weight: used ? .semibold : .regular)).foregroundStyle(used ? Color.fg : .muted).lineLimit(1)
@@ -466,7 +466,7 @@ private struct HeadChip: View {
             .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Color.line))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).focusable(false).onHover { over = $0 }
+        .buttonStyle(Reach()).buttonStyle(.plain).onHover { over = $0 }
         .help("Head \(head + 1): \(material)\(used ? ", printing" : ", not used yet")")
         .accessibilityLabel("Head \(head + 1), \(material)")
         .popover(isPresented: $open, arrowEdge: .bottom) { HeadEditor(model: model, head: head, info: info) }
@@ -496,7 +496,7 @@ private struct HeadEditor: View {
                         }
                         .font(.system(size: 12)).frame(height: 22).contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain).focusable(false)
+                    .buttonStyle(Reach()).buttonStyle(.plain)
                 }
             }
             VStack(alignment: .leading, spacing: 4) {
@@ -506,7 +506,7 @@ private struct HeadEditor: View {
                         Button { model.attempt { try w.color(c, head: head) } } label: {
                             Circle().fill(Color(filament: c, head: head)).overlay(Circle().strokeBorder(c == info.color ? Color.accent : Color.line, lineWidth: c == info.color ? 2 : 1)).frame(width: 20, height: 20)
                         }
-                        .buttonStyle(.plain).focusable(false).help(c)
+                        .buttonStyle(Reach()).buttonStyle(.plain).help(c)
                     }
                 }
             }

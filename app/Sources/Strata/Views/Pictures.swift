@@ -226,13 +226,13 @@ struct Tile<Picture: View>: View {
         Button(action: pick) {
             VStack(spacing: 2) {
                 picture.frame(width: height * aspect, height: height)
-                Text(title).font(.system(size: 10, weight: .medium)).lineLimit(1)
+                Text(title).font(.system(size: 11, weight: .medium)).lineLimit(1)
             }
             .foregroundStyle(on ? Color.accentText : .muted).frame(maxWidth: .infinity).padding(.top, 3).padding(.bottom, 6)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(on ? Color.accent.opacity(0.14) : over ? .surface2 : .clear))
             .overlay { if on { RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.accent.opacity(0.4)) } }.contentShape(Rectangle())
         }
-        .buttonStyle(.plain).focusable(false).onHover { over = $0 }.help(help).accessibilityLabel(title).accessibilityAddTraits(on ? .isSelected : [])
+        .buttonStyle(Reach()).buttonStyle(.plain).onHover { over = $0 }.help(help).accessibilityLabel(title).accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
