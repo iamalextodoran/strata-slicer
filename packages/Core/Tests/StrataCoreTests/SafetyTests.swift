@@ -62,4 +62,17 @@ struct SafetyTests {
         try w.use(printer: "Tiny"); try w.perform(.center, on: [1])
         #expect(try await Slicing(w, engine: ProcessEngine(executable: Self.engine)).start().value.warnings == [])
     }
+
+    @Test("A model on its tip says which one it is and what to do, and that works")
+    func onItsTip() async throws {
+        let file = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../../../tests/setups/cone.stl").standardizedFileURL
+        func slice(_ w: Workspace) async throws -> Sliced { try await Slicing(w, engine: ProcessEngine(executable: Self.engine)).start().value }
+        let w = try bed("Ender-3 V2", 20, 10), id = try w.add([("cone", try STL.read(file))])[0]
+        do { _ = try await slice(w); Issue.record("it sliced") }
+        catch EngineError.refused(let why) { #expect(why.hasPrefix("cone touches the bed") && why.contains("Suggest") && !why.contains("Errors") && !why.contains("\n"), "\(why)") }
+        let cut = try await w.cut(id, Cut(axis: .z, at: 2, connector: Cut.Connector.none, keep: .above)).ids
+        try w.perform(.dropToBed, on: cut); _ = try await slice(w)
+        w.undo(); while w.scene[id]?.name != "cone" || w.scene.bounds(of: [id]).size.z < 49.9 { w.undo() }
+        try w.apply(try #require(await w.suggest(goal: .balanced).first)); _ = try await slice(w)
+    }
 }

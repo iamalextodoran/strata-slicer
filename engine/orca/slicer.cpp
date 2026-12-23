@@ -93,6 +93,22 @@ uint16_t whole(double v) { return uint16_t(std::clamp(v, 0., 65535.) + 0.5); }
 
 } // namespace
 
+/// Orca's reasons, each with its object's name.
+static std::string explain(const SlicingErrors &errors, const Print &print) {
+    std::string out;
+    for (const SlicingError &e : errors.errors_) {
+        const auto objects = print.objects();
+        const auto found = std::find_if(objects.begin(), objects.end(), [&](const PrintObject *o) { return o->id().id == e.objectId(); });
+        const std::string name = found == objects.end() ? "A model" : (*found)->model_object()->name, why = e.what();
+        if (!out.empty()) out += "\n";
+        // Orca also says to turn supports on, but they don't reach under a tip that isn't steep
+        if (why.find("empty first layer") != std::string::npos)
+            out += name + " touches the bed with so little that its first layer is empty, so it can't be printed like this. Stand it on a flatter side (Suggest finds one), or cut a little off its bottom.";
+        else out += name + ": " + why;
+    }
+    return out.empty() ? "The engine couldn't slice this, and didn't say why." : out;
+}
+
 Slicer::Slicer() : m_print(std::make_unique<Print>()) {
     m_print->is_BBL_printer() = false;
     m_print->set_status_callback([this](const PrintBase::SlicingStatus &s) {
@@ -275,11 +291,14 @@ json Slicer::slice(const json &job, const Progress &progress) {
     m_progress = progress;
     progress("preparing", 0);
     prepare(job);
-    m_print->process();
-    check_canceled();
-
     GCodeProcessorResult result;
-    m_print->export_gcode(job.at("gcode"), &result, nullptr);
+    try {
+        m_print->process();
+        check_canceled();
+        m_print->export_gcode(job.at("gcode"), &result, nullptr);
+    } catch (const SlicingErrors &e) {      // what() only says "Errors"
+        throw Refused(explain(e, *m_print));
+    }
     check_canceled();
 
     const auto &moves = result.moves;
