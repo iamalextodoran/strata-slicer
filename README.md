@@ -135,8 +135,8 @@ Not sure which infill, supports or adhesion to pick? **Which one?** next to each
 
 Strata has no accounts, analytics or servers of its own. What leaves your Mac:
 
-- **Updates:** once a day it asks GitHub for a new version. GitHub sees your IP address and Strata's version. The Strata Slicer menu
-  switches it off.
+- **Updates:** once a day it asks GitHub for a new version. GitHub sees your IP address and Strata's version. **Update
+  automatically**, in About and in Settings (⌘,), switches it off.
 - **Chat:** your messages, model names, sizes, where files are saved and pictures of the bed go to Anthropic, under your own account.
 - **AI apps you connect** get the same kind of information, and pass it on as their own terms say.
 - **Printers you add** get the prints and their key, often over unencrypted http on your network.

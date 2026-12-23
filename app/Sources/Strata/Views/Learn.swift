@@ -27,7 +27,7 @@ struct LearnView: View {
         let at = model.learn, lesson = Lesson.all[at.lesson], step = lesson.steps[at.step]
         ZStack {
             Color.black.opacity(0.6).contentShape(Rectangle()).onTapGesture { model.dialog = nil }
-            Card(radius: 18) {
+            Card(radius: 24) {
                 HStack(spacing: 0) {
                     list(at)
                     Color.line.frame(width: 1)
@@ -50,7 +50,7 @@ struct LearnView: View {
                         bar(at, lesson, step)
                     }
                 }
-                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
                 .overlay(alignment: .topTrailing) { StrataButton(icon: .close, kind: .ghost, height: 26, help: "Close  Esc") { model.dialog = nil }.padding(8) }
             }
             .frame(maxWidth: 940, maxHeight: 600).padding(28)
@@ -72,7 +72,7 @@ struct LearnView: View {
                 Button { at.go(i) } label: {
                     HStack(spacing: 9) { IconView(Lesson.all[i].icon, size: 15); Text(Lesson.all[i].title).lineLimit(1); Spacer(minLength: 0) }
                         .font(.system(size: 12.5, weight: .medium)).foregroundStyle(on ? Color.accentText : .fg).padding(.horizontal, 10).frame(height: 34)
-                        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(on ? Color.accent.opacity(0.14) : .clear)).contentShape(Rectangle())
+                        .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(on ? Color.accent.opacity(0.14) : .clear)).contentShape(Rectangle())
                 }
                 .buttonStyle(Reach()).buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
             }

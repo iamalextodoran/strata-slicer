@@ -14,7 +14,7 @@ struct UpdateDialog: View {
                     let notes = UpdateLogic.shortNotes(r.notes)
                     if !notes.isEmpty {
                         ScrollView { Text((try? AttributedString(markdown: notes, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(notes)).font(.system(size: 12)).frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled).padding(10) }
-                            .frame(maxHeight: 220).fixedSize(horizontal: false, vertical: true).background(RoundedRectangle(cornerRadius: 8).fill(Color.surface2))
+                            .frame(maxHeight: 220).fixedSize(horizontal: false, vertical: true).background(RoundedRectangle(cornerRadius: 10).fill(Color.surface2))
                     }
                     Button { NSWorkspace.shared.open(r.page) } label: { HStack(spacing: 4) { Text("See it on GitHub").font(.system(size: 11, weight: .medium)); IconView(.external, size: 11) }.foregroundStyle(Color.accentText) }.buttonStyle(Reach()).buttonStyle(.plain).help("Opens in your browser")
                 }
@@ -59,15 +59,17 @@ struct AboutDialog: View {
                     StrataButton("Licenses", height: 30) { model.dialog = .licenses }
                 }
                 .padding(.top, 14)
-                if let answer = u.answer { Text(answer).font(.system(size: 12, weight: .medium)).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true).padding(.top, 12) }
+                // what it finds shows here, and a new version opens the update window instead
+                Group {
+                    if let r = u.release { StrataButton("Show \(r.version)", icon: .export, height: 30) { model.dialog = .update } }
+                    else { StrataButton(u.isBusy ? "Checking…" : "Check for updates", icon: .reset, height: 30, busy: u.isBusy) { u.check(byHand: true) }.disabled(u.isBusy) }
+                }
+                .padding(.top, 2)
+                if let answer = u.answer { Text(answer).font(.system(size: 12, weight: .medium)).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true).padding(.top, 4) }
+                StrataCheckbox(title: "Update automatically", isOn: model.preferences.checksUpdates) { model.preferences.checksUpdates = $0 }
+                    .help("Looks for a new version once a day, downloads it, and puts it in when you quit").padding(.top, 4)
             }
             .frame(maxWidth: .infinity).padding(20)
-        } footer: {
-            // what it finds shows here, and a new version opens the update window instead
-            if let r = u.release { StrataButton("Show \(r.version)", icon: .export, kind: .ghost, height: 32) { model.dialog = .update } }
-            else { StrataButton(u.isBusy ? "Checking…" : "Check for updates", icon: .reset, kind: .ghost, height: 32, busy: u.isBusy) { u.check(byHand: true) }.disabled(u.isBusy) }
-            Spacer()
-            StrataButton("Close", kind: .primary, height: 32) { model.dialog = nil }
         }
     }
 }
@@ -124,10 +126,10 @@ struct BugDialog: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text("What happened, and what did you expect?").font(.system(size: 12, weight: .medium))
                 TextEditor(text: $what).font(.system(size: 13)).scrollContentBackground(.hidden).padding(6).frame(height: 110)
-                    .background(RoundedRectangle(cornerRadius: 7).fill(Color.surface2)).overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.line))
+                    .background(RoundedRectangle(cornerRadius: 9).fill(Color.surface2)).overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Color.line))
                 Text("Strata adds this. Nothing else, no files and no paths:").font(.system(size: 12, weight: .medium)).padding(.top, 4)
                 ScrollView { Text(facts).font(.system(size: 11).monospaced()).frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled).padding(8) }
-                    .frame(height: 150).background(RoundedRectangle(cornerRadius: 7).fill(Color.surface2))
+                    .frame(height: 150).background(RoundedRectangle(cornerRadius: 9).fill(Color.surface2))
                 Text("GitHub opens with the report filled in, and it's on your clipboard too. You need a GitHub account to send it there. Without one, paste it into an email.")
                     .font(.system(size: 11)).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
             }

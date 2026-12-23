@@ -77,18 +77,18 @@ private struct Watching: View {
     var body: some View {
         let m = model.monitor, s = m.status
         HStack(alignment: .top, spacing: Floating.gap) {
-            Card(radius: 14) {
+            Card(radius: 20) {
                 ZStack {
                     if let i = m.camera { Image(nsImage: i).resizable().aspectRatio(contentMode: .fit).accessibilityLabel("The printer's camera") }
                     else { PrintingPicture(progress: s?.progress ?? 0, moving: s?.state == .printing).padding(20) }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                 .overlay(alignment: .topLeading) { if m.camera != nil, s != nil { Badge(text: "Live", color: .danger).padding(12) } }
             }
             VStack(spacing: Floating.gap) {
-                Card(radius: 12) { VStack(alignment: .leading, spacing: 12) { head; job(s, m.trouble) }.padding(14) }
-                if let s, !s.nozzles.isEmpty || s.bed != nil { Card(radius: 12) { heat(s).padding(14) } }
+                Card(radius: 16) { VStack(alignment: .leading, spacing: 12) { head; job(s, m.trouble) }.padding(14) }
+                if let s, !s.nozzles.isEmpty || s.bed != nil { Card(radius: 16) { heat(s).padding(14) } }
                 Spacer(minLength: 0)
             }
             .frame(width: 290)

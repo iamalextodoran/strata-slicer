@@ -33,7 +33,7 @@ struct Destinations: View {
             Spacer()
             buttons()
         }
-        .padding(.horizontal, 10).frame(height: 44).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.surface2))
+        .padding(.horizontal, 10).frame(height: 44).background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.surface2))
     }
 }
 
@@ -57,7 +57,7 @@ struct ServerDialog: View {
                 if draft.kind == .prusaLink { field("User name") { TextBox(label: "User name", text: draft.user, live: { draft.user = $0; test = .none }) } }
                 field(draft.kind.secret) {
                     SecureField(hasSecret ? "Saved. Type to change it" : draft.kind == .moonraker ? "If it asks for one" : "", text: $secret).textFieldStyle(.plain).font(.system(size: 12)).padding(.horizontal, 9).frame(height: 30)
-                        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.surface2)).overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Color.line))
+                        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.surface2)).overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Color.line))
                         .accessibilityLabel(draft.kind.secret).onChange(of: secret) { test = .none }.onSubmit(save)
                 }
                 Text("\(draft.kind.hint) It stays in this Mac's Keychain.").font(.system(size: 11)).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)

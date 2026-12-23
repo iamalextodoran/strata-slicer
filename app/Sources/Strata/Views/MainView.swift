@@ -78,7 +78,7 @@ struct MainView: View {
                 .padding(.bottom, narrow && preview ? Floating.aboveViews : Floating.gap).padding(.leading, narrow ? Floating.gap : Floating.pastViews).padding(.trailing, Floating.pastSide)
             if let l = model.dragLabel {
                 Text(l.text).font(.system(size: 12, weight: .semibold)).monospacedDigit().foregroundStyle(.white).padding(.horizontal, 8).frame(height: 24)
-                    .background(RoundedRectangle(cornerRadius: 6).fill(Color.black.opacity(0.78))).fixedSize()
+                    .background(RoundedRectangle(cornerRadius: 8).fill(Color.black.opacity(0.78))).fixedSize()
                     .position(x: l.at.x, y: max(16, l.at.y - 30)).allowsHitTesting(false)
             }
         }
@@ -227,7 +227,7 @@ struct ObjectsPanel: View {
                     }
                 }
                 .font(.system(size: 12, weight: on ? .semibold : .regular)).padding(.horizontal, 8).frame(height: 30)
-                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(on ? Color.accent.opacity(0.14) : over ? .surface2 : .clear)).contentShape(Rectangle())
+                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(on ? Color.accent.opacity(0.14) : over ? .surface2 : .clear)).contentShape(Rectangle())
             }
             .buttonStyle(Reach()).buttonStyle(.plain)
             .onHover { over = $0 }.help("\(item.name)\n\(short(item.size.x)) × \(short(item.size.y)) × \(short(item.size.z)) mm\nDouble-click to rename").accessibilityAddTraits(on ? .isSelected : [])
@@ -247,15 +247,15 @@ private struct NameField: View {
                       commit: { name in model.attempt { try model.workspace.rename(model: item.id, to: name) } }, takesFocus: true)
         }
         .padding(.horizontal, 8).frame(height: 30)
-        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.surface))
-        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Color.accent))
+        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.surface))
+        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Color.accent))
     }
 }
 
 struct ViewButtons: View {
     let model: AppModel
     var body: some View {
-        Card(radius: 10) {
+        Card(radius: 13) {
             HStack(spacing: 1) {
                 ForEach([Camera.Preset.home, .front, .left, .right, .back, .top], id: \.self) { p in
                     Button { model.show(p) } label: { CubeIcon(side: p).frame(width: 17, height: 17) }
@@ -290,7 +290,7 @@ struct CubeIcon: View {
 struct EmptyHint: View {
     let model: AppModel
     var body: some View {
-        Card(radius: 16) {
+        Card(radius: 22) {
             VStack(spacing: 10) {
                 Logo().frame(width: 44, height: 44)
                 Text("Drop a model here").font(.system(size: 17, weight: .semibold))
@@ -336,8 +336,8 @@ struct EmptyHint: View {
 
 struct DropHint: View {
     var body: some View {
-        RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.accent, style: StrokeStyle(lineWidth: 2.5, dash: [9, 7]))
-            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.accent.opacity(0.08))).padding(10).allowsHitTesting(false)
+        RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color.accent, style: StrokeStyle(lineWidth: 2.5, dash: [9, 7]))
+            .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color.accent.opacity(0.08))).padding(10).allowsHitTesting(false)
     }
 }
 
@@ -392,7 +392,7 @@ struct Toast: View {
     let model: AppModel
     var body: some View {
         if let m = model.message {
-            Card(radius: 14) {
+            Card(radius: 20) {
                 HStack(spacing: 10) {
                     IconView(m.isProblem ? .warning : .info).foregroundStyle(m.isProblem ? Color.danger : .accent)
                     Text(m.text).font(.system(size: 12)).lineLimit(6).textSelection(.enabled)

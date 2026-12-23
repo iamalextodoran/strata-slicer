@@ -9,7 +9,7 @@ extension EnvironmentValues {
 /// Goes before a button's looks. With Keyboard navigation on in System Settings, Tab gets to the button and Space presses it,
 /// like in any Mac app. Clicks don't move the keyboard there.
 struct Reach: PrimitiveButtonStyle {
-    var radius: CGFloat = 7
+    var radius: CGFloat = 10
     func makeBody(configuration c: Configuration) -> some View { Reachable(c: c, radius: radius) }
 
     private struct Reachable: View {

@@ -65,8 +65,8 @@ struct ChatPanel: View {
                 .font(.system(size: 12)).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
             SecureField("sk-ant-…", text: $keyDraft)
                 .textFieldStyle(.plain).font(.system(size: 12, design: .monospaced)).padding(.horizontal, 8).frame(height: 30)
-                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.surface2))
-                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Color.line))
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.surface2))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.line))
                 .accessibilityLabel("API key").onSubmit(saveKey)
             if let p = keyProblem { Text(p).font(.system(size: 12)).foregroundStyle(Color.danger) }
             HStack(spacing: 8) {
@@ -109,8 +109,8 @@ struct ChatPanel: View {
         HStack(alignment: .bottom, spacing: 8) {
             TextField("Ask Claude", text: $draft, axis: .vertical)
                 .textFieldStyle(.plain).lineLimit(1...6).focused($typing).padding(.horizontal, 8).padding(.vertical, 7)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.surface2))
-                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(typing ? Color.accent : Color.line))
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.surface2))
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(typing ? Color.accent : Color.line))
                 .onSubmit(send).accessibilityLabel("Message to Claude")
             if chat.busy {
                 StrataButton(icon: .stop, kind: .secondary, help: "Stop") { chat.stop() }
@@ -133,7 +133,7 @@ struct ChatLineView: View {
     var body: some View {
         switch line.kind {
         case .you:
-            HStack { Spacer(minLength: 40); Text(line.text).padding(.horizontal, 10).padding(.vertical, 7).background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.accent.opacity(0.14))) }
+            HStack { Spacer(minLength: 40); Text(line.text).padding(.horizontal, 10).padding(.vertical, 7).background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Color.accent.opacity(0.14))) }
         case .claude:
             Text(LocalizedStringKey(line.text)).fixedSize(horizontal: false, vertical: true)
         case .tool(let failed):

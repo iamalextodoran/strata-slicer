@@ -12,11 +12,11 @@ struct DialogFrame<C: View, F: View>: View {
     var body: some View {
         ZStack {
             Color.black.opacity(0.35).contentShape(Rectangle()).onTapGesture(perform: close)
-            Card(radius: 14) {
+            Card(radius: 20) {
                 VStack(spacing: 0) {
                     CardHeader(icon: icon, title: title, close: close)
                     content
-                    HStack(spacing: 8) { footer }.padding(12).overlay(alignment: .top) { Color.line.frame(height: 1) }
+                    if F.self != EmptyView.self { HStack(spacing: 8) { footer }.padding(12).overlay(alignment: .top) { Color.line.frame(height: 1) } }
                 }
             }
             .frame(width: width).fixedSize(horizontal: false, vertical: true).padding(.vertical, 24)
@@ -24,6 +24,13 @@ struct DialogFrame<C: View, F: View>: View {
         }
         .transition(.opacity)
         .onAppear { DialogKeys.shared.confirm = confirm; DialogKeys.shared.isChanged = isChanged }
+    }
+}
+
+/// One that only shows something: the X closes it.
+extension DialogFrame where F == EmptyView {
+    init(icon: Icon, title: String, width: CGFloat, close: @escaping () -> Void, confirm: (() -> Void)?, @ViewBuilder content: () -> C) {
+        self.init(icon: icon, title: title, width: width, close: close, confirm: confirm, content: content, footer: { EmptyView() })
     }
 }
 
@@ -61,7 +68,7 @@ struct QuestionDialog: View {
         let (title, rest) = q.parts
         ZStack {
             Color.black.opacity(0.35).contentShape(Rectangle()).onTapGesture {}
-            Card(radius: 14) {
+            Card(radius: 20) {
                 VStack(alignment: .leading, spacing: 16) {
                     HStack(alignment: .top, spacing: 12) {
                         IconView(q.fromAI ? .ai : q.weight == .destructive ? .warning : .help, size: 22).foregroundStyle(q.weight == .destructive && !q.fromAI ? Color.danger : .accent)
@@ -98,7 +105,7 @@ struct ExportDialog: View {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .top, spacing: 16) {
                     VStack(spacing: 6) {
-                        ZStack { RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color(hex: 0x1C1C1E)); if let picture { Image(decorative: picture, scale: 2).resizable().clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous)) } }.frame(width: 168, height: 168)
+                        ZStack { RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Color(hex: 0x1C1C1E)); if let picture { Image(decorative: picture, scale: 2).resizable().clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous)) } }.frame(width: 168, height: 168)
                         Text("On the printer's screen").font(.system(size: 11)).foregroundStyle(Color.muted)
                     }
                     VStack(alignment: .leading, spacing: 0) {
@@ -146,7 +153,7 @@ struct PriceFields: View {
             number("Electricity", prices.electricity, "/kWh", 0...1000) { v in { $0.electricity = v } }
             number("Printer uses", prices.watts, "W", 0...10000) { v in { $0.watts = v } }
         }
-        .padding(12).background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.surface2))
+        .padding(12).background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Color.surface2))
     }
     private func set(_ f: (inout Prices) -> Void) { var p = prices; f(&p); change(p) }
     private func number(_ title: String, _ value: Double, _ unit: String, _ range: ClosedRange<Double>, _ f: @escaping (Double) -> (inout Prices) -> Void) -> some View {
@@ -240,7 +247,7 @@ struct PrinterDialog: View {
             t.font = .monospacedSystemFont(ofSize: 11.5, weight: .regular); t.textColor = NSColor(Color.fg); t.backgroundColor = NSColor(Color.surface2); t.textContainerInset = NSSize(width: 6, height: 8)
             t.isAutomaticQuoteSubstitutionEnabled = false; t.isAutomaticDashSubstitutionEnabled = false; t.isAutomaticTextReplacementEnabled = false; t.isAutomaticSpellingCorrectionEnabled = false; t.isContinuousSpellCheckingEnabled = false; t.allowsUndo = true
             t.string = lines.joined(separator: "\n"); t.delegate = context.coordinator; t.setAccessibilityLabel("G-code")
-            s.drawsBackground = false; s.borderType = .noBorder; s.wantsLayer = true; s.layer?.cornerRadius = 8
+            s.drawsBackground = false; s.borderType = .noBorder; s.wantsLayer = true; s.layer?.cornerRadius = 10; s.layer?.cornerCurve = .continuous
             return s
         }
         func updateNSView(_ s: NSScrollView, context: Context) {

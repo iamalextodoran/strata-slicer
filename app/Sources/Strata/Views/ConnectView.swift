@@ -15,7 +15,7 @@ struct ConnectView: View {
     var body: some View {
         ZStack {
             Button { model.showsConnect = false } label: { Color.black.opacity(0.35).contentShape(Rectangle()) }.buttonStyle(.plain).focusable(false).accessibilityLabel("Close")
-            Card(radius: 16) {
+            Card(radius: 22) {
                 VStack(spacing: 0) {
                     HStack(spacing: 10) {
                         IconView(.ai, size: 18).foregroundStyle(Color.accent)
@@ -46,7 +46,7 @@ struct ConnectView: View {
             Text("They can open models, change them and the print settings, slice, look at the bed, and save new files and profiles. Strata asks you before they replace a file or change a saved profile, filament or printer. They can't send anything to a printer. You can stop them at any time. ⌘Z takes back changes to the bed and the settings, not saved files or profiles.")
                 .font(.system(size: 12)).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
         }
-        .padding(12).background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.surface2))
+        .padding(12).background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Color.surface2))
     }
 
     private var setup: some View {
@@ -61,7 +61,7 @@ struct ConnectView: View {
                 }
             }
             .padding(10).frame(minHeight: 146, alignment: .top)                  // the tabs stay under the pointer
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.surface2)).overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.line))
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.surface2)).overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.line))
         }
     }
 

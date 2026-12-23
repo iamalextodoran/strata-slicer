@@ -74,7 +74,7 @@ private struct Spinner: View {
 
 /// Something that floats above the 3D view.
 struct Card<Content: View>: View {
-    var radius: CGFloat = 12
+    var radius: CGFloat = 16
     @ViewBuilder var content: Content
     var body: some View {
         content.background(RoundedRectangle(cornerRadius: radius, style: .continuous).fill(Color.surface).shadow(color: .black.opacity(0.16), radius: 12, y: 6))
@@ -109,9 +109,9 @@ struct NumberField: View {
             if !unit.isEmpty { Text(unit).foregroundStyle(Color.muted).font(.system(size: 11)).allowsHitTesting(false).fixedSize() }
         }
         .font(.system(size: 12)).foregroundStyle(Color.fg).padding(.horizontal, 8).frame(height: 28)
-        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.surface))
-        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(editing ? Color.accent : over ? Color.muted.opacity(0.5) : Color.line))
-        .overlay { if editing { RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(Color.accent.opacity(0.2), lineWidth: 3).padding(-2) } }
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.surface))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(editing ? Color.accent : over ? Color.muted.opacity(0.5) : Color.line))
+        .overlay { if editing { RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Color.accent.opacity(0.2), lineWidth: 3).padding(-2) } }
         .onHover { over = $0 }
     }
 }
@@ -196,8 +196,8 @@ struct TextBox: View {
             if live != nil, icon == .search, !text.isEmpty { Button { live?("") } label: { IconView(.close, size: 12).foregroundStyle(Color.muted).contentShape(Rectangle()) }.buttonStyle(Reach()).buttonStyle(.plain).help("Clear") }
         }
         .padding(.horizontal, 9).frame(height: height)
-        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(editing ? Color.surface : .surface2))
-        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(editing ? Color.accent : Color.line))
+        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(editing ? Color.surface : .surface2))
+        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(editing ? Color.accent : Color.line))
     }
 }
 
@@ -237,7 +237,7 @@ struct DropdownLayer: View {
                 let y = below ? list.frame.maxY + 4 : max(12, list.frame.minY - 4 - height)
                 ZStack(alignment: .topLeading) {
                     Color.black.opacity(0.001).onTapGesture { list.close() }
-                    Card(radius: 10) {
+                    Card(radius: 13) {
                         ScrollViewReader { r in
                             ScrollView { VStack(spacing: 0) { ForEach(items) { i in if i.line { Color.line.frame(height: 1).padding(.vertical, 4) }; Row(item: i).id(i.id) } }.padding(4) }.scrollIndicators(.automatic)
                                 .onChange(of: list.current) { if let c = list.current { r.scrollTo(c) } }
@@ -264,7 +264,7 @@ struct DropdownLayer: View {
                     if item.picked { IconView(.check, size: 13).foregroundStyle(Color.accentText) }
                 }
                 .padding(.horizontal, 8).frame(height: item.detail == nil ? 30 : 42)
-                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(over || DropdownList.shared.current == item.id ? Color.surface2 : .clear)).contentShape(Rectangle())
+                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(over || DropdownList.shared.current == item.id ? Color.surface2 : .clear)).contentShape(Rectangle())
             }
             .buttonStyle(.plain).focusable(false).onHover { over = $0 }.accessibilityAddTraits(item.picked ? .isSelected : [])
         }
@@ -281,8 +281,8 @@ struct Dropdown<L: View>: View {
         Button { DropdownList.shared.show(items(), under: frame) } label: {
             HStack(spacing: 6) { content; Spacer(minLength: 2); IconView(.down, size: 12).foregroundStyle(Color.muted) }
                 .font(.system(size: 12)).padding(.leading, 9).padding(.trailing, 7).frame(height: height)
-                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(over ? Color.surface2 : .surface))
-                .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Color.line)).contentShape(Rectangle())
+                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(over ? Color.surface2 : .surface))
+                .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Color.line)).contentShape(Rectangle())
         }
         .buttonStyle(Reach()).buttonStyle(.plain).onHover { over = $0 }.accessibilityLabel(label)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
@@ -350,6 +350,23 @@ struct StrataSwitch: View {
     }
 }
 
+/// A small box to tick, with its words. Clicking the words works too.
+struct StrataCheckbox: View {
+    var title: String, isOn: Bool, change: (Bool) -> Void
+    var body: some View {
+        Button { change(!isOn) } label: {
+            HStack(spacing: 7) {
+                RoundedRectangle(cornerRadius: 5, style: .continuous).fill(isOn ? Color.accentFill : .surface)
+                    .overlay { if isOn { IconView(.check, size: 12).foregroundStyle(.white) } else { RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Color.track, lineWidth: 1.5) } }
+                    .frame(width: 16, height: 16)
+                Text(title).font(.system(size: 12))
+            }
+            .padding(.horizontal, 6).frame(height: 24).contentShape(Rectangle())
+        }
+        .buttonStyle(Reach()).buttonStyle(.plain).accessibilityLabel(title).accessibilityValue(isOn ? "On" : "Off").accessibilityAddTraits(.isToggle)
+    }
+}
+
 /// One of a few choices, side by side.
 struct Segments<T: Hashable>: View {
     var all: [(T, String)], picked: T, wide = false, small = false, pick: (T) -> Void
@@ -358,12 +375,12 @@ struct Segments<T: Hashable>: View {
             ForEach(all, id: \.0) { value, title in
                 Button { pick(value) } label: {
                     Text(title).font(.system(size: small ? 11 : 12, weight: .medium)).monospacedDigit().lineLimit(1).foregroundStyle(value == picked ? Color.accentText : .fg).padding(.horizontal, wide ? 2 : 10).frame(maxWidth: wide ? .infinity : nil).frame(height: 24)
-                        .background { if value == picked { RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.surface).shadow(color: .black.opacity(0.12), radius: 1.5, y: 1) } }
+                        .background { if value == picked { RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.surface).shadow(color: .black.opacity(0.12), radius: 1.5, y: 1) } }
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(Reach()).buttonStyle(.plain).accessibilityAddTraits(value == picked ? .isSelected : [])
             }
         }
-        .padding(2).background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.surface2))
+        .padding(2).background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(Color.surface2))
     }
 }

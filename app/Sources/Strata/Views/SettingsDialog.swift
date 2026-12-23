@@ -9,7 +9,7 @@ struct SettingsDialog: View {
         DialogFrame(icon: .edit, title: "Strata Slicer settings", width: 500, close: { model.closeDialog() }, confirm: { model.dialog = nil }) {
             VStack(alignment: .leading, spacing: 16) {
                 row("Appearance") { Segments(all: [(Preferences.Theme.auto, "Like macOS"), (.light, "Light"), (.dark, "Dark")], picked: p.theme) { model.preferences.theme = $0 } }
-                row("Check for updates every day", "Asks GitHub for the newest version.") { StrataSwitch(label: "Check for updates every day", isOn: p.checksUpdates) { model.preferences.checksUpdates = $0 } }
+                row("Update automatically", "Looks once a day, and updates when you quit.") { StrataSwitch(label: "Update automatically", isOn: p.checksUpdates) { model.preferences.checksUpdates = $0 } }
                 row("Tips", "Short hints, each shown once.") { StrataButton("Show again") { model.dialog = nil; model.showTipsAgain() } }
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Prices").font(.system(size: 13, weight: .medium)).accessibilityAddTraits(.isHeader)

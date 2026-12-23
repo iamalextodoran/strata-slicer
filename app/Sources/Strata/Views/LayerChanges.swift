@@ -72,7 +72,7 @@ private struct RangeBlock: View {
                 }
             }
         }
-        .padding(8).background(RoundedRectangle(cornerRadius: 8).fill(Color.surface2))
+        .padding(8).background(RoundedRectangle(cornerRadius: 10).fill(Color.surface2))
     }
     @ViewBuilder private func field(_ s: Setting, _ v: SettingValue) -> some View {
         switch (s.kind, v) {

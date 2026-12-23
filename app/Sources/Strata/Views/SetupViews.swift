@@ -67,8 +67,8 @@ struct SetupCard: View {
             if s.fits { StrataButton("Use this", icon: .check, kind: best ? .primary : .secondary, height: 28, help: "Turns the models and changes the settings. ⌘Z takes it back.") { model.use(s.id) }.wide() }
         }
         .padding(10)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(over ? Color.surface2 : .surface))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(best ? Color.accent.opacity(0.6) : .line, lineWidth: 1))
+        .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(over ? Color.surface2 : .surface))
+        .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(best ? Color.accent.opacity(0.6) : .line, lineWidth: 1))
         .onHover { over = $0 }
         .accessibilityElement(children: .contain).accessibilityLabel("Setup \(s.id): \(s.title)")
     }

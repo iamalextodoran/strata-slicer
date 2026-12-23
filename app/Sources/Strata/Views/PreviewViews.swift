@@ -72,7 +72,7 @@ extension EnvironmentValues {
     /// The side where a button touches another one in its group.
     @Entry var joinedEdge: HorizontalEdge?
     /// Buttons in something rounder than a card follow its corners: its radius less the space around the button.
-    @Entry var buttonRadius: CGFloat = 8
+    @Entry var buttonRadius: CGFloat = 10
 }
 
 /// Saves to the card that's in the Mac, or to disk without one. The arrow has the other places.
@@ -184,7 +184,7 @@ struct Legend: View {
                     if over || !on { IconView(on ? .eye : .eyeOff, size: 13).foregroundStyle(Color.muted) }
                 }
                 .font(.system(size: 12)).padding(.horizontal, 8).frame(height: 25)
-                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(over ? Color.surface2 : .clear)).contentShape(Rectangle())
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(over ? Color.surface2 : .clear)).contentShape(Rectangle())
             }
             .buttonStyle(Reach()).buttonStyle(.plain).onHover { over = $0 }.accessibilityAddTraits(on ? .isSelected : [])
         }
@@ -277,7 +277,7 @@ struct MoveBar: View {
     var body: some View {
         if let d = model.drawing {
             let count = d.layers[min(model.layers.upperBound, d.layers.count - 1)].pointCount, n = model.points ?? count
-            Card(radius: 10) {
+            Card(radius: 13) {
                 HStack(spacing: 10) {
                     Button { model.togglePlay() } label: { IconView(model.playing ? .pause : .play, size: 14).foregroundStyle(model.timeline == nil ? Color.muted : .accent).frame(width: 22, height: 22).contentShape(Rectangle()) }
                         .buttonStyle(Reach()).buttonStyle(.plain).disabled(model.timeline == nil).help(model.playing ? "Pause  P" : "Play the print  P").accessibilityLabel(model.playing ? "Pause" : "Play the print")

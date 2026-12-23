@@ -99,14 +99,14 @@ struct ScopeRow: View {
                 .disabled(!can).opacity(can ? 1 : 0.5)
                 .help(can ? "Changes go to \(model.selectionName) alone" : model.mode == .preview ? "In Prepare, a model can have its own settings" : "Select a model to give it its own settings")
         }
-        .padding(2).background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.surface2))
+        .padding(2).background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(Color.surface2))
         .accessibilityElement(children: .contain).accessibilityLabel("Settings for")
     }
     private func half(_ title: String, _ icon: Icon, on: Bool, pick: @escaping () -> Void) -> some View {
         Button(action: pick) {
             HStack(spacing: 6) { IconView(icon, size: 13); Text(title).font(.system(size: 12, weight: .medium)).lineLimit(1).truncationMode(.middle) }
                 .foregroundStyle(on ? Color.accentText : .fg).padding(.horizontal, 8).frame(maxWidth: .infinity).frame(height: 26)
-                .background { if on { RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.surface).shadow(color: .black.opacity(0.12), radius: 1.5, y: 1) } }
+                .background { if on { RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.surface).shadow(color: .black.opacity(0.12), radius: 1.5, y: 1) } }
                 .contentShape(Rectangle())
         }
         .buttonStyle(Reach()).buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
@@ -134,7 +134,7 @@ private struct ModelBar: View {
             StrataButton(icon: .reset, kind: .ghost, height: 28, help: "Follow the whole print again") { model.resetModelSettings() }.disabled(own == 0)
         }
         .padding(.leading, 10).padding(.trailing, 6).frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.accent.opacity(0.1)))
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.accent.opacity(0.1)))
     }
 }
 
@@ -462,8 +462,8 @@ private struct HeadChip: View {
                 Text(material).font(.system(size: 11, weight: used ? .semibold : .regular)).foregroundStyle(used ? Color.fg : .muted).lineLimit(1)
             }
             .padding(.horizontal, 6).frame(maxWidth: .infinity, minHeight: 26, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(over || open ? Color.surface2 : .surface))
-            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Color.line))
+            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(over || open ? Color.surface2 : .surface))
+            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Color.line))
             .contentShape(Rectangle())
         }
         .buttonStyle(Reach()).buttonStyle(.plain).onHover { over = $0 }

@@ -180,8 +180,8 @@ private struct OnboardingCard: View {
             footer
         }
         .padding(24)
-        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.surface).shadow(color: .black.opacity(0.25), radius: 30, y: 12))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.line))
+        .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color.surface).shadow(color: .black.opacity(0.25), radius: 30, y: 12))
+        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color.line))
         .accessibilityElement(children: .contain).accessibilityLabel("Welcome")
     }
 
@@ -251,7 +251,7 @@ private struct WelcomeStep: View {
                 row(.ai, "AI apps on this Mac can drive it, within limits they can't change")
             }
             .padding(14).frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.surface2))
+            .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Color.surface2))
         }
         .frame(maxWidth: .infinity)
     }
@@ -351,8 +351,8 @@ private struct PrinterCard: View {
                 Spacer(minLength: 0)
             }
             .padding(8).frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(picked ? Color.accent.opacity(0.1) : over ? Color.surface2 : .surface))
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(picked ? Color.accent : .line, lineWidth: picked ? 1.5 : 1))
+            .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(picked ? Color.accent.opacity(0.1) : over ? Color.surface2 : .surface))
+            .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(picked ? Color.accent : .line, lineWidth: picked ? 1.5 : 1))
             .contentShape(Rectangle())
         }
         .buttonStyle(Reach()).buttonStyle(.plain).onHover { over = $0 }
@@ -399,8 +399,8 @@ private struct OtherCard: View {
                 Spacer(minLength: 0)
             }
             .padding(8).frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(open ? Color.surface2 : over ? Color.surface2 : .surface))
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.line, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+            .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(open ? Color.surface2 : over ? Color.surface2 : .surface))
+            .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(Color.line, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
             .contentShape(Rectangle())
         }
         .buttonStyle(Reach()).buttonStyle(.plain).onHover { over = $0 }.accessibilityLabel("Another printer")
@@ -434,7 +434,7 @@ private struct OtherPrinter: View {
             StrataButton("Add this printer", icon: .add, kind: .primary, height: 30) { add(base) }.wide()
         }
         .padding(12)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.surface2))
+        .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Color.surface2))
     }
     private func size(_ label: String, _ text: String, _ unit: String = "mm", _ set: @escaping (String) -> Void) -> some View {
         VStack(alignment: .leading, spacing: 3) {
@@ -492,8 +492,8 @@ private struct Chip: View {
                 Text(detail).font(.system(size: 11)).foregroundStyle(Color.muted).monospacedDigit()
             }
             .padding(.horizontal, 10).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(picked ? Color.accent.opacity(0.1) : over ? Color.surface2 : .surface))
-            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(picked ? Color.accent : .line, lineWidth: picked ? 1.5 : 1))
+            .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(picked ? Color.accent.opacity(0.1) : over ? Color.surface2 : .surface))
+            .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(picked ? Color.accent : .line, lineWidth: picked ? 1.5 : 1))
             .contentShape(Rectangle())
         }
         .buttonStyle(Reach()).buttonStyle(.plain).onHover { over = $0 }.accessibilityLabel(title).accessibilityAddTraits(picked ? .isSelected : [])
@@ -561,7 +561,7 @@ private struct AIStep: View {
                 }
             }
             .padding(12).frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.surface2))
+            .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Color.surface2))
         }
     }
 }
@@ -573,7 +573,7 @@ private struct Option: View {
         Button(action: pick) {
             HStack(alignment: .top, spacing: 12) {
                 IconView(icon, size: 18).foregroundStyle(picked ? Color.accentText : .muted).frame(width: 34, height: 34)
-                    .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(picked ? Color.accent.opacity(0.14) : Color.surface2))
+                    .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(picked ? Color.accent.opacity(0.14) : Color.surface2))
                 VStack(alignment: .leading, spacing: 3) {
                     Text(title).font(.system(size: 12.5, weight: .semibold))
                     Text(detail).font(.system(size: 11.5)).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
@@ -582,8 +582,8 @@ private struct Option: View {
                 Circle().strokeBorder(picked ? Color.accent : .line, lineWidth: picked ? 5 : 1.5).frame(width: 16, height: 16).padding(.top, 2)
             }
             .padding(12)
-            .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(over ? Color.surface2.opacity(0.6) : .surface))
-            .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(picked ? Color.accent : .line, lineWidth: picked ? 1.5 : 1))
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(over ? Color.surface2.opacity(0.6) : .surface))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(picked ? Color.accent : .line, lineWidth: picked ? 1.5 : 1))
             .contentShape(Rectangle())
         }
         .buttonStyle(Reach()).buttonStyle(.plain).onHover { over = $0 }.accessibilityLabel(title).accessibilityAddTraits(picked ? .isSelected : [])
@@ -610,7 +610,7 @@ private struct DoneStep: View {
                 GridRow { key("Prepare or Preview", "Tab"); key("Search settings", "/") }
             }
             .padding(14).frame(maxWidth: .infinity)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.surface2))
+            .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Color.surface2))
             Text("See this again from Help > Welcome to Strata.").font(.system(size: 11)).foregroundStyle(Color.muted)
         }
         .frame(maxWidth: .infinity)
@@ -693,8 +693,8 @@ private struct Callout: View {
             .padding(.top, 4)
         }
         .padding(16)
-        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.surface).shadow(color: .black.opacity(0.25), radius: 24, y: 10))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.line))
+        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color.surface).shadow(color: .black.opacity(0.25), radius: 24, y: 10))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Color.line))
         .id(spot).transition(.opacity)
         .accessibilityElement(children: .contain).accessibilityLabel("Tour: \(title)")
     }

@@ -35,7 +35,7 @@ struct CalibrationDialog: View {
                             ForEach(last.values, id: \.self) { v in
                                 Button { picked = v } label: {
                                     Text(Calibration.label(v)).font(.system(size: 13, weight: .semibold)).monospacedDigit().foregroundStyle(picked == v ? Color.white : .fg).frame(maxWidth: .infinity).frame(height: 32)
-                                        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(picked == v ? Color.accent : .surface2)).contentShape(Rectangle())
+                                        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(picked == v ? Color.accent : .surface2)).contentShape(Rectangle())
                                 }
                                 .buttonStyle(Reach()).buttonStyle(.plain).accessibilityLabel(kind.amount(v)).accessibilityAddTraits(picked == v ? .isSelected : [])
                             }

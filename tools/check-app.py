@@ -169,8 +169,10 @@ def guidelines():
     for d, least in (('about', 6), ('printer', 19), ('settings', 9)):
         a(f'dialog {d}', 'wait 300'); r = round(24); check(f'and stays in the open dialog: {d}', len(set(r)) >= least and not set(r) & {'SceneView', 'Infill', '144 100'}, r)
     a('back'); a.picture('focus'); a('dialog about', 'wait 300')
-    while a('next') != '781 593': pass
-    a('space down', 'space up', 'wait 300'); check('Space presses the button', here(a) == 'none', a('dialog')); a.quit()
+    def press(at): return any(a('next') == at for _ in range(12)) and a('space down', 'space up', 'wait 1200')
+    updates = lambda: json.load(open(a.home + '/preferences.json')).get('checksUpdates', True)
+    press('640 597'); off = updates(); press('640 597'); check('About switches automatic updates off and on, with Space', off is False and updates() is True and here(a) == 'about', (off, updates()))
+    press('802 209'); check('and Space on the X closes it', here(a) == 'none', a('dialog')); a.quit()
     for theme in ('light', 'dark'): a = App(theme=theme, args=['--contrast'], showsSettings=True, expert=True); a('size 1280 820', f'open {model}'); a.picture(f'contrast-{theme}'); a.quit()
 
 
