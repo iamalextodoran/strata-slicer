@@ -46,6 +46,7 @@ public struct Library: Sendable {
         for var p in read("printers") as [Printer] {
             // saved before there was pressure advance: as the built-in one it is, or was copied from, has it
             if p.advanceGcode == nil { p.advanceGcode = (l.original.printers.first { same($0.name, p.name) } ?? l.original.printers.first { $0.startGcode == p.startGcode })?.advanceGcode ?? "M900 K{advance}" }
+            p.bringUpToDate(from: l.original.printers.first { same($0.name, p.name) })
             l.put(p)
         }
         for m in read("materials") as [Material] { l.put(m) }

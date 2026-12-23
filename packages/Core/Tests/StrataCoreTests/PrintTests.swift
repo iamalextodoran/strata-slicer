@@ -156,13 +156,60 @@ struct SlicingTests {
     func check() throws {
         var p = try Library.builtIn().printer("Ender-3 V2")
         func report(_ code: String) throws -> GCodeCheck.Report { let f = try temporary("x.gcode"); try Data(code.utf8).write(to: f); return try GCodeCheck.scan(f, p) }
-        #expect(try report("G28\nG1 X10 Y10 Z0.2 F3000 ; X900\nM104 S210\nM140 S60\nG91\nG1 Z10\nG90\nG1 X0 Y220") == .init())
-        #expect(try report("m109 s261\r\n").dangers.count == 1 && report("M104 T0 S300.5").dangers.count == 1 && report("M190 R101").dangers.count == 1)
-        #expect(try report("G1 X-5").warnings == ["The nozzle would go left of the bed, to x -5 mm."] && report("G0X221").warnings.count == 1)
-        #expect(try report("G1 Z175\nG91\nG1 Z10").warnings == ["The nozzle would go up to 185 mm. The printer stops at 180 mm."])
+        #expect(try report("G28\nG1 X10 Y10 Z0.2 F3000 ; X900\nM104 S210\nM140 S60\nG91\nG1 Z10\nG90\nG1 X0 Y220\nM104 S0\nM140 S0") == .init())
+        let off = "\nM104 S0\nM140 S0"
+        for hot in ["m109 s261\r\n", "M104 T0 S300.5", "M190 R101", "M109 S 400", "N10 M109 S400", "M303 E0 S400", "START_PRINT EXTRUDER_TEMP=400 BED_TEMP=60", "START_PRINT EXTRUDER_TEMP=200 BED_TEMP=150",
+                    "SET_HEATER_TEMPERATURE HEATER=extruder TARGET=400", "SET_HEATER_TEMPERATURE HEATER=heater_bed TARGET=130"] {
+            #expect(try report(hot + off + "\nTURN_OFF_HEATERS").dangers.count == 1, "\(hot)")
+        }
+        #expect(try report("G28\nG1 X-5").warnings == ["The nozzle would go left of the bed, to x -5 mm."] && report("G28\nG0X221").warnings.count == 1)
+        #expect(try report("G28\nG1 Y240").dangers == ["The nozzle would go behind the bed, to y 240 mm."])          // far enough to hit something
+        #expect(try report("G28\nG1 Z175\nG91\nG1 Z10").dangers == ["The nozzle would go up to 185 mm. The printer stops at 180 mm."])
+        #expect(try report("G28\nG1 Z-3").dangers.count == 1 && report("G28\nG20").dangers.count == 1)
+        p.beyondBed = 3; #expect(try report("G28\nG1 X-2.4 Z0.2") == .init() && report("G28\nG1 Z-3").dangers.count == 1); p.beyondBed = 0      // room for a purge line isn't room below the bed
+
+        // moves before homing, and heaters left on
+        #expect(try report("G1 X10 Y10").dangers.count == 1 && report("G91\nG1 Z5\nG90\nG28\nG1 X10") == .init() && report("G1 E-1") == .init())
+        #expect(try report("START_PRINT EXTRUDER_TEMP=200 BED_TEMP=60\nG1 X10\nEND_PRINT") == .init())
+        #expect(try report("M104 S200\nM140 S60").dangers.count == 2 && report("M104 S200\nSET_GCODE_OFFSET Z=0\nEXCLUDE_OBJECT_END NAME=a").dangers.count == 1)
+        #expect(try report("M104 S200 T0\nM104 S200 T3\nT3\nM104 S0").dangers == ["The nozzle would stay hot after the print. Add M104 S0 to the end G-code."])
+        #expect(try report("M104 S200\nT3\nM104 S200\nM104 S0 T0\nM104 S0") == .init())
+        p.homesItself = true; #expect(try report("G1 X10 Y10") == .init()); p.homesItself = false
         #expect(try report(";M104 S900\nM117 M104 S900\nM1040 S900\n") == .init())
         p.maxNozzleTemp = 400
-        #expect(try report("M104 S320").dangers == ["The G-code would heat the nozzle to 320 °C. The most is 300 °C."])
+        #expect(try report("M104 S320\nM104 S0").dangers == ["The G-code would heat the nozzle to 320 °C. The most is 300 °C."])
+    }
+
+    @Test("A printer that isn't in the list gets moves that fit its bed, and slices", arguments: [(120.0, 120.0, 120.0), (60, 60, 60), (30, 30, 30), (400, 400, 400)])
+    func custom(_ w: Double, _ d: Double, _ h: Double) async throws {
+        let t = try table(), base = try Library.builtIn().printer("Ender-3 V2")
+        try t.savePrinter(.custom("Mine", width: w, depth: d, height: h, maxNozzleTemp: 240, maxBedTemp: 80, from: base))
+        try t.use(printer: "Mine"); try t.perform(.center, on: [1])
+        #expect(t.printer.untested && t.printer.maxBedTemp == 80)
+        let done = try await Slicing(t, engine: FakeEngine()).start().value
+        #expect(done.warnings == [])
+        #expect(throws: Refusal.self) { try t.change([:], material: "ABS"); _ = try t.job() }
+    }
+
+    @Test("Every printer that comes with Strata homes, turns everything off, and stays in its room")
+    func builtInGcode() async throws {
+        for p in try Library.builtIn().printers {
+            let t = try table(); try t.use(printer: p.name); try t.perform(.center, on: [1])
+            let done = try await Slicing(t, engine: FakeEngine()).start().value
+            #expect(done.warnings == [], "\(p.name)")
+        }
+    }
+
+    @Test("A Creator saved by an older Strata turns every head off too")
+    func oldCreator() throws {
+        let folder = try temporary("Library"), new = try Library.builtIn().printer("Flashforge Creator 5 Pro")
+        var old = new
+        old.homesItself = false; old.maxNozzleTemp = 280
+        old.startGcode = old.startGcode.map { $0.hasPrefix("M104") ? "M104 S{first_layer_temp} ; start heating the nozzle" : $0 }
+        old.endGcode = old.endGcode.filter { !$0.hasPrefix("M104 S0 T") } + ["M104 S0 ; nozzle off"]
+        var l = try Library.load(own: folder); try l.save(old)
+        let again = try Library.load(own: folder).printer(old.name)
+        #expect(again.homesItself && again.untested && again.maxNozzleTemp == 280 && again.startGcode == new.startGcode && again.endGcode.filter { $0.hasPrefix("M104 S0 T") }.count == 4)
     }
 
     @Test("The file has the printer's picture and numbers first")

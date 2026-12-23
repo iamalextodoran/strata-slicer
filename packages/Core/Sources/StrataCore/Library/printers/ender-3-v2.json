@@ -5,7 +5,7 @@
   "height": 180,
   "nozzle": 0.4,
   "filamentDiameter": 1.75,
-  "maxNozzleTemp": 260,
+  "maxNozzleTemp": 240,
   "maxBedTemp": 100,
   "retraction": 5,
   "retractionSpeed": 45,

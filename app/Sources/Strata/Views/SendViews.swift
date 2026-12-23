@@ -12,7 +12,7 @@ struct Destinations: View {
                 }
             }
             ForEach(model.preferences.servers) { s in
-                row(.printer, s.title, s.kind.title) {
+                row(.printer, s.title, s.printer.map { "\(s.kind.title) · \($0)" } ?? s.kind.title) {
                     if let now = model.sending, now.server == s.id {
                         Text("\(Int(now.fraction * 100)) %").font(.system(size: 12)).monospacedDigit().foregroundStyle(Color.muted)
                         StrataButton("Stop", icon: .stop) { model.stopSending() }
@@ -51,6 +51,9 @@ struct ServerDialog: View {
                 Segments(all: PrintServer.Kind.allCases.map { ($0, $0.title) }, picked: draft.kind, wide: true) { draft.kind = $0; test = .none }
                 field("Address") { TextBox(label: "Address", text: draft.address, hint: "192.168.1.20 or octopi.local", live: { draft.address = $0; test = .none }, takesFocus: true) }
                 field("Name") { TextBox(label: "Name", text: draft.name, hint: "If you like", live: { draft.name = $0 }) }
+                field("Printer") {
+                    Dropdown(label: "Printer", height: 30, items: { model.workspace.library.printers.enumerated().map { i, p in .init(id: i, title: p.name, icon: nil, picked: p.name == draft.printer) { draft.printer = p.name } } }) { Text(draft.printer ?? "Pick the one it is") }
+                }
                 if draft.kind == .prusaLink { field("User name") { TextBox(label: "User name", text: draft.user, live: { draft.user = $0; test = .none }) } }
                 field(draft.kind.secret) {
                     SecureField(hasSecret ? "Saved. Type to change it" : draft.kind == .moonraker ? "If it asks for one" : "", text: $secret).textFieldStyle(.plain).font(.system(size: 12)).padding(.horizontal, 9).frame(height: 30)

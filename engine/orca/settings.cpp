@@ -361,6 +361,11 @@ DynamicPrintConfig translate(const json &job) {
         // at least 1 °C: Orca only waits for the head that takes over when the others cool down
         t.set("standby_temperature_delta", -std::max(cooling, 1.));
         t.set("preheat_time", p.value("reheatTime", 0.));
+        // Orca's own 10 mm pulls soft filament into the cold part of a direct-drive head. These are from its Creator 5 Pro profile.
+        std::string pull, extra;
+        for (size_t i = 0; i < heads; i++) { pull += i ? ",3" : "3"; extra += i ? ",-0.8" : "-0.8"; }
+        t.set("retract_length_toolchange", pull);
+        t.set("retract_restart_extra_toolchange", extra);
         t.set("prime_tower_width", 30.);
         t.set("prime_tower_brim_width", 3.);
         // where Strata put it, or the back-right corner, with room for the tower's brim and depth

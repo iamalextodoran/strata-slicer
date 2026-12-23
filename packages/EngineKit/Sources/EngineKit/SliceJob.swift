@@ -151,6 +151,10 @@ public struct Printer: Sendable, Equatable, Codable {
     public var filamentGcode: [String]
     /// How far past the printable area the nozzle can go, in mm, for purge lines at the edge. 0 for most printers.
     public var beyondBed: Double = 0
+    /// Its firmware homes before every print, so its G-code doesn't have to.
+    public var homesItself = false
+    /// Nobody has told us of a finished print on a real one yet.
+    public var untested = false
     /// Separate nozzles, each with its own filament. A tool changer has several; most printers have one.
     public var heads: Int = 1
     /// The nozzle sizes of the heads after the first. Where one is missing, it's the first one's.
@@ -192,7 +196,7 @@ public struct Printer: Sendable, Equatable, Codable {
 
     private enum CodingKeys: String, CodingKey {
         case name, width, depth, height, nozzle, filamentDiameter, maxNozzleTemp, maxBedTemp, retraction, retractionSpeed, retractionMinTravel, limits
-        case startGcode, endGcode, layerGcode, pauseGcode, filamentGcode, beyondBed, heads, headGcode, standbyCooling, reheatTime, maxChamberTemp, advanceGcode, moreNozzles
+        case startGcode, endGcode, layerGcode, pauseGcode, filamentGcode, beyondBed, heads, headGcode, standbyCooling, reheatTime, maxChamberTemp, advanceGcode, moreNozzles, homesItself, untested
     }
     /// Printers saved before there was a filament change get M600.
     public init(from d: Decoder) throws {
@@ -205,6 +209,8 @@ public struct Printer: Sendable, Equatable, Codable {
                   layerGcode: try c.decodeIfPresent([String].self, forKey: .layerGcode) ?? [], pauseGcode: try c.decode([String].self, forKey: .pauseGcode),
                   filamentGcode: try c.decodeIfPresent([String].self, forKey: .filamentGcode) ?? ["M600"])
         beyondBed = try c.decodeIfPresent(Double.self, forKey: .beyondBed) ?? 0
+        homesItself = try c.decodeIfPresent(Bool.self, forKey: .homesItself) ?? false
+        untested = try c.decodeIfPresent(Bool.self, forKey: .untested) ?? false
         heads = try c.decodeIfPresent(Int.self, forKey: .heads) ?? 1
         moreNozzles = try c.decodeIfPresent([Double].self, forKey: .moreNozzles) ?? []
         headGcode = try c.decodeIfPresent([String].self, forKey: .headGcode) ?? []

@@ -331,6 +331,7 @@ private struct PrinterCard: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(printer.name).font(.system(size: 12, weight: .semibold)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
                     Text("\(short(printer.width)) × \(short(printer.depth)) × \(short(printer.height)) mm").font(.system(size: 10.5)).foregroundStyle(Color.muted).monospacedDigit()
+                    if printer.untested { Text("Not tried on a real one yet").font(.system(size: 10.5)).foregroundStyle(Color.muted).help("Its settings come from published ones. Watch your first print.") }
                     if printer.heads > 1 { Text("\(printer.heads) heads").font(.system(size: 10.5, weight: .medium)).foregroundStyle(Color.accentText) }
                 }
                 Spacer(minLength: 0)
@@ -399,6 +400,8 @@ private struct OtherPrinter: View {
     @State private var width = "220"
     @State private var depth = "220"
     @State private var height = "250"
+    @State private var nozzleTemp = "240"
+    @State private var bedTemp = "80"
     var body: some View {
         let base = model.workspace.library.fallbackPrinter
         VStack(alignment: .leading, spacing: 10) {
@@ -408,25 +411,29 @@ private struct OtherPrinter: View {
                 size("Depth", depth) { depth = $0 }
                 size("Height", height) { height = $0 }
             }
-            Text("Its start and end G-code come from the \(base.name), a Marlin printer. Check them in Print > Printer… before the first print.")
+            HStack(spacing: 8) {
+                size("Hottest nozzle", nozzleTemp, "°C") { nozzleTemp = $0 }
+                size("Hottest bed", bedTemp, "°C") { bedTemp = $0 }
+            }
+            Text("Look up both temperatures in its manual: 240 °C is the most for a hotend with a PTFE tube down to the nozzle. The start and end G-code are for a Marlin printer that homes to the front left. Check them in Print > Printer… and watch the first print.")
                 .font(.system(size: 11)).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
             StrataButton("Add this printer", icon: .add, kind: .primary, height: 30) { add(base) }.wide()
         }
         .padding(12)
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.surface2))
     }
-    private func size(_ label: String, _ text: String, _ set: @escaping (String) -> Void) -> some View {
+    private func size(_ label: String, _ text: String, _ unit: String = "mm", _ set: @escaping (String) -> Void) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text("\(label), mm").font(.system(size: 10.5)).foregroundStyle(Color.muted)
-            TextBox(label: "\(label) in mm", text: text, live: set)
+            Text("\(label), \(unit)").font(.system(size: 10.5)).foregroundStyle(Color.muted)
+            TextBox(label: "\(label) in \(unit)", text: text, live: set)
         }
     }
     private func add(_ base: Printer) {
         guard let w = Double(width), let d = Double(depth), let h = Double(height), w > 0, d > 0, h > 0 else { model.tell("The size is three numbers in mm, like 220, 220 and 250."); return }
         let clean = (try? Library.cleanName(name)) ?? name
         if (try? model.workspace.library.printer(clean)) != nil { model.tell("There's already a printer called \(clean). Pick it, or use another name."); return }
-        var p = base
-        p.name = clean; p.width = w; p.depth = d; p.height = h; p.heads = 1; p.headGcode = []
+        guard let hot = Double(nozzleTemp), let bed = Double(bedTemp), 150...GCodeCheck.hottestNozzle ~= hot, 0...GCodeCheck.hottestBed ~= bed else { model.tell("The nozzle's limit is 150 to 300 °C and the bed's is 0 to 120 °C."); return }
+        let p = Printer.custom(clean, width: w, depth: d, height: h, maxNozzleTemp: hot, maxBedTemp: bed, from: base)
         if model.attempt({ try model.workspace.savePrinter(p) }) { model.pickPrinter(clean); done() }
     }
 }

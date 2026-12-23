@@ -124,10 +124,10 @@ final class PretendAnthropic: ChatTransport, @unchecked Sendable {
         case "tocard": guard let c = m.cards.first(where: { $0.name == a[1] }) else { return "no card" }; m.save(to: c); await rest(600); return m.question?.text ?? m.message?.text ?? "no message"
         case "eject": guard let c = m.cards.first(where: { $0.name == a[1] }) else { return "no card" }; m.eject(c); for _ in 0..<100 where m.message?.text.hasPrefix("Ejecting") != false { await rest(100) }; return m.message?.text ?? "no message"
         case "server":                                               // server octoPrint 127.0.0.1:5000 key: connects one
-            var s = PrintServer(kind: .init(rawValue: a[1])!, name: a[1], address: a[2]); s.user = "maker"
+            var s = PrintServer(kind: .init(rawValue: a[1])!, name: a[1], address: a[2]); s.user = "maker"; s.printer = a.count > 4 ? a.dropFirst(4).joined(separator: " ") : m.workspace.printer.name
             m.saveServer(s, secret: a[3]); await rest(300); return "\(m.preferences.servers.count) printers"
         case "send":                                                 // send octoPrint [print]
-            guard let s = m.preferences.servers.first(where: { $0.name == a[1] }) else { return "no printer" }
+            guard let s = m.preferences.servers.last(where: { $0.name == a[1] }) else { return "no printer" }
             m.send(to: s, print: a.count > 2); await rest(300); if m.question != nil { m.question?.answer(true) }
             while m.sending != nil { await rest(20) }
             return m.message?.text ?? "no message"

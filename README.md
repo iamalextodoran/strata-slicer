@@ -47,7 +47,7 @@ around them. Drag the slider, type a place in mm, or pick 1/4, 1/3, 1/2, 2/3 or 
 ### Over the network
 
 **File > Connect a Printer…** connects OctoPrint, Klipper (Mainsail or Fluidd, through Moonraker) or PrusaLink. The export window
-then has **Send**, and **Send and print**, which asks first. A file with the same name on the printer is replaced. Keys stay in
+then has **Send**, and **Send and print**, which asks first. Pick which printer in Strata's list it is: G-code made for another one isn't sent. A file with the same name on the printer is replaced. Keys stay in
 your Mac's Keychain. AI apps can't send anything to a printer.
 
 **Monitor**, next to Preview, then shows what the printer is doing: its camera if it has one, the time left, the layer and the

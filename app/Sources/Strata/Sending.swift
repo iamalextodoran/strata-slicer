@@ -41,7 +41,12 @@ extension AppModel {
     func secret(of s: PrintServer) -> String? { Home.isTest ? testSecrets[s.id] : s.keys.read() }
     private func keep(_ secret: String?, for s: PrintServer) throws { if Home.isTest { testSecrets[s.id] = secret } else { try s.keys.save(secret) } }
 
-    func editServer(_ s: PrintServer?) { editedServer = s ?? PrintServer(); dialog = .server }
+    func editServer(_ s: PrintServer?) {
+        var new = PrintServer()
+        new.printer = workspace.printer.name
+        editedServer = s ?? new
+        dialog = .server
+    }
     /// `secret` is nil when it wasn't changed.
     func saveServer(_ s: PrintServer, secret: String?) {
         guard attempt({
@@ -64,7 +69,20 @@ extension AppModel {
         sending = Sending(server: server.id, fraction: 0)
         sendTask = Task {
             defer { sending = nil; sendTask = nil }
-            if print { guard await ask("Start printing on \(server.title) right after sending? Make sure its bed is empty.", yes: "Print", who: "Strata") else { return } }
+            let made = s.setup.printer
+            switch server.match(made.name) {
+            case .same: break
+            case .other: return tell("Not sent: this G-code is for the \(made.name), and \(server.title) is the \(server.printer ?? ""). Pick that printer and slice again, or change the connection.")
+            case .unknown:
+                guard await ask("Is \(server.title) the \(made.name)?\n\nThis G-code was made for the \(made.name). On another printer it could crash the nozzle or overheat it. Strata remembers your answer.", yes: "Yes, it is", who: "Strata") else { return }
+                if let i = preferences.servers.firstIndex(where: { $0.id == server.id }) { preferences.servers[i].printer = made.name }
+            }
+            if print {
+                // checked again here, since the window may not have finished its own check
+                guard await workspace.preFlight(sliced: s, current: slicing.isCurrent).verdict != .blocked, slicing.isCurrent else { return tell("Not sent: something blocks this print. The export window says what.") }
+                let new = made.untested ? "\n\nStrata's settings for the \(made.name) haven't been tried on a real one yet." : ""
+                guard await ask("Start printing on \(server.title) right after sending? It's for the \(made.name). Make sure the bed is empty, and stay nearby while it starts.\(new)", yes: "Print", who: "Strata") else { return }
+            }
             let folder = FileManager.default.temporaryDirectory.appending(path: "strata-send-\(UUID().uuidString)")
             defer { try? FileManager.default.removeItem(at: folder) }
             do {

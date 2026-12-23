@@ -120,7 +120,7 @@ extension Workspace {
         let middle = Placement(x: p.width / 2, y: p.depth / 2, z: 0)
         let test = SliceJob(objects: [PrintObject(name: "Test", mesh: .box(1, 1, 1), placement: middle)], printer: p, material: s.material, settings: s.settings)
         guard test.problems.isEmpty else { throw Refusal(test.problems.joined(separator: "\n")) }
-        for (name, code) in [("start", p.startGcode), ("end", p.endGcode), ("pause", p.pauseGcode), ("layer", p.layerGcode), ("pressure advance", [p.advanceGcode ?? ""])] {
+        for (name, code) in [("start", p.startGcode), ("end", p.endGcode), ("pause", p.pauseGcode), ("filament change", p.filamentGcode), ("head change", p.headGcode), ("layer", p.layerGcode), ("pressure advance", [p.advanceGcode ?? ""])] {
             if let hot = GCodeCheck.tooHot(code, p) { throw Refusal("The \(name) G-code asks for too much heat: \(hot)") }
         }
         try library.save(p)

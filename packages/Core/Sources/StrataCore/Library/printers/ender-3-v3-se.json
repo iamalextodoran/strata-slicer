@@ -1,5 +1,6 @@
 {
   "name": "Ender-3 V3 SE",
+  "untested": true,
   "width": 220,
   "depth": 220,
   "height": 250,

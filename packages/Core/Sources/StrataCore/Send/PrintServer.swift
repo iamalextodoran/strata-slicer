@@ -21,6 +21,8 @@ public struct PrintServer: Codable, Sendable, Hashable, Identifiable {
     public var address: String
     /// Only PrusaLink has one.
     public var user = "maker"
+    /// The printer in Strata's library that this is. nil for a connection saved before Strata asked.
+    public var printer: String?
     public init(kind: Kind = .octoPrint, name: String = "", address: String = "") { self.kind = kind; self.name = name; self.address = address }
 
     public var title: String { let n = name.trimmingCharacters(in: .whitespaces); return n.isEmpty ? (base?.host() ?? kind.title) : n }
@@ -37,6 +39,10 @@ public struct PrintServer: Codable, Sendable, Hashable, Identifiable {
         guard let base, let u = URL(string: base.absoluteString + path) else { throw Refusal("“\(address)” isn't an address. Type one like 192.168.1.20 or octopi.local.") }
         return u
     }
+
+    /// Whether G-code made for this printer may go there. The wrong printer's G-code can crash a printer or overheat it.
+    public enum Match: Sendable { case same, unknown, other }
+    public func match(_ name: String) -> Match { printer.map { $0.localizedCaseInsensitiveCompare(name) == .orderedSame ? .same : .other } ?? .unknown }
 
     /// Itself, if a print can be sent there.
     public func checked() throws -> PrintServer { _ = try url("/"); return self }

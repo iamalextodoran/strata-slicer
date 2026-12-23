@@ -121,6 +121,20 @@ Built in M7: a chat panel in Strata itself, on the user's own Anthropic API key 
 tools as the MCP, in the same process, through the same gate, so every limit below holds for it too. Apple's on-device model
 is still an option for later.
 
+### What Strata refuses to save
+
+Since 23 December 2026, after a check of every printer's numbers and G-code:
+
+- More heat than the printer or the global limits allow, also in Klipper's named commands, with line numbers or with spaces.
+- Moves before homing, into the bed, above the top, or more than 10 mm past the bed. Up to 10 mm is a warning: skirts do that.
+- A nozzle, bed or chamber that's still heating at the end.
+
+What a printer's own macros do can't be seen: one with START or HOME in its name counts as homing, one with END or OFF as turning the
+heaters off. The Creator 5 Pro homes by itself (`homesItself`). `SafetyTests` reads the real engine's G-code without this check.
+
+**Still open:** the K1 and the Creator 5 Pro run Klipper, which ignores the way acceleration is written now, so they keep their own.
+There are no warnings yet for abrasive filaments, enclosures, or filaments that want very different beds.
+
 ## 3. The full stack
 
 | Part | Choice | License |

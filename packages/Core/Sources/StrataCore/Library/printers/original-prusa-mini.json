@@ -1,5 +1,6 @@
 {
   "name": "Original Prusa MINI+",
+  "untested": true,
   "width": 180,
   "depth": 180,
   "height": 180,

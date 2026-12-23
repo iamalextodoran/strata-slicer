@@ -1,5 +1,6 @@
 {
   "name": "Original Prusa MK3S+",
+  "untested": true,
   "width": 250,
   "depth": 210,
   "height": 210,

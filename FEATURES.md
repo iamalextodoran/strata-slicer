@@ -1,6 +1,6 @@
 # What Strata Slicer does
 
-Everything in version 0.13.0. **Not tried yet** marks what hasn't been used with a real printer or service.
+Everything in version 0.13.0, and the printer safety changes after it. **Not tried yet** marks what hasn't been used with a real printer or service.
 
 Strata's G-code is checked by automated tests and by Strata itself, but we haven't recorded a finished test print on a real printer yet. Watch your first one.
 
@@ -31,12 +31,11 @@ Strata's G-code is checked by automated tests and by Strata itself, but we haven
 - Go through it layer by layer or line by line, or play it at up to 500 times the speed.
 - Colors by kind of line, speed, flow, fan, layer time or filament.
 - Print time, grams, and the cost with your own prices for filament and electricity.
-- G-code that asks for more than 300 °C at the nozzle, 120 °C at the bed, or your printer's own limits is refused, when it uses the usual heating commands. Heat set inside a printer's own macros isn't checked.
-- Moves outside the bed get a warning, not a stop. Custom start and end G-code isn't checked for homing or for heaters left on, so read it before you print.
+- G-code is refused when it asks for more than 300 °C at the nozzle, 120 °C at the bed or your printer's own limits, moves before homing, goes into the bed, above the top or more than 10 mm past the edge, or leaves a heater on. Up to 10 mm past the edge is a warning. What a printer's own macros do can't be checked.
 
 ## Printers and filaments
 
-- Seven printers: Ender-3 V2, Ender-3 S1, Ender-3 V3 SE, Creality K1, Flashforge Creator 5 Pro, Original Prusa MK3S+ and MINI+. Or your own, by size, with a rectangular bed: it starts from the Ender-3 V2's G-code and heat limits, so check both.
+- Seven printers: Ender-3 V2, Ender-3 S1, Ender-3 V3 SE, Creality K1, Flashforge Creator 5 Pro, Original Prusa MK3S+ and MINI+. Or your own, by size, with a rectangular bed: you type its heat limits, and the start and end G-code are fitted to it. Check them before the first print.
 - Seven filaments: PLA, PLA High Speed, PETG, TPU, ABS, ASA and PA-CF.
 - Five profiles to start from, all for PLA, and as many of your own as you like.
 - Nozzles from 0.1 to 2 mm. The profiles are made for 0.4 mm.
@@ -54,6 +53,7 @@ Strata's G-code is checked by automated tests and by Strata itself, but we haven
 - G-code to disk, or straight to an SD card or USB stick, with Eject.
 - A picture for the printer's screen, made for the Ender-3 V2's. Other printers may not show it.
 - Models as a 3MF for another slicer, with places, heads and painting. No colors, print settings, layer changes or support boxes.
+- Each connection knows which printer it is, and G-code made for another one isn't sent.
 - Send, or send and print, through OctoPrint, Klipper (Moonraker) or PrusaLink. Tested with simulated printers. Not tried yet with a real one.
 - **Monitor**: state, progress, time left, temperatures and camera, with Pause and Stop. The layer shows only with Klipper, when the printer reports it. Not tried yet with a real printer.
 

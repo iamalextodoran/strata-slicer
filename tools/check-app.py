@@ -359,6 +359,7 @@ try:
             a(f'server {kind} 127.0.0.1:{port} right'); r = a(f'send {kind}'); sent = json.loads(servers.stdout.readline()) if r.startswith('Sent') else {}
             check(f'sends to {kind} without printing', r == f'Sent to {kind}' and sent['size'] > 100000 and sent['print'] in ('false', '?0'), f'{r} {sent}')
         r = a('send moonraker print'); check('sends and prints, after asking', r == 'moonraker is printing it' and json.loads(servers.stdout.readline())['print'] == 'true', r)
+        a(f"server octoPrint 127.0.0.1:{port} right Creality K1"); r = a("send octoPrint print"); check("won't send G-code to another printer", r.startswith("Not sent"), r)
         check("keys aren't in the preferences", 'right' not in open(a.home + '/preferences.json').read())
         a('dialog export', 'wait 500'); a.picture('destinations'); a('dialog server'); a.picture('server'); a('dialog none')
         r = a(f'eject {card}'); check('ejects it', 'take' in r and card not in a('cards') and not os.path.exists(f'/Volumes/{card}'), r)

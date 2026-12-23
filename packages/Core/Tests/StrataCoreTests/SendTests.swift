@@ -42,6 +42,11 @@ struct SendTests {
     @Test("Preferences from before still open, and keys aren't in them")
     func preferences() throws {
         #expect(try JSONDecoder().decode(Preferences.self, from: Data("{}".utf8)).servers.isEmpty)
+        // G-code only goes to the printer it's for
+        var mine = PrintServer(name: "Desk"); #expect(mine.match("Ender-3 V2") == .unknown)
+        mine.printer = "ender-3 v2"; #expect(mine.match("Ender-3 V2") == .same && mine.match("Creality K1") == .other)
+        let old = #"{"id":"6F1B7C1E-0000-4000-8000-000000000001","kind":"octoPrint","name":"Desk","address":"10.0.0.3","user":"maker"}"#
+        #expect(try JSONDecoder().decode(PrintServer.self, from: Data(old.utf8)).printer == nil)
         var p = Preferences(); p.servers = [PrintServer(kind: .prusaLink, name: "MK4", address: "10.0.0.2")]
         #expect(try JSONDecoder().decode(Preferences.self, from: JSONEncoder().encode(p)) == p)
     }
