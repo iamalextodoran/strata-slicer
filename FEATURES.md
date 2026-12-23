@@ -1,6 +1,6 @@
 # What Strata Slicer does
 
-Everything in version 0.13.0, and the printer safety changes after it. **Not tried yet** marks what hasn't been used with a real printer or service.
+Everything in version 0.13.1. **Not tried yet** marks what hasn't been used with a real printer or service.
 
 Strata's G-code is checked by automated tests and by Strata itself, but we haven't recorded a finished test print on a real printer yet. Watch your first one.
 
