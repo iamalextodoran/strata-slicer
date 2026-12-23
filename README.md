@@ -2,9 +2,19 @@
 
 The AI-driven 3D-print slicer for Mac. Drop in a model and say what it's for: Strata works out the orientation, supports,
 placement and settings, shows you why, and you approve the print. Every setting is still there when you want it. Your AI app
-(Claude, Codex, or any app that speaks MCP) can drive it too, with limits you control.
+(Claude, Codex, or any app that can use local MCP servers) can drive it too, with limits you control.
 
 Free and open source, under the AGPL 3.0. Made by Alex Todoran.
+
+## Before you print
+
+Strata Slicer is free software and comes with no warranty, to the extent the law allows. It writes instructions that heat and move a
+real machine. Check the printer's size, temperatures and start G-code, look through the preview, and stay with the printer, above
+all for the first print with a new printer, material or version. A wrong setting can damage a printer or cause burns or fire.
+
+Strata is new. Automated tests check its G-code, but no finished print on a real printer is recorded yet. Sending and the Monitor
+were only tested with pretend printers. Calibration, cut connectors and prints with several heads haven't been tried on a real
+printer, and the chat hasn't been tried with the real service.
 
 ## Install
 
@@ -77,12 +87,15 @@ Layers that are too thick for a smaller nozzle are made thinner.
 Click **AI** at the top right, switch on AI control and pick your app: Claude Code, the Claude app, Codex, or Other for any app
 that can use local MCP servers. Copy what it shows, then **Test**. Then ask your AI to open a model and get it ready to print.
 
-While an AI works, the window has an orange frame and a Stop button (⌘.). It can't set the nozzle over 300 °C or the bed over
-120 °C, can't replace your files, profiles or printers, and can't save an outdated slice unless you say yes in Strata's window.
+While an AI works, the window has an orange frame and a Stop button (⌘.). It can open and change models, change the
+settings, slice, and save new files and profiles. It can't set the nozzle over 300 °C or the bed over 120 °C, can't save an outdated
+slice, and can't replace your files or change your saved profiles, filaments or printers unless you say yes in Strata's window. ⌘Z takes
+back changes to the bed and the settings, not saved files or profiles.
 It never sends anything to a printer. AI control stays off until you switch it on.
 
 Or chat with Claude in Strata itself: **Chat** (⌘J) at the top right. It needs your own Anthropic API key, from
-platform.claude.com. The key stays in your Mac's Keychain and only goes to Anthropic, who bill that account. Claude uses the same
+platform.claude.com. The key stays in your Mac's Keychain and only goes to Anthropic, who bill that account.
+Your messages, and what Claude looks up in Strata, go to Anthropic too: see [Privacy](#privacy). Claude uses the same
 tools and limits, and changes things only while AI control is on.
 
 ## Keys
@@ -117,6 +130,19 @@ Press **?** in Strata for all of them, and **H** for short animated tutorials.
 Tips like these show up once, when they're useful, and go away on their own. **Help > Show Tips Again** brings them back.
 Not sure which infill, supports or adhesion to pick? **Which one?** next to each says what every choice is good for.
 
+## Privacy
+
+Strata has no accounts, analytics or servers of its own. What leaves your Mac:
+
+- **Updates:** once a day it asks GitHub for a new version. GitHub sees your IP address and Strata's version. The Strata Slicer menu
+  switches it off.
+- **Chat:** your messages, model names, sizes, where files are saved and pictures of the bed go to Anthropic, under your own account.
+- **AI apps you connect** get the same kind of information, and pass it on as their own terms say.
+- **Printers you add** get the prints and their key, often over unencrypted http on your network.
+- **Bug reports** open on GitHub, where they're public. Only you send them.
+
+Settings stay in `~/Library/Application Support/Strata Slicer`, and keys in your Keychain.
+
 ## Something wrong?
 
 **Help > Report a Bug…** opens a new GitHub issue with what Strata knows about itself filled in: its version, your Mac, the
@@ -133,6 +159,9 @@ cache, resetting the preferences and erasing everything. What the last two take 
 Strata Slicer is free software under the [GNU Affero General Public License 3.0](LICENSE). The slicing engine is
 [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer)'s, behind an adapter. **Help > Licenses and Source Code** lists everything
 inside the app and links to the exact source of your version.
+
+Not affiliated with or endorsed by OrcaSlicer, Creality, Prusa Research, Flashforge, Bambu Lab, Anthropic or OpenAI. Their names only
+say what Strata works with.
 
 ## Building it yourself
 

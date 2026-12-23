@@ -47,7 +47,9 @@ target_link_libraries(boost_libs INTERFACE boost_headeronly ${Boost_LIBRARIES})
 
 set(TBB_STATIC 1)
 find_package(TBB REQUIRED)
-find_package(OpenSSL REQUIRED)          # MD5 only
+# Orca only uses OpenSSL's MD5, which include/openssl/md5.h takes from macOS. Nothing of OpenSSL is linked.
+add_library(strata_md5 INTERFACE)
+add_library(OpenSSL::Crypto ALIAS strata_md5)
 find_package(ZLIB REQUIRED)
 find_package(EXPAT REQUIRED)
 find_package(PNG REQUIRED)
@@ -62,6 +64,7 @@ set(OPENVDB_USE_STATIC_LIBS ON)
 set(USE_BLOSC TRUE)
 find_package(OpenVDB 5.0 REQUIRED COMPONENTS openvdb)
 
+include_directories(BEFORE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 include_directories(SYSTEM ${ORCA}/src ${ORCA}/deps_src)
 foreach (lib agg ankerl earcut fast_float nanosvg nlohmann Shiny admesh clipper2 glu-libtess libigl libnest2d mcut miniz qhull qoi semver)
     add_subdirectory(${ORCA}/deps_src/${lib} orca/${lib} EXCLUDE_FROM_ALL)

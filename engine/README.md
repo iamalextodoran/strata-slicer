@@ -16,6 +16,8 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build -
 
 `build-deps.sh` builds only the libraries the engine uses. Our `CMakeLists.txt` replaces Orca's top-level one, which asks for
 Python, curl, FFmpeg and more even with the UI switched off. Orca's own files are never edited.
+Orca uses OpenSSL only for MD5, and OpenSSL 1.1.1's license doesn't go with the GPL, so `include/openssl/md5.h` takes MD5 from macOS
+and OpenSSL isn't built or linked.
 
 `orca/` is the adapter. It becomes `strata-engine`, a program that speaks the protocol in `packages/EngineKit/PROTOCOL.md`:
 

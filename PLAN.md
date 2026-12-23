@@ -111,7 +111,7 @@ A **Connect an AI** screen has the copy-paste command or config for each app, pl
 - AI control is off until you switch it on, and only you can.
 - An orange frame shows while an AI is working, with a Stop button.
 - Nozzle above 300 °C or bed above 120 °C is refused, in settings, in printer G-code and in the saved file.
-- It can't overwrite files, profiles or printers, or save an outdated slice, unless you agree in Strata's own window.
+- It can't overwrite files, profiles or printers unless you agree in Strata's own window, and it can't save an outdated slice at all.
 - It can't send anything to a printer.
 - File names and text inside model files are passed on as data, never as instructions.
 
@@ -548,7 +548,7 @@ line.
 - **Playback:** play, pause (P) and 1× to 500× under the preview, with "0:12 of 6:01:40". Times come from the engine's own
   layer times, so the end of playback matches the print time. Any other change to the layers stops it.
 - **Five more printers:** Ender-3 S1, Ender-3 V3 SE, Creality K1 (Klipper macros), Original Prusa MK3S+ and MINI+. Sizes and
-  limits come from the engine's profiles. The start and end G-code are our own. A printer can let the nozzle go a few mm past
+  limits come from the engine's profiles. The start and end G-code follow the engine's profiles, some closely (credited in the licenses). A printer can let the nozzle go a few mm past
   the bed (`beyondBed`) for purge lines. Each one slices a cube with no warnings. Not printed on any of them.
 - **Chat with Claude (⌘J):** a panel on the right. Opus 5.5 by default, with Sonnet and Haiku to choose. It uses adaptive
   thinking at medium effort and the server-side fallback when Claude declines (not on Haiku, which has none). The system

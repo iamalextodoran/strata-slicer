@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 ORCA="$PWD/vendor/OrcaSlicer" BUILD="$ORCA/deps/build/arm64"
 # GMP and MPFR come before Eigen and CGAL, which pull them in: only MPFR's own turn uses the shim below
-LIBS=(ZLIB PNG JPEG EXPAT OpenSSL Boost TBB Cereal GMP MPFR Eigen NLopt Qhull Blosc OpenEXR OpenVDB CGAL libnoise Draco Assimp OpenCV OCCT)
+LIBS=(ZLIB PNG JPEG EXPAT Boost TBB Cereal GMP MPFR Eigen NLopt Qhull Blosc OpenEXR OpenVDB CGAL libnoise Draco Assimp OpenCV OCCT)
 export CMAKE_POLICY_VERSION_MINIMUM=3.10
 mkdir -p "$BUILD" logs
 cmake -S "$ORCA/deps" -B "$BUILD" -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release -DSLIC3R_CAD=OFF \

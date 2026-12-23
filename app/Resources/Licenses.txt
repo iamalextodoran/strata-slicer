@@ -1,5 +1,9 @@
 Strata Slicer uses these parts by others. Thank you.
 
+The engine is OrcaSlicer 2.5.2, unmodified, built with Strata's own adapter (2026). OrcaSlicer builds on Bambu Studio, PrusaSlicer
+and Slic3r, and includes code from CuraEngine. Printer limits and parts of the start and end G-code are adapted from OrcaSlicer's
+profiles (AGPL 3.0). Parts of the design come from a fork of Kiri:Moto, © Stewart Allen, under the MIT License.
+
 ━━━ Lucide icons, https://lucide.dev
 
 ISC License

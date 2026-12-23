@@ -66,6 +66,7 @@ ALL=$(mktemp)
   if [[ $SIGNED == 0 ]]; then
     printf "Strata isn't notarized by Apple yet, so the first time, paste this in Terminal, then open it:\n\n\`\`\`\nxattr -dr com.apple.quarantine \"/Applications/Strata Slicer.app\"\n\`\`\`\n"
   fi
+  printf '\n## Before you print\n\n%s\n' "$(sed -n '/^## Before you print/,/^Strata updates/p' tools/releases-readme.md | sed '1,2d;$d')"
   printf '\nAlready have Strata? It updates itself: Strata Slicer > Check for Updates, or within a day.\n'
 } > "$ALL"
 
@@ -79,6 +80,9 @@ if [[ $DRY == 1 ]]; then
 fi
 if [[ ${#problems[@]} -gt 0 ]]; then printf '%s\n' "${problems[@]}" >&2; exit 1; fi
 
+# the engine that goes out is always built from this source
+PATH="$PATH:/opt/homebrew/bin" cmake -S engine -B engine/build > /dev/null
+PATH="$PATH:/opt/homebrew/bin" cmake --build engine/build --target strata-engine | tail -1
 tools/test.sh
 tools/build-app.sh
 APP="build/Strata Slicer.app"

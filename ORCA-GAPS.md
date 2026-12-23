@@ -148,7 +148,7 @@ Strata saves to SD cards and sends to OctoPrint, Klipper (Moonraker) and PrusaLi
 |---|---|---|
 | Windows and Linux | Mac only | Out |
 | About 24 languages | English | App |
-| Plugins | None. Any AI app can drive Strata through MCP | App |
+| Plugins | None. AI apps that use local MCP servers can drive Strata | App |
 | Compares two profiles side by side | Marks what changed from the profile | App |
 
 ## The other way around

@@ -61,7 +61,7 @@ struct ChatPanel: View {
     private var keySetup: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Your Anthropic API key").fontWeight(.semibold)
-            Text(LocalizedStringKey("Make one at **platform.claude.com** under API keys. It stays in this Mac's Keychain and only goes to Anthropic. Anthropic bills the account the key belongs to."))
+            Text(LocalizedStringKey("Make one at **platform.claude.com** under API keys. It stays in this Mac's Keychain and only goes to Anthropic, who bill the account it belongs to.\n\nWhat you write goes to Anthropic too, with the names and sizes of your models, where files are saved, and pictures of the bed when Claude looks."))
                 .font(.system(size: 12)).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
             SecureField("sk-ant-…", text: $keyDraft)
                 .textFieldStyle(.plain).font(.system(size: 12, design: .monospaced)).padding(.horizontal, 8).frame(height: 30)

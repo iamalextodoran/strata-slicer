@@ -84,6 +84,7 @@ struct ExportDialog: View {
                 if editsPrices { PriceFields(prices: p) { model.preferences.prices = $0 } }
                 ForEach(s.warnings, id: \.self) { w in HStack(alignment: .top, spacing: 8) { IconView(.warning, size: 14).foregroundStyle(Color.accentText); Text(w).font(.system(size: 12)).fixedSize(horizontal: false, vertical: true) } }
                 if let check { PreFlightList(check: check) }
+                Text("Check the temperatures and the preview, and stay with the printer while it starts. Strata comes with no warranty.").font(.system(size: 11)).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
                 Destinations(model: model, blocked: check?.verdict == .blocked)
             }
             .padding(16)

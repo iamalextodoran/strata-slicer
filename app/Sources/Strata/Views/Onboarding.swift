@@ -248,7 +248,7 @@ private struct WelcomeStep: View {
             VStack(alignment: .leading, spacing: 10) {
                 row(.fast, "Slices in seconds, and the preview is there right away")
                 row(.special, "Suggest works out how to lie, support and set up a model")
-                row(.ai, "Any AI app can drive it, within limits it can't change")
+                row(.ai, "AI apps on this Mac can drive it, within limits they can't change")
             }
             .padding(14).frame(maxWidth: .infinity, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.surface2))
@@ -310,7 +310,8 @@ private struct PrinterStep: View {
                 }
                 if other { OtherPrinter(model: model) { other = false } .padding(.top, 10).transition(.opacity) }
             }
-            .scrollIndicators(.automatic).frame(maxHeight: 380)
+            .scrollIndicators(.automatic).frame(maxHeight: 340)
+            SafetyNote()
         }
         .animation(.snappy, value: other)
     }
@@ -318,6 +319,18 @@ private struct PrinterStep: View {
     private func submit(_ shown: [Printer]) {
         if !query.isEmpty, let first = shown.first, !(model.canLeavePrinterStep && first.name == model.workspace.printer.name) { model.pickPrinter(first.name) }
         else if model.canLeavePrinterStep { model.onboardingNext() }
+    }
+}
+
+/// On the one step nobody can skip, and in About.
+struct SafetyNote: View {
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            IconView(.warning, size: 13).foregroundStyle(Color.accentText).padding(.top, 1)
+            Text("Strata comes with no warranty. A wrong setting can damage a printer or start a fire: check the temperatures and the preview, and stay with the printer, above all for a first print.")
+                .font(.system(size: 11.5)).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -537,7 +550,7 @@ private struct AIStep: View {
             VStack(alignment: .leading, spacing: 7) {
                 Text("Whatever you pick, an AI here can never:").font(.system(size: 12, weight: .semibold))
                 ForEach(["Heat the nozzle past 300 °C, the bed past 120 °C or the chamber past 70 °C",
-                         "Replace your files, profiles or printers without your yes in this window",
+                         "Replace your files, or change your saved profiles, filaments or printers, without your yes in this window",
                          "Send anything to your printer",
                          "Change anything while AI control is off. It starts off."], id: \.self) { t in
                     HStack(alignment: .top, spacing: 8) {

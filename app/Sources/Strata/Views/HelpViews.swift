@@ -50,7 +50,8 @@ struct AboutDialog: View {
                 Logo().frame(width: 84, height: 84).padding(.bottom, 8)
                 Text("Strata Slicer").font(.system(size: 20, weight: .semibold))
                 Text("Version \(Updater.version) (\(Updater.build))").font(.system(size: 12)).foregroundStyle(Color.muted).textSelection(.enabled)
-                Text("© 2026 Alex Todoran. Free software, under the AGPL.").font(.system(size: 11.5)).foregroundStyle(Color.muted).multilineTextAlignment(.center).padding(.top, 6)
+                Text("© 2026 Alex Todoran. Free software, under the AGPL 3.0.").font(.system(size: 11.5)).foregroundStyle(Color.muted).multilineTextAlignment(.center).padding(.top, 6)
+                SafetyNote().padding(.top, 8)
                 HStack(spacing: 8) {
                     StrataButton("What's new", height: 30) { NSWorkspace.shared.open(UpdateFeed.releases) }
                     StrataButton("Source code", height: 30) { NSWorkspace.shared.open(URL(string: "https://github.com/\(UpdateFeed.source)")!) }

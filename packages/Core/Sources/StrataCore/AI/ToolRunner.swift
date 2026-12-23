@@ -276,7 +276,7 @@ public final class ToolRunner {
         let action = try a.choice("action")!, list = kept.recents
         if action == "list" {
             guard !list.isEmpty else { return "No recent files." }
-            return list.map { "\($0.name): \($0.parts.count == 1 ? "1 model" : "\($0.parts.count) models"), \($0.triangles) triangles, opened \($0.opened.formatted(date: .abbreviated, time: .shortened)), from \($0.path)" }.joined(separator: "\n")
+            return list.map { "\($0.name): \($0.parts.count == 1 ? "1 model" : "\($0.parts.count) models"), \($0.triangles) triangles, opened \($0.opened.formatted(date: .abbreviated, time: .shortened)), from \(tilde($0.path))" }.joined(separator: "\n")
         }
         guard let name = try a.text("name") else { throw Refusal("\(action) needs name, from list.") }
         guard let r = list.first(where: { $0.name == name }) ?? list.first(where: { $0.name.lowercased() == name.lowercased() }) else {
@@ -708,7 +708,7 @@ public final class ToolRunner {
         guard slicing.isCurrent else { throw Refusal("Something changed since the last slice, so that G-code is out of date. Use slice first.") }
         let (file, there) = try await place(a, name: s.fileName, kind: "gcode")
         try await Export.save(s, picture: app.screenPicture(s), to: file, replace: there)
-        return "Saved \(file.path)\n" + sliceState()
+        return "Saved \(tilde(file.path))\n" + sliceState()
     }
 
     private func saveModels(_ a: Arguments) async throws -> String {
@@ -716,9 +716,12 @@ public final class ToolRunner {
         let (file, there) = try await place(a, name: Export.projectName(workspace.scene.models), kind: "3mf")
         let models = workspace.scene.models
         try await Export.save(models, to: file, replace: there)
-        return "Saved \(file.path)\n" + lines(models.map(\.id)) + (workspace.heads.count > 1 ? "\n" + headsText() : "")
+        return "Saved \(tilde(file.path))\n" + lines(models.map(\.id)) + (workspace.heads.count > 1 ? "\n" + headsText() : "")
             + "\nThe other slicer keeps its own printer, filaments, colors and settings: pick them there, with the filaments in the same order as the heads here, then slice there."
     }
+
+    /// With ~ for the home folder, whose name is often the user's. The tools take paths like that too.
+    private func tilde(_ path: String) -> String { (path as NSString).abbreviatingWithTildeInPath }
 
     /// Where to save a file, and whether it replaces one, which the user has agreed to then.
     private func place(_ a: Arguments, name: String, kind: String) async throws -> (file: URL, replaces: Bool) {

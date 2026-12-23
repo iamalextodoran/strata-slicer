@@ -43,7 +43,7 @@ struct ConnectView: View {
                 Spacer()
                 StrataSwitch(label: "Let AI apps use Strata", isOn: model.ai.isOn) { model.setAI($0); test = .none }
             }
-            Text("They can open model files, move, turn and resize models, and look at the bed. You see every change live, you can stop them at any time, and ⌘Z takes back what they did.")
+            Text("They can open models, change them and the print settings, slice, look at the bed, and save new files and profiles. Strata asks you before they replace a file or change a saved profile, filament or printer. They can't send anything to a printer. You can stop them at any time. ⌘Z takes back changes to the bed and the settings, not saved files or profiles.")
                 .font(.system(size: 12)).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
         }
         .padding(12).background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.surface2))
