@@ -12,7 +12,8 @@ Strata Slicer is free software and comes with no warranty, to the extent the law
 real machine. Check the printer's size, temperatures and start G-code, look through the preview, and stay with the printer, above
 all for the first print with a new printer, material or version. A wrong setting can damage a printer or cause burns or fire.
 
-Strata is new. Automated tests check its G-code, but no finished print on a real printer is recorded yet. Sending and the Monitor
+Strata is new. Automated tests check its G-code, and one small print is recorded on a real printer so far: a 20 mm PLA cube on an
+Ender-3 V2, which came out well. No other printer or material is recorded yet. Sending and the Monitor
 were only tested with pretend printers. Calibration, cut connectors and prints with several heads haven't been tried on a real
 printer, and the chat hasn't been tried with the real service.
 

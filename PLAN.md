@@ -3,7 +3,7 @@
 **The AI-driven slicer for Mac.** Drop in a model and say what it's for. Strata works out the orientation, supports,
 placement and settings, shows you why, and you approve the print. Every control is still there when you want it.
 
-Status: M0 and M1 are done. M2 to M6 are built and tested, except for live sessions with Claude Code and Codex (M2), the three
+Status: M0 and M1 are done. M2 to M6 are built and tested, except for live sessions with Claude Code and Codex (M2), two of the three
 real prints on the Ender-3 V2 (M3), runs of the AI test set with real AI apps (M4), a week of real use instead of Kiri (M5), and
 someone else installing it and printing (M6). 0.6.0, 0.7.0 (M7), 0.7.1, 0.7.2, 0.7.3, 0.8.0 (M8a and most of M8b), 0.8.1 (the welcome), 0.8.2 (the installer window), 0.9.0 (SD cards and sending to printers), 0.10.0 (calibration, cutting and layers that follow the shape), 0.11.0 (tutorials, the Monitor and nozzles per head), 0.12.0 (heads and exact painting for AIs, heads from 3MF files), 0.13.0 (export for another slicer, exact places to cut) and 0.13.1 (printer safety, clear warnings, no OpenSSL) are out on GitHub; M8 hasn't been printed yet. The chat
 hasn't talked to the real API yet. Sending and the Monitor have only been tried with pretend print servers. Last updated 2026-12-23.
@@ -363,7 +363,8 @@ that failed were broken on purpose, held no surfaces, or were one OBJ file in an
 - Export with the printer-screen picture, time, filament and RON cost. File names like `0.2mm_15pct_gyroid`.
 - **Done when:** three real prints come out right on the Ender-3 V2, and the speed targets are met.
 
-**Result: built on 20 December 2026. The three real prints are still to do.**
+**Result: built on 20 December 2026. One of the three real prints is done:** a 20 mm cube in PLA 0.2 on the Ender-3 V2, on
+23 December 2026. It came out well and took 26:34, where Strata said 23:09. Two are still to do.
 
 - **Done:** settings panel (Simple with 7 groups, Expert with every setting, search with /), profiles (save, save as, reset, delete or
   restore), material and printer lists, printer settings with start, end and pause G-code, Slice / Stop, preview with layer bar, a
