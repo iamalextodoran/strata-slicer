@@ -55,6 +55,18 @@ struct SafetyTests {
         #expect(s.warnings == [], "\(s.warnings)")
     }
 
+    @Test("The limit Strata shows is the one the engine keeps to", arguments: ["Ender-3 V2", "Ender-3 V3 SE"])
+    func limited(_ name: String) async throws {
+        let w = try bed(name, 30, 5), all = Setting.all.filter { $0.group == .acceleration }.map(\.id), p = w.printer
+        try w.change(Dictionary(uniqueKeysWithValues: all.map { ($0, .number(30000)) }))
+        let most = try #require(p.limit(on: "acceleration", .number(30000)))
+        #expect(all.allSatisfy { p.limit(on: $0, .number(30000)) == most && p.limit(on: $0, .number(most)) == nil } && p.limit(on: "travelSpeed", .number(1000)) == nil)
+        let s = try await Slicing(w, engine: ProcessEngine(executable: Self.engine)).start().value
+        let own = Set(p.startGcode + p.endGcode), asked = try String(contentsOf: s.result.gcode.url, encoding: .utf8).split(separator: "\n").filter { $0.hasPrefix("M204") && !own.contains(String($0)) }
+            .flatMap { $0.split(separator: ";")[0].split(separator: " ").dropFirst().compactMap { Double($0.dropFirst()) } }
+        #expect(asked.max() == most, "\(Set(asked))")
+    }
+
     @Test("A small printer of your own")
     func small() async throws {
         let w = try bed("Ender-3 V2", 20, 10)

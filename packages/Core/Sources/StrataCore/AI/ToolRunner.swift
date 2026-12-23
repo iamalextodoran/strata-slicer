@@ -371,6 +371,8 @@ public final class ToolRunner {
 
     // MARK: settings
 
+    /// Says so when the printer gets less than a setting asks for.
+    private func limited(_ id: String) -> String { workspace.value(id).flatMap { workspace.printer.limit(on: id, $0) }.map { " (limited to \(short($0)) by the printer)" } ?? "" }
     private func words(_ s: Setting) -> String {
         let v = workspace.value(s.id)!, saved = workspace.savedValue(s.id)
         let (allowed, unit): (String, String) = switch s.kind {
@@ -379,7 +381,7 @@ public final class ToolRunner {
         case .toggle: ("true or false", "")
         case .choice(let all): (all.joined(separator: ", "), "")
         }
-        return "\(s.id) = \(v)\(unit)\(saved != nil && saved != v ? " (the profile says \(saved!))" : "") · allowed: \(allowed) · \(s.label), \(s.group.rawValue): \(s.help)"
+        return "\(s.id) = \(v)\(unit)\(saved != nil && saved != v ? " (the profile says \(saved!))" : "")\(limited(s.id)) · allowed: \(allowed) · \(s.label), \(s.group.rawValue): \(s.help)"
     }
     private var usable: [Setting] { Workspace.settings.filter { $0.group == .material || $0.group == .cooling || slicing.supported?.contains($0.id) ?? true } }
 
@@ -571,7 +573,7 @@ public final class ToolRunner {
         return "Using setup \(id). One undo takes it all back.\n" + describe() + "\nUse check_print, then slice."
     }
 
-    private func changed() -> String { workspace.changedSettings.map { "\($0.id) \(workspace.value($0.id)!) (was \(workspace.savedValue($0.id)!))" }.joined(separator: ", ") }
+    private func changed() -> String { workspace.changedSettings.map { "\($0.id) \(workspace.value($0.id)!) (was \(workspace.savedValue($0.id)!))\(limited($0.id))" }.joined(separator: ", ") }
 
     private func calibrate(_ a: Arguments) async throws -> String {
         let w = workspace, kind = try a.choice("kind").flatMap(Calibration.Kind.init(rawValue:))

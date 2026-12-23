@@ -131,6 +131,16 @@ class AI:
     def quit(self): self.p.stdin.close(); return self.p.wait(5)
 
 
+def limits():
+    """A setting that asks for more than the printer allows says what it gets."""
+    print('Printer limits')
+    for theme in ('light', 'dark'):
+        a = App(theme=theme, aiControl=True, showsSettings=True, expert=True); a('size 1280 820'); c = AI(a.home)
+        t = c.tool('change_settings', changes=['acceleration=3000', 'travelAcceleration=5000', 'outerWallAcceleration=500'])[1]
+        if theme == 'light': check('says when the printer allows less', 'acceleration 3000 (was 800) (limited to 800 by the printer)' in t and t.count('limited to') == 2, t)
+        a('key /', 'type acceleration', 'wait 900'); a.picture(f'limits-{theme}'); a.quit()
+
+
 def calibration():
     """A test print for each number, from the window to the G-code, then saving what looked best."""
     print('Calibration')
@@ -173,9 +183,10 @@ def shaping():
 model = TMP + '/mushroom.stl'
 mushroom(model)
 try:
-    if ONLY: {'calibration': calibration, 'shaping': shaping}[ONLY](); print(f'{len(failed)} failed'); sys.exit(bool(failed))
+    if ONLY: {'calibration': calibration, 'shaping': shaping, 'limits': limits}[ONLY](); print(f'{len(failed)} failed'); sys.exit(bool(failed))
     calibration()
     shaping()
+    limits()
 
     print('By hand')
     a = App(theme='light', showsSettings=False)

@@ -185,6 +185,13 @@ public struct Printer: Sendable, Equatable, Codable {
         public init(speed: [Double], acceleration: [Double], jerk: [Double]) { self.speed = speed; self.acceleration = acceleration; self.jerk = jerk }
     }
 
+    /// What the print really gets when a setting asks for more than the printer allows, or nil when it gets what it asks for.
+    /// Engines hold every acceleration to the slower of x and y.
+    public func limit(on id: String, _ value: SettingValue) -> Double? {
+        guard Setting.byID[id]?.group == .acceleration, case .number(let v) = value, let most = limits.acceleration.prefix(2).min(), v > most else { return nil }
+        return most
+    }
+
     public init(name: String, width: Double, depth: Double, height: Double, nozzle: Double, filamentDiameter: Double, maxNozzleTemp: Double, maxBedTemp: Double,
                 retraction: Double, retractionSpeed: Double, retractionMinTravel: Double, limits: MotionLimits,
                 startGcode: [String], endGcode: [String], layerGcode: [String] = [], pauseGcode: [String], filamentGcode: [String] = ["M600"]) {

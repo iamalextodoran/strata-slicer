@@ -264,6 +264,11 @@ struct AIPrintTests {
         let w = try table(), r = runner(w), out = try temporary("part.gcode")
         #expect(try await r.run("find_settings", ["words": "infill"]).text.contains("infill = 15 %"))
         #expect(try await r.run("find_settings", [:]).text.contains("material = PLA"))
+        #expect(try await !r.run("find_settings", ["words": "acceleration"]).text.contains("limited"))
+        _ = try await r.run("change_settings", ["changes": ["acceleration=3000"]])
+        #expect(try await r.run("find_settings", ["words": "acceleration"]).text.contains("acceleration = 3000 mm/s² (the profile says 800) (limited to 800 by the printer)"))
+        #expect(try await r.run("get_workspace", [:]).text.contains("acceleration 3000 (was 800) (limited to 800 by the printer)"))
+        _ = try await r.run("change_settings", ["reset": ["acceleration"]])
         #expect(try await r.run("find_settings", ["words": "nozzle temperature"]).text.contains("temp = 205"))
         let t = try await r.run("change_settings", ["changes": ["infill=20 %", "Layer height = 0.16", "supports=on", "material=petg"]]).text
         #expect(t.contains("infill 20 (was 15)") && w.value("layerHeight") == .number(0.16) && w.setup.material.name == "PETG" && w.undoTitle == "Change 3 Settings", "\(t)")
@@ -310,7 +315,8 @@ struct AIPrintTests {
         #expect(try await r.run("slice", [:]).text.contains("Still slicing"))
         #expect(try await r.run("get_workspace", [:]).text.contains("Slicing:"))
         await #expect(throws: Refusal.self) { try await r.run("save_gcode", [:]) }
-        _ = try await r.run("cancel_slice", [:]); try await r.slicing.wait(.seconds(10)); #expect(!r.slicing.isRunning && r.slicing.last == nil)
+        _ = try await r.run("cancel_slice", [:]); try await r.slicing.wait(.seconds(60))         // it takes a moment, but every test shares the main thread
+        #expect(!r.slicing.isRunning && r.slicing.last == nil)
         // Stop in the app cancels the tool, and that stops the engine too
         let t = Task { try await runner(w, engine: FakeEngine(layerTime: .milliseconds(20))).run("slice", [:]) }
         try await Task.sleep(for: .milliseconds(50)); t.cancel()

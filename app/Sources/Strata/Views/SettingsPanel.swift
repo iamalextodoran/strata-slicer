@@ -407,10 +407,14 @@ struct ExpertSettings: View {
 struct SettingRow: View {
     let model: AppModel, setting: Setting, value: SettingValue, changed: Bool
     var body: some View {
+        let printer = model.workspace.printer, limit = printer.limit(on: setting.id, value)
         HStack(spacing: 6) {
             Button { model.resetSetting(setting.id) } label: { Circle().fill(changed ? Color.accent : .clear).frame(width: 6, height: 6).frame(width: 14, height: 24).contentShape(Rectangle()) }
                 .buttonStyle(.plain).focusable(false).disabled(!changed).help(changed ? model.scopedModels.isEmpty ? "Changed. Click to put it back" : "This model's own value. Click to follow the print again" : "").accessibilityLabel(changed ? "Reset \(setting.label)" : "").accessibilityHidden(!changed)
-            Text(setting.label).font(.system(size: 12)).foregroundStyle(changed ? Color.fg : .muted).lineLimit(1).truncationMode(.tail)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(setting.label).font(.system(size: 12)).foregroundStyle(changed ? Color.fg : .muted).lineLimit(1).truncationMode(.tail)
+                if let limit { Text("Printer limit: \(short(limit))").font(.system(size: 10)).foregroundStyle(Color.accentText).lineLimit(1) }
+            }
             Spacer(minLength: 4)
             switch setting.kind {
             case .number(_, let unit): field(unit)
@@ -423,7 +427,8 @@ struct SettingRow: View {
                 .frame(width: 128)
             }
         }
-        .padding(.leading, 4).padding(.trailing, 12).frame(height: 32).contentShape(Rectangle()).help(setting.help)
+        .padding(.leading, 4).padding(.trailing, 12).frame(height: limit == nil ? 32 : 40).contentShape(Rectangle())
+        .help(limit.map { "\(setting.help) Strata never asks the \(printer.name) for more than \(short($0)) mm/s²." } ?? setting.help)
     }
     @ViewBuilder private func field(_ unit: String) -> some View {
         if case .number(let v) = value { NumberField(label: setting.label, value: v, unit: v == 0 && setting.id.hasSuffix("ineWidth") ? "auto" : unit, digits: 3) { model.set(setting.id, .number($0)) }.frame(width: unit.count > 3 ? 96 : 80) }
