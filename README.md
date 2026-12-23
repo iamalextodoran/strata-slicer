@@ -57,7 +57,8 @@ temperatures, with Pause and Stop. A printer that only prints from a card can't 
 
 On a tool changer like the Flashforge Creator 5 Pro, a row of heads shows under the filament. Click one to load a filament and
 pick the color it shows in. Pick models and press 1 to 4 to print them with that head, or paint parts of a model with **Paint**
-(P). Slices then show each filament in its color, with the grams of each. ABS, ASA and PA-CF warm the Creator's chamber to
+(P). Slices then show each filament in its color, with the grams of each. 3MF files from
+Bambu Studio and OrcaSlicer bring the head of each part and the colors along. ABS, ASA and PA-CF warm the Creator's chamber to
 60 °C on their own, and **PLA 0.2 Fast** uses its full speed with PLA High Speed.
 
 ### Another nozzle
