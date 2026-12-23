@@ -595,8 +595,10 @@ released on its own.
   ramming, no purging between separate nozzles. Orca needs a prime tower whenever more than one head prints, so there always
   is one, as a cone, in a free corner. Painted triangles go to the engine as its painted regions; nothing outside engine/ knows.
 - Painting: the **Paint** tool (P) paints with a brush of any size, each stroke one undo step, and a model's own head erases.
-  Painting splits triangles until they're small enough for the brush, without cracks. The AI paints by height and by the way
-  sides face, and loads, colors and assigns heads with the `filaments` tool.
+  Painting splits triangles until they're small enough for the brush, without cracks. The AI paints a height range (cut exactly
+  there), the flat face at a point, the sides that face one way, or everything, with `paint` in `edit_models`. It picks heads
+  with `set_head` there, and loads and colors them with `set_head_filament`.
+- 3MF files from Bambu Studio and OrcaSlicer bring the head of each part and the filament colors along.
 - The Creator 5 Pro: a heated chamber, warmed with M141 and M191 for filaments that want it (ABS, ASA and PA-CF at 60 °C, at
   most 65 °C), new filaments (ABS, ASA, PA-CF, PLA High Speed), and **PLA 0.2 Fast** with Flashforge's own speeds and
   accelerations. Strata still never goes past 300 °C, though the printer allows 320 °C.

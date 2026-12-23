@@ -11,8 +11,15 @@ public final class Kept: @unchecked Sendable {
         public var path: String
         public var opened: Date
         public var parts: [Part]
+        /// The filaments' colors that came with it, by head from 0.
+        var colors: [Int: String]?
         public var id: String { path }
-        public struct Part: Codable, Sendable, Equatable { public var name: String, mesh: UUID, triangles: Int }
+        public struct Part: Codable, Sendable, Equatable {
+            public var name: String, mesh: UUID, triangles: Int
+            var head: Int?
+            /// Its painting, as how many triangles in a row, then with what, and so on.
+            var paint: [Int]?
+        }
         public var triangles: Int { parts.reduce(0) { $0 + $1.triangles } }
     }
 
@@ -56,9 +63,11 @@ public final class Kept: @unchecked Sendable {
     public var recents: [Recent] { lock.withLock { recentList } }
 
     /// Puts a file at the top of the list. Its copy is written in the background.
-    public func remember(_ url: URL, _ parts: [(name: String, mesh: Mesh)]) {
+    public func remember(_ url: URL, _ opened: ModelFile.Opened) {
+        let parts = opened.models
         guard !parts.isEmpty else { return }
-        let r = Recent(name: url.lastPathComponent, path: url.path, opened: Date(), parts: parts.map { Recent.Part(name: $0.name, mesh: $0.mesh.id, triangles: $0.mesh.triangleCount) })
+        let r = Recent(name: url.lastPathComponent, path: url.path, opened: Date(), parts: parts.map { Recent.Part(name: $0.name, mesh: $0.mesh.id, triangles: $0.mesh.triangleCount, head: $0.head == 0 ? nil : $0.head, paint: $0.paint.map(Self.packed)) },
+                       colors: opened.colors.isEmpty ? nil : opened.colors)
         lock.withLock {
             recentList.removeAll { $0.path == r.path }
             recentList.insert(r, at: 0)
@@ -73,12 +82,26 @@ public final class Kept: @unchecked Sendable {
     }
 
     /// The models of a recent file, from Strata's own copy.
-    public func open(_ r: Recent) throws -> [(name: String, mesh: Mesh)] {
+    public func open(_ r: Recent) throws -> ModelFile.Opened {
         queue.sync {}                      // a copy that's still being written
-        return try r.parts.map { p in
+        return .init(file: r.name, models: try r.parts.map { p in
             guard let m = read(p.mesh) else { throw Refusal("Strata's copy of \(r.name) is gone. Open the file itself.") }
-            return (p.name, m)
+            return .init(name: p.name, mesh: m, head: min(max(p.head ?? 0, 0), 63), paint: p.paint.flatMap { Self.unpacked($0, count: m.triangleCount) })
+        }, colors: r.colors ?? [:])
+    }
+
+    private static func packed(_ paint: [UInt8]) -> [Int] {
+        var out: [Int] = []
+        for v in paint { if out.last == Int(v) { out[out.count - 2] += 1 } else { out += [1, Int(v)] } }
+        return out
+    }
+    private static func unpacked(_ runs: [Int], count: Int) -> [UInt8]? {
+        var out: [UInt8] = []
+        for i in stride(from: 0, to: runs.count - 1, by: 2) {
+            guard runs[i] > 0, runs[i] <= count - out.count, 0...64 ~= runs[i + 1] else { return nil }
+            out += Array(repeating: UInt8(runs[i + 1]), count: runs[i])
         }
+        return out.count == count ? out : nil
     }
 
     public func forget(_ path: String) {

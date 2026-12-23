@@ -120,7 +120,10 @@ public final class AIControl {
         case "cancel_slice": return "Stopping the slice"
         case "save_gcode": return "Saving the G-code"
         case "undo": return a["redo"] == .bool(true) ? "Redoing" : "Undoing"
+        case "set_head_filament": return "Changing filaments"
         case "edit_models":
+            if a["action"] == "set_head" { return "Changing heads" }
+            if a["action"] == "paint" || a["action"] == "clear_paint" { return "Painting" }
             if case .string(let s)? = a["action"], let k = Action.Kind(rawValue: s) {
                 return switch k {
                 case .move, .moveBy: "Moving"

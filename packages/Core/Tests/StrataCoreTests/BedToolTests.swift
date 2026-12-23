@@ -199,14 +199,14 @@ struct KeptTests {
     func recents() throws {
         let f = folder(); defer { try? FileManager.default.removeItem(at: f) }
         let kept = Kept(folder: f), a = Mesh.box(10, 10, 10), b = ball()
-        kept.remember(URL(filePath: "/nowhere/a.stl"), [("a", a)])
-        kept.remember(URL(filePath: "/nowhere/b.3mf"), [("b", b)])
-        kept.remember(URL(filePath: "/nowhere/a.stl"), [("a", a)])
+        kept.remember(URL(filePath: "/nowhere/a.stl"), .init(file: "a.stl", models: [.init(name: "a", mesh: a)]))
+        kept.remember(URL(filePath: "/nowhere/b.3mf"), .init(file: "b.3mf", models: [.init(name: "b", mesh: b)]))
+        kept.remember(URL(filePath: "/nowhere/a.stl"), .init(file: "a.stl", models: [.init(name: "a", mesh: a)]))
         kept.flush()
         #expect(kept.recents.map(\.name) == ["a.stl", "b.3mf"])
         let again = Kept(folder: f)
         #expect(again.recents.map(\.name) == ["a.stl", "b.3mf"])
-        let opened = try again.open(again.recents[1])
+        let opened = try again.open(again.recents[1]).models
         #expect(opened[0].mesh.id == b.id && opened[0].mesh.vertices == b.vertices && opened[0].mesh.indices == b.indices)
         try again.rename("/nowhere/b.3mf", to: "ball")
         again.forget("/nowhere/a.stl")
@@ -220,8 +220,8 @@ struct KeptTests {
     func clear() throws {
         let f = folder(); defer { try? FileManager.default.removeItem(at: f) }
         let w = try StrataCoreTests.bed(.box(10, 10, 10)), kept = Kept(folder: f)
-        kept.remember(URL(filePath: "/nowhere/a.stl"), [("a", ball())])
-        kept.remember(URL(filePath: "/nowhere/b.stl"), [("b", try #require(w.scene[1]).mesh)])
+        kept.remember(URL(filePath: "/nowhere/a.stl"), .init(file: "a.stl", models: [.init(name: "a", mesh: ball())]))
+        kept.remember(URL(filePath: "/nowhere/b.stl"), .init(file: "b.stl", models: [.init(name: "b", mesh: try #require(w.scene[1]).mesh)]))
         kept.keep(w.scene); kept.flush()
         #expect(try FileManager.default.contentsOfDirectory(atPath: f.appending(path: "models").path).count == 2)
         kept.forgetAll()

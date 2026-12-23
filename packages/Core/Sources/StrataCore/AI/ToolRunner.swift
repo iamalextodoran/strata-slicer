@@ -56,7 +56,7 @@ public final class ToolRunner {
         case "add_models": return [.text(try await add(a))]
         case "edit_models": return [.text(try await edit(a))]
         case "layer_changes": return [.text(try layerChanges(a))]
-        case "filaments": return [.text(try filaments(a))]
+        case "set_head_filament": return [.text(try setHeadFilament(a))]
         case "calibrate": return [.text(try await calibrate(a))]
         case "recent_files": return [.text(try await recent(a))]
         case "analyze_models": return [.text(try await analyze(a))]
@@ -125,23 +125,46 @@ public final class ToolRunner {
         }
         let each = try await Self.readEach(files)
         try Task.checkCancellation()
-        let models = each.flatMap(\.models)
-        let ids = try workspace.add(models)
-        for (f, m) in each { kept.remember(f, m) }
-        return "Added \(models.count == 1 ? "1 model" : "\(models.count) models").\n" + lines(ids)
+        let (ids, notes) = try await place(each.map(\.opened))
+        for (f, o) in each { kept.remember(f, o) }
+        return "Added \(ids.count == 1 ? "1 model" : "\(ids.count) models").\n" + (notes + [lines(ids)] + (each.contains { !$0.opened.colors.isEmpty } && workspace.heads.count > 1 ? [headsText()] : [])).joined(separator: "\n")
     }
 
-    /// Reads files next to each other, away from the window.
-    public nonisolated static func read(_ files: [URL]) async throws -> [(name: String, mesh: Mesh)] { try await readEach(files).flatMap(\.models) }
+    /// Puts opened files on the bed with their heads and colors, as one step. Asks before it replaces colors the user picked. The notes
+    /// say what couldn't stay as it was in the file. The window opens files with this too.
+    public func place(_ files: [ModelFile.Opened], ask: ((String, String) async -> Bool)? = nil) async throws -> (ids: [Int], notes: [String]) {
+        let w = workspace, count = w.heads.count
+        var notes: [String] = [], colors: [Int: String] = [:]
+        for f in files {
+            let missing = f.heads.filter { $0 >= count }.map { $0 + 1 }.sorted()
+            if !missing.isEmpty {
+                let list = missing.count == 1 ? "head \(missing[0])" : "heads " + missing.dropLast().map(String.init).joined(separator: ", ") + " and \(missing.last!)"
+                notes.append("\(f.file) also uses \(list), but \(w.printer.name) has \(count == 1 ? "one head" : "\(count) heads"). What was for \(missing.count == 1 ? "it" : "them") prints with head 1 now. To keep every head, switch to a printer that has them, then open the file again.")
+            }
+            // only the heads it prints with, and the first file counts
+            if count > 1 { for i in f.heads where i < count { if let c = f.colors[i], colors[i] == nil { colors[i] = c } } }
+        }
+        let now = w.heads, new = colors.filter { $0.value != now[$0.key].color }.sorted { $0.key < $1.key }
+        if new.contains(where: { now[$0.key].color != Head.standard($0.key).color }) {
+            let question = "Use the filament colors from \(files.filter { !$0.colors.isEmpty }.map(\.file).joined(separator: ", "))? " + new.map { "Head \($0.key + 1): \($0.value) instead of \(now[$0.key].color)." }.joined(separator: " ")
+            let yes = if let ask { await ask(question, "Use them") } else { await app.ask(question, yes: "Use them") }
+            try Task.checkCancellation()
+            if !yes { colors = [:]; notes.append("The user kept the colors the heads had.") }
+        }
+        return (try w.add(files.flatMap(\.models), colors: colors), notes)
+    }
 
-    /// The same, file by file.
-    public nonisolated static func readEach(_ files: [URL]) async throws -> [(file: URL, models: [(name: String, mesh: Mesh)])] {
-        try await withThrowingTaskGroup(of: (Int, [ModelFile.Content]).self) { group in
-            var next = 0, all = [[ModelFile.Content]](repeating: [], count: files.count)
-            func start() { if next < files.count { let i = next; next += 1; group.addTask { (i, try ModelFile.read(files[i])) } } }
+    /// Reads one file, away from the window.
+    public nonisolated static func read(_ file: URL) async throws -> ModelFile.Opened { try await readEach([file])[0].opened }
+
+    /// Reads files next to each other.
+    public nonisolated static func readEach(_ files: [URL]) async throws -> [(file: URL, opened: ModelFile.Opened)] {
+        try await withThrowingTaskGroup(of: (Int, ModelFile.Opened).self) { group in
+            var next = 0, all = [ModelFile.Opened?](repeating: nil, count: files.count)
+            func start() { if next < files.count { let i = next; next += 1; group.addTask { (i, try ModelFile.open(files[i])) } } }
             for _ in 0..<4 { start() }
-            while let (i, content) = try await group.next() { all[i] = content; start() }
-            return zip(files, all).map { ($0, $1.map { ($0.name, $0.mesh) }) }
+            while let (i, opened) = try await group.next() { all[i] = opened; start() }
+            return zip(files, all).map { ($0, $1!) }
         }
     }
 
@@ -191,10 +214,10 @@ public final class ToolRunner {
             return "Cut into \(r.ids.count - (c.connector == .dowels && c.keep == .both ? n : 0) == 1 ? "one piece" : "two pieces").\(joined) undo puts it back together.\n" + lines(r.ids)
         case "replace":
             guard let path = try a.text("file") else { throw Refusal("replace needs file.") }
-            let f = try file(path), read = try await Self.readEach([f])[0].models
+            let f = try file(path), opened = try await Self.read(f), read = opened.models
             guard read.count == 1 else { throw Refusal("\(f.lastPathComponent) has \(read.count) models. replace needs a file with one.") }
             try workspace.replace(id, with: read[0].mesh, name: read[0].name)
-            kept.remember(f, read)
+            kept.remember(f, opened)
             return "Replaced. undo brings the old one back.\n" + lines([id])
         case "simplify":
             guard let n = try a.whole("triangles") else { throw Refusal("simplify needs triangles.") }
@@ -259,8 +282,8 @@ public final class ToolRunner {
         }
         switch action {
         case "open":
-            let ids = try workspace.add(try kept.open(r))
-            return "Opened \(r.name).\n" + lines(ids)
+            let (ids, notes) = try await place([try kept.open(r)])
+            return "Opened \(r.name).\n" + (notes + [lines(ids)]).joined(separator: "\n")
         case "rename":
             guard let new = try a.text("new_name") else { throw Refusal("rename needs new_name.") }
             try kept.rename(r.path, to: new)
@@ -277,6 +300,10 @@ public final class ToolRunner {
         if ["merge", "split", "cut", "replace", "simplify", "block_supports", "enforce_supports", "model_settings"].contains(name) {
             if let ids, ids.isEmpty { throw Refusal("models is empty. Give model numbers, or leave it out.") }
             return try await reshape(name, a, ids)
+        }
+        if ["set_head", "paint", "clear_paint"].contains(name) {
+            if let ids, ids.isEmpty { throw Refusal("models is empty. Give model numbers, or leave it out.") }
+            return try color(name, a, ids)
         }
         if name == "select" {
             let ids = ids ?? []
@@ -413,46 +440,54 @@ public final class ToolRunner {
     }
     // MARK: setups
 
-    private func filaments(_ a: Arguments) throws -> String {
-        let action = try a.choice("action")!, w = workspace
-        let uses = ["list": [String](), "load": ["head", "material"], "color": ["head", "color"], "assign": ["head", "models"], "paint": ["head", "models", "from_mm", "to_mm", "facing", "degrees"], "clear_paint": ["models"]][action]!
-        for i in a.tool.inputs where a.has(i.name) && !(uses + ["action"]).contains(i.name) {
-            throw Refusal("\(action) doesn't use \(i.name).\(uses.isEmpty ? "" : " It uses: \(uses.joined(separator: ", ")).")")
-        }
-        if action != "list" && w.heads.count < 2 { throw Refusal("\(w.printer.name) has one head. Every model prints with it; for colors partway up, use a filament change in layer_changes.") }
-        func head() throws -> Int {
-            guard let h = try a.whole("head") else { throw Refusal("\(action) needs head, from 1 to \(w.heads.count).") }
-            guard (1...w.heads.count).contains(h) else { throw Refusal("\(w.printer.name) has heads 1 to \(w.heads.count).") }
-            return h - 1
-        }
-        func models() throws -> [Int] {
-            if let ids = try ids(a) { return ids }
-            guard !w.scene.selection.isEmpty else { throw Refusal("Say which models, or pick some first.") }
-            return w.scene.selection.sorted()
-        }
-        var done = ""
-        switch action {
-        case "load":
-            guard let name = try a.text("material") else { throw Refusal("load needs material.") }
-            let m = try w.library.material(name)
+    /// The head that was asked for, from 0.
+    private func head(_ a: Arguments, for what: String) throws -> Int {
+        let w = workspace
+        guard w.heads.count > 1 else { throw Refusal("\(w.printer.name) has one head. Every model prints with it; for colors partway up, use a filament change in layer_changes.") }
+        guard let h = try a.whole("head") else { throw Refusal("\(what) needs head, from 1 to \(w.heads.count).") }
+        guard 1...w.heads.count ~= h else { throw Refusal("\(w.printer.name) has heads 1 to \(w.heads.count), not \(h).") }
+        return h - 1
+    }
+
+    private func setHeadFilament(_ a: Arguments) throws -> String {
+        let w = workspace, h = try head(a, for: "set_head_filament"), material = try a.text("material"), color = try a.text("color")
+        guard material != nil || color != nil else { throw Refusal("Say what to change: material, color, or both.") }
+        if let color, !Head.isColor(color) { throw Refusal("color has to be # and six digits from 0 to F, like #DC0F0F, not \"\(color)\".") }
+        if let material {
+            let m = try w.library.material(material)
             try notTooHot(["temp": .number(m.temp), "firstLayerTemp": .number(m.firstLayerTemp), "bedTemp": .number(m.bedTemp), "firstLayerBedTemp": .number(m.firstLayerBedTemp), "chamberTemp": .number(m.chamberTemp ?? 0)])
-            try w.load(name, head: try head())
-        case "color":
-            guard let c = try a.text("color"), Head.isColor(c) else { throw Refusal("color needs a color like #E11D48.") }
-            try w.color(c, head: try head())
-        case "assign": try w.print(with: try head(), try models())
-        case "paint":
-            let h = try head(), facing = try a.choice("facing").flatMap(Facing.init(rawValue:))
-            var counts: [String] = []
-            for id in try models() {
-                let n = try w.paint(id, head: h, from: try a.number("from_mm"), to: try a.number("to_mm"), facing: facing, within: try a.number("degrees") ?? 30)
-                counts.append("\(n) triangles of \(w.scene[id]?.name ?? "\(id)")")
-            }
-            done = "Painted " + counts.joined(separator: ", ") + ". "
-        case "clear_paint": try w.clearPaint(try models())
-        default: break
         }
-        return (action == "list" ? "" : done.isEmpty ? "Done. " : done) + headsText() + (action == "list" ? "" : "\n" + sliceState())
+        try w.fill(head: h, material: material, color: color)
+        return "Done. " + headsText() + "\n" + sliceState()
+    }
+
+    /// set_head, paint and clear_paint.
+    private func color(_ name: String, _ a: Arguments, _ ids: [Int]?) throws -> String {
+        let uses = ["set_head": ["head"], "paint": ["head", "from_mm", "to_mm", "point", "facing", "degrees", "all"], "clear_paint": []][name]!
+        for i in a.tool.inputs where a.has(i.name) && !(uses + ["action", "models"]).contains(i.name) {
+            throw Refusal("\(name) doesn't use \(i.name). \(uses.isEmpty ? "It needs nothing else." : "It uses: \(uses.joined(separator: ", ")).")")
+        }
+        let w = workspace, list = try w.targets(nil, ids)
+        func done(_ t: String) -> String { t + "\n" + lines(list) + "\n" + headsText() + "\n" + sliceState() }
+        switch name {
+        case "clear_paint":
+            guard list.contains(where: { w.scene[$0]?.paint != nil }) else { throw Refusal("There's no painting to clear.") }
+            try w.clearPaint(list)
+            return done("Cleared the painting.")
+        case "set_head":
+            let h = try head(a, for: name)
+            try w.print(with: h, list)
+            return done("Prints with head \(h + 1)." + (list.contains { w.scene[$0]?.paint != nil } ? " What's painted keeps its own heads; clear_paint takes the painting away." : ""))
+        default:
+            let h = try head(a, for: name)
+            guard list.count == 1 else { throw Refusal("paint works on one model at a time. Say which in models.") }
+            let id = list[0], from = try a.number("from_mm"), to = try a.number("to_mm"), point = try a.point("point"), facing = try a.choice("facing").flatMap(Facing.init(rawValue:)), all = try a.yesNo("all") ?? false
+            guard [from != nil || to != nil, point != nil, facing != nil, all].filter({ $0 }).count == 1 else { throw Refusal("paint needs exactly one of these: from_mm and to_mm, point, facing, or all: true.") }
+            if a.has("degrees") && facing == nil { throw Refusal("degrees only goes with facing.") }
+            let n = if let point { try w.paint(id, head: h, faceAt: point) } else if all { try w.paintAll(id, head: h) }
+                else { try w.paint(id, head: h, from: from, to: to, facing: facing, within: try a.number("degrees") ?? 30) }
+            return done(n == 0 ? "Nothing changed: that prints with head \(h + 1) already." : w.scene[id]!.head == h && !all ? "That prints with the model's own head \(h + 1) again." : "Painted with head \(h + 1).")
+        }
     }
     func headsText() -> String {
         let w = workspace, heads = w.heads
@@ -725,7 +760,8 @@ public final class ToolRunner {
         if m.isMirrored { t += ", mirrored" }
         if workspace.heads.count > 1 {
             t += ", head \(m.head + 1)"
-            if let p = m.paint { let others = Set(p).subtracting([0]).sorted().map { "\($0)" }; if !others.isEmpty { t += ", painted with head \(others.joined(separator: ", "))" } }
+            let painted = m.paintedHeights
+            if !painted.isEmpty { t += ", painted with head " + painted.map { "\($0.head) (\($0.to - $0.from < 0.005 ? "at z \(short($0.to))" : "z \(short($0.from)) to \(short($0.to))"))" }.joined(separator: ", ") }
         }
         if !m.blockers.isEmpty { t += ", support blockers: " + m.blockerBounds.map { b in "x \(short(b.center.x)) y \(short(b.center.y)) z \(short(b.min.z)), \(short(b.size.x)) × \(short(b.size.y)) × \(short(b.size.z)) mm" }.joined(separator: "; ") }
         if !m.enforcers.isEmpty { t += ", support enforcers: " + m.bounds(.enforcer).map { b in "x \(short(b.center.x)) y \(short(b.center.y)) z \(short(b.min.z)), \(short(b.size.x)) × \(short(b.size.y)) × \(short(b.size.z)) mm" }.joined(separator: "; ") }

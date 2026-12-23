@@ -60,8 +60,6 @@ public enum Facing: String, Sendable, CaseIterable {
 }
 
 extension Workspace {
-    /// How fine painting by height is, in mm.
-    static let paintDetail = 1.0
     /// Painting never makes a model bigger than this.
     static let mostPaintedTriangles = 1_500_000
 
@@ -74,23 +72,41 @@ extension Workspace {
         guard from != nil || to != nil || facing != nil else { throw Refusal("Say where: between two heights, the sides facing one way, or both. To paint all of it, print it with that head.") }
         if let from, let to, !(to > from) { throw Refusal("The top must be above the bottom.") }
         guard (1...90).contains(degrees) else { throw Refusal("The angle must be 1 to 90°.") }
-        // heights need small triangles, or a band would take whole sides with it
-        if from != nil || to != nil { m = refined(m, detail: Self.paintDetail) }
-        let (v, ix) = m.placedTriangles(), flip: Float = simd_determinant(m.shape) < 0 ? -1 : 1
-        let lowest = from ?? -.infinity, highest = to ?? .infinity, cosine = cos(degrees * .pi / 180)
-        var chosen: [Int] = []
-        for t in 0..<ix.count / 3 {
-            let p = (0..<3).map { k in let i = Int(ix[t * 3 + k]) * 3; return SIMD3<Double>(Double(v[i]), Double(v[i + 1]), Double(v[i + 2])) }
-            let middle = (p[0] + p[1] + p[2]) / 3
-            guard middle.z >= lowest && middle.z <= highest else { continue }
-            if let facing {
-                let n = simd_cross(p[1] - p[0], p[2] - p[0]) * Double(flip)
-                guard simd_length(n) > 1e-12, simd_dot(simd_normalize(n), facing.vector) >= cosine else { continue }
-            }
-            chosen.append(t)
+        // cut exactly at the heights, or a band would take whole sides with it
+        m = m.cut(at: [from, to].compactMap { $0 })
+        let cosine = cos(degrees * .pi / 180)
+        var chosen = m.triangles(from: from ?? -.infinity, to: to ?? .infinity)
+        if let facing { chosen = chosen.filter { simd_dot(m.normal(ofTriangle: $0), facing.vector) >= cosine } }
+        guard !chosen.isEmpty else {
+            throw Refusal(facing == nil ? "Nothing of \(m.name) is between those heights. It goes from \(short(m.bounds.min.z)) to \(short(m.bounds.max.z)) mm above the bed." : "No side of \(m.name) there faces \(facing!.rawValue).")
         }
-        guard !chosen.isEmpty else { throw Refusal("Nothing of \(m.name) is there.") }
         return try paint(m, triangles: chosen, head: head, title: "Paint \(m.name)")
+    }
+
+    /// Paints the flat face at a point on the bed, as one step. Returns how many triangles changed.
+    @discardableResult
+    public func paint(_ id: Int, head: Int, faceAt point: SIMD3<Double>) throws -> Int {
+        guard let m = scene[id] else { throw Refusal("There's no model \(id).") }
+        guard heads.indices.contains(head) else { throw Refusal("\(printer.name) has \(heads.count == 1 ? "one head" : "\(heads.count) heads"), not \(head + 1).") }
+        func words(_ p: SIMD3<Double>) -> String { "x \(short(p.x)) y \(short(p.y)) z \(short(p.z))" }
+        guard let face = m.flatFace(at: point) else { throw Refusal("\(m.name) has no surface.") }
+        let off = simd_distance(face.closest, point)
+        guard off <= 0.5 else { throw Refusal("\(m.name) has no surface at \(words(point)). The closest is at \(words(face.closest)), \(short(off)) mm away.") }
+        return try paint(m, triangles: face.triangles, head: head, title: "Paint \(m.name)")
+    }
+
+    /// Paints all of a model, as one step. It then simply prints with that head, so no other head has to be ready for it.
+    @discardableResult
+    public func paintAll(_ id: Int, head: Int) throws -> Int {
+        guard let m = scene[id] else { throw Refusal("There's no model \(id).") }
+        guard heads.indices.contains(head) else { throw Refusal("\(printer.name) has \(heads.count == 1 ? "one head" : "\(heads.count) heads"), not \(head + 1).") }
+        guard m.head != head || m.paint != nil else { return 0 }
+        let all = heads
+        step("Paint \(m.name)") { scene in
+            scene.heads = all
+            for i in scene.models.indices where scene.models[i].id == id { scene.models[i].head = head; scene.models[i].paint = nil }
+        }
+        return m.mesh.triangleCount
     }
 
     /// Paints these triangles of a model (as it is, or refined first), as one step. For the brush and for `paint`.
@@ -101,6 +117,7 @@ extension Workspace {
         var paint = m.paint ?? Array(repeating: 0, count: m.mesh.triangleCount)
         var changed = 0
         for t in triangles where paint.indices.contains(t) && paint[t] != value { paint[t] = value; changed += 1 }
+        guard changed > 0 else { return 0 }
         m.paint = paint.contains { $0 != 0 } ? paint : nil
         let all = heads, done = m
         step(title) { scene in

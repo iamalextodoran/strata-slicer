@@ -53,27 +53,25 @@ extension Workspace {
     }
 
     /// Loads a material in a head. In the first head it's the profile's material.
-    public func load(_ material: String, head: Int) throws {
-        let m = try library.material(material)
-        let all = heads
-        guard all.indices.contains(head) else { throw Refusal("\(printer.name) has \(all.count == 1 ? "one head" : "\(all.count) heads"), not \(head + 1).") }
-        if head == 0 { return try use(material: m.name) }
-        guard all[head].material != m.name else { return }
-        step("Load \(m.name) in Head \(head + 1)") { scene in
-            scene.heads = all
-            scene.heads[head].material = m.name
-        }
-    }
+    public func load(_ material: String, head: Int) throws { try fill(head: head, material: material) }
+    public func color(_ color: String, head: Int) throws { try fill(head: head, color: color) }
 
-    public func color(_ color: String, head: Int) throws {
+    /// Loads a material in a head, sets the color it shows in, or both, as one step.
+    public func fill(head: Int, material name: String? = nil, color: String? = nil) throws {
         let all = heads
         guard all.indices.contains(head) else { throw Refusal("\(printer.name) has \(all.count == 1 ? "one head" : "\(all.count) heads"), not \(head + 1).") }
-        guard Head.isColor(color) else { throw Refusal("A color looks like #F97316, not \(color).") }
-        let color = color.uppercased()
-        guard all[head].color != color else { return }
-        step("Color Head \(head + 1)") { scene in
+        if let color, !Head.isColor(color) { throw Refusal("A color is # and six digits from 0 to F, like #F97316, not \(color).") }
+        let new = try name.map { try library.material($0).name }
+        let loads = new != nil && new != (head == 0 ? profile.material : all[head].material), colors = color != nil && color!.uppercased() != all[head].color
+        guard loads || colors else { return }
+        // the first head holds the profile's material
+        let (profile, use) = loads && head == 0 ? try changed([:], material: new) : (scene.profile, "Load \(new ?? "") in Head \(head + 1)")
+        step(loads && colors ? "\(use) and Color It" : loads ? use : "Color Head \(head + 1)") { scene in
+            scene.profile = profile
+            guard head > 0 || colors else { return }
             scene.heads = all
-            scene.heads[head].color = color
+            if loads && head > 0 { scene.heads[head].material = new }
+            if colors { scene.heads[head].color = color!.uppercased() }
         }
     }
 
@@ -83,6 +81,7 @@ extension Workspace {
         guard !ids.isEmpty else { throw Refusal("Pick a model first.") }
         guard heads.indices.contains(head) else { throw Refusal("\(printer.name) has \(heads.count == 1 ? "one head" : "\(heads.count) heads"), not \(head + 1).") }
         for id in ids where scene[id] == nil { throw Refusal("There's no model \(id).") }
+        guard scene.models.contains(where: { ids.contains($0.id) && $0.head != head }) else { return }
         let all = heads
         step("Print with Head \(head + 1)") { scene in
             scene.heads = all

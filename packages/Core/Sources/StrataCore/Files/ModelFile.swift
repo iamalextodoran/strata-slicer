@@ -5,10 +5,38 @@ import Foundation
 public enum ModelFile {
     public static let kinds = ["stl", "obj", "3mf"]
 
-    public struct Content: Sendable { public var name: String; public var mesh: Mesh }
+    public struct Content: Sendable {
+        public var name: String, mesh: Mesh
+        /// The head it prints with, from 0, and its painted triangles, like a `Model`'s.
+        public var head = 0, paint: [UInt8]?
+        public init(name: String, mesh: Mesh, head: Int = 0, paint: [UInt8]? = nil) { self.name = name; self.mesh = mesh; self.head = head; self.paint = paint }
+
+        /// The heads it needs, from 0.
+        var heads: Set<Int> { Set((paint.map(Set.init) ?? [0]).map { $0 == 0 ? head : Int($0) - 1 }) }
+        /// For a printer with this many heads: what's for a head it doesn't have prints with the first one.
+        func fitted(heads count: Int) -> Content {
+            guard let most = heads.max(), most >= count || head >= count else { return self }
+            var c = self
+            c.head = head < count ? head : 0
+            let first: UInt8 = c.head == 0 ? 0 : 1
+            c.paint = Model.joinedPaint(head: c.head, [(c.head, paint?.map { v in v == 0 ? (head < count ? 0 : first) : Int(v) > count ? first : v }, mesh.triangleCount)])
+            return c
+        }
+    }
+    /// Everything in a file.
+    public struct Opened: Sendable {
+        /// The file's name, for messages.
+        public var file: String, models: [Content]
+        /// The filaments' colors, by head from 0, if the file has them.
+        public var colors: [Int: String] = [:]
+        public init(file: String, models: [Content], colors: [Int: String] = [:]) { self.file = file; self.models = models; self.colors = colors }
+        var heads: Set<Int> { models.reduce(into: []) { $0.formUnion($1.heads) } }
+    }
+
+    public static func read(_ url: URL) throws -> [Content] { try open(url).models }
 
     /// One or more models. Slow for big files, so don't call it where the window is drawn.
-    public static func read(_ url: URL) throws -> [Content] {
+    public static func open(_ url: URL) throws -> Opened {
         let file = url.lastPathComponent, kind = url.pathExtension.lowercased()
         guard kinds.contains(kind) else { throw Refusal("\(file) isn't a model Strata can open. It opens STL, 3MF and OBJ files.") }
         var isFolder: ObjCBool = false
@@ -16,14 +44,16 @@ public enum ModelFile {
         let name = safe((file as NSString).deletingPathExtension)
         let data: Data
         do { data = try Data(contentsOf: url, options: .mappedIfSafe) } catch { throw Refusal("Couldn't open \(file): \(error.localizedDescription)") }
-        let models: [Content] = switch kind {
-        case "stl": [Content(name: name, mesh: try STL.read(data, name: file))]
-        case "obj": [Content(name: name, mesh: try OBJ.read(data, name: file))]
-        default: try ThreeMF.read(data, name: file).map { Content(name: $0.name.isEmpty ? name : safe($0.name), mesh: $0.mesh) }
+        var opened = switch kind {
+        case "stl": Opened(file: file, models: [Content(name: name, mesh: try STL.read(data, name: file))])
+        case "obj": Opened(file: file, models: [Content(name: name, mesh: try OBJ.read(data, name: file))])
+        default: try ThreeMF.open(data, name: file)
         }
+        for i in opened.models.indices { opened.models[i].name = opened.models[i].name.isEmpty ? name : safe(opened.models[i].name) }
+        let models = opened.models
         for m in models where m.mesh.bounds.size.max() > 5000 { throw Refusal("\(file) is \(short(m.mesh.bounds.size.max(), digits: 0)) mm big. The most is 5000 mm.") }
         for m in models where m.mesh.bounds.size.max() <= 0 { throw Refusal("\(file) has no size.") }
-        return models
+        return opened
     }
 
     /// Names come from files that others made, so: one line, no control characters, not too long.

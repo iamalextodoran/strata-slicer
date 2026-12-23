@@ -5,7 +5,7 @@
 
 The app gets its own empty settings folder, so it never touches yours. A window shows up while this runs.
 """
-import base64, json, math, os, re, select, shutil, struct, subprocess, sys, tempfile, threading, time
+import base64, json, math, os, re, select, shutil, struct, subprocess, sys, tempfile, threading, time, zipfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROGRAMS = ROOT + '/build/test/Strata Slicer.app/Contents/MacOS/'
 TMP = tempfile.mkdtemp(prefix='strata-check-')
@@ -45,6 +45,31 @@ def ball(path, n=720):
             for j in range(n):
                 p, q, r, t = rows[i][j], rows[i][(j + 1) % n], rows[i + 1][j], rows[i + 1][(j + 1) % n]
                 f.write(pack(0, 0, 0, *p, *r, *q, 0)); f.write(pack(0, 0, 0, *q, *r, *t, 0))
+
+
+def emblem(path):
+    """100 × 100 × 3.4 mm, with flat tops at 2.0, 2.6 and 3.4 mm, closed all around."""
+    n = 10; high = lambda x, y: (3.4 if (d := max(abs(x - 4.5), abs(y - 4.5))) < 2 else 2.6 if d < 4 else 2.0) if 0 <= x < n and 0 <= y < n else 0
+    t = []; quad = lambda p, q, r, s: t.extend([(p, q, r), (p, r, s)])
+    for y in range(n):
+        for x in range(n):
+            h, a, b = high(x, y), x * 10, y * 10; c, d = a + 10, b + 10
+            quad((a, b, h), (c, b, h), (c, d, h), (a, d, h)); quad((a, b, 0), (a, d, 0), (c, d, 0), (c, b, 0))
+            for l, p, q in [(high(x - 1, y), (a, d), (a, b)), (high(x + 1, y), (c, b), (c, d)), (high(x, y - 1), (a, b), (c, b)), (high(x, y + 1), (c, d), (a, d))]:
+                if l < h: quad((*p, l), (*q, l), (*q, h), (*p, h))
+    with open(path, 'wb') as f:
+        f.write(b' ' * 80 + struct.pack('<I', len(t)))
+        for tri in t: f.write(struct.pack('<12fH', 0, 0, 0, *[v for p in tri for v in p], 0))
+
+
+def badge(path):
+    """A plate with a block on it, for heads 1 and 2, as Bambu Studio and OrcaSlicer save it."""
+    def box(i, x, y, z): return f'<object id="{i}" type="model"><mesh><vertices>' + ''.join(f'<vertex x="{a}" y="{b}" z="{c}"/>' for c in (0, z) for a, b in ((0, 0), (x, 0), (x, y), (0, y))) + '</vertices><triangles>' \
+        + ''.join('<triangle v1="%d" v2="%d" v3="%d"/>' % v for v in [(0, 2, 1), (0, 3, 2), (4, 5, 6), (4, 6, 7), (0, 1, 5), (0, 5, 4), (1, 2, 6), (1, 6, 5), (2, 3, 7), (2, 7, 6), (3, 0, 4), (3, 4, 7)]) + '</triangles></mesh></object>'
+    with zipfile.ZipFile(path, 'w') as z:
+        z.writestr('3D/3dmodel.model', f'<model unit="millimeter"><resources>{box(1, 60, 40, 4)}{box(2, 30, 20, 4)}<object id="3" name="badge" type="model"><components><component objectid="1"/><component objectid="2" transform="1 0 0 0 1 0 0 0 1 15 10 4"/></components></object></resources><build><item objectid="3"/></build></model>')
+        z.writestr('Metadata/model_settings.config', '<config><object id="3"><metadata key="extruder" value="1"/><part id="1" subtype="normal_part"/><part id="2" subtype="normal_part"><metadata key="extruder" value="2"/></part></object></config>')
+        z.writestr('Metadata/project_settings.config', '{"filament_colour": ["#112233", "#0044AB"]}')
 
 
 def stop_ours():
@@ -358,16 +383,28 @@ try:
     a('key esc', f'open {model}', 'key 2'); s = a.state
     check('key 2 prints the picked model with head 2', 'undo takes back: Print with Head 2' in s and ', head 2' in s and ', head 1' in s, s)
     r, t = c.tool('edit_models', action='arrange'); check('arranged, both fit on the bed', 'No problems' in a.state, a.state)
-    r, t = c.tool('filaments', action='load', head=2, material='PETG'); check('an AI loads PETG in head 2', 'head 2: PETG' in t, t)
-    r, t = c.tool('filaments', action='color', head=2, color='#16A34A'); check('and colors it', 'shown #16A34A' in t, t)
-    r, t = c.tool('filaments', action='paint', head=3, models=[1], from_mm=45, to_mm=55); check('and paints a band on the other one', t.startswith('Painted ') and re.search(r'head 3: [^\n]*painted on 1', t), t)
-    r, t = c.tool('filaments', action='load', head=3, material='ASA'); check('ASA in head 3', 'head 3: ASA' in t, t)
+    r, t = c.tool('set_head_filament', head=2, material='PETG', color='#16A34A'); check('an AI loads PETG in head 2 and colors it', 'head 2: PETG' in t and 'shown #16A34A' in t, t)
+    r, t = c.tool('edit_models', action='paint', head=3, models=[1], from_mm=45, to_mm=55); check('and paints a band on the other one, exactly', '3 (z 45 to 55)' in t and re.search(r'head 3: [^\n]*painted on 1', t), t)
+    r, t = c.tool('set_head_filament', head=3, material='ASA'); check('ASA in head 3', 'head 3: ASA' in t, t)
     r, t = c.tool('manage_profiles', action='use', name='PLA 0.2 Fast'); check('the fast profile keeps the printer and its heads', 'Flashforge' in a.state and 'head 3: ASA' in a.state, a.state)
     a.picture('heads')
     a('menu r'); r = a('sliced'); s = a.state; check('slices with three heads, shown by filament', 'Sliced, up to date' in s and 'color filament' in s, r + s); a.picture('heads-preview')
     out = TMP + '/heads.gcode'; a(f'export {out}'); text = open(out).read() if os.path.exists(out) else ''; tools = re.findall(r'^T(\d)\b', text, re.M)
     check('the G-code heats each head and changes between them on the tower', {'0', '1', '2'} <= set(tools) and 'M104 S' in text and re.search(r'^M104 S2\d\d T1', text, re.M) and re.search(r'^M109 S\d+ T[12]', text, re.M), sorted(set(tools)))
     check('and warms the chamber for the ASA, then turns it off', re.search(r'^M191 S60', text, re.M) and re.findall(r'^M141 S(\d+)', text, re.M)[-1:] == ['0'], re.findall(r'^M1[49]1 .*', text, re.M))
+    c.quit(); a.quit()
+
+    print('Three colors, by an AI')
+    a = App(theme='light', aiControl=True); a('size 1280 820'); c = AI(a.home); emblem(f'{TMP}/emblem.stl')
+    c.tool('manage_printers', action='use', name='Flashforge Creator 5 Pro'); c.tool('add_models', files=[f'{TMP}/emblem.stl']); c.tool('change_settings', changes=['firstLayerHeight=0.2'])
+    for i, color in enumerate(['#DC0F0F', '#0044AB', '#FFFFFF']): c.tool('set_head_filament', head=i + 1, color=color)
+    c.tool('edit_models', action='set_head', head=1); c.tool('edit_models', action='paint', head=2, from_mm=2, to_mm=2.6); r, t = c.tool('edit_models', action='paint', head=3, from_mm=2.6, to_mm=3.4)
+    check('paints an emblem by height, and its size stays', '100 × 100 × 3.4 mm' in t and 'painted with head 2 (z 2 to 2.6), 3 (z 2.6 to 3.4)' in t, t); a.picture('emblem')
+    r, t = c.tool('slice'); a.picture('emblem-sliced'); r, t = c.tool('save_gcode', file=f'{TMP}/emblem.gcode'); text = open(f'{TMP}/emblem.gcode').read() if os.path.exists(f'{TMP}/emblem.gcode') else ''
+    check('all three heads print it', set(re.findall(r'^T(\d)\b', text, re.M)) == {'0', '1', '2'}, t)
+    r, t = c.tool('edit_models', action='paint', head=7, all=True); check('a head it doesn\'t have is refused', r.get('isError') and 'has heads 1 to 4, not 7' in t, t)
+    badge(f'{TMP}/badge.3mf'); a(f'open {TMP}/badge.3mf', 'wait 300'); r = a('answer no'); check('a 3MF from another slicer asks before it changes the colors', 'Head 1: #112233 instead of #DC0F0F' in r, r)
+    a('wait 400'); s = a.state; check('and its parts keep their heads, in one model', '2 "badge": 60 × 40 × 8 mm' in s and 'painted with head 2 (z 4 to 8), selected' in s and 'shown #DC0F0F' in s, s); a.picture('badge')
     c.quit(); a.quit()
 
     print('Welcome')

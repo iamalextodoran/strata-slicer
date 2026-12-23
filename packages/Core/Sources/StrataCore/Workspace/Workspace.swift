@@ -64,16 +64,26 @@ public final class Workspace {
 
     /// Puts new models on free spots on the bed, as one undo step, and selects them.
     @discardableResult
-    public func add(_ new: [(name: String, mesh: Mesh)]) throws -> [Int] {
+    public func add(_ new: [(name: String, mesh: Mesh)]) throws -> [Int] { try add(new.map { ModelFile.Content(name: $0.name, mesh: $0.mesh) }) }
+
+    /// The same for models that bring their heads along, and the colors of those heads, by head from 0.
+    @discardableResult
+    public func add(_ new: [ModelFile.Content], colors: [Int: String] = [:]) throws -> [Int] {
         guard !new.isEmpty else { return [] }
         guard scene.models.count + new.count <= Self.mostModels else { throw Refusal("The bed can hold \(Self.mostModels) models at most.") }
         var ids: [Int] = []
         step(new.count == 1 ? "Add \(new[0].name)" : "Add \(new.count) Models") { scene in
-            for item in new {
-                let m = Model(id: nextID, name: item.name, mesh: item.mesh)
+            for item in new.map({ $0.fitted(heads: heads.count) }) {
+                var m = Model(id: nextID, name: item.name, mesh: item.mesh)
+                m.head = item.head; m.paint = item.paint
                 nextID += 1
                 ids.append(m.id)
                 scene.models.append(m)
+            }
+            if !colors.isEmpty {
+                var all = heads
+                for (i, c) in colors where all.indices.contains(i) && Head.isColor(c) { all[i].color = c.uppercased() }
+                if all != heads { scene.heads = all }
             }
             // keeps what's already there where it is
             Arrange.place(Set(ids), in: &scene, around: scene.models.map(\.id).filter { !ids.contains($0) }, width: printer.width, depth: printer.depth, gap: gap)
@@ -186,7 +196,8 @@ public final class Workspace {
 
     // MARK: how each action works
 
-    private func targets(_ action: Action, _ ids: [Int]?) throws -> [Int] {
+    /// These, or else the selected ones, or the only one. All of them for arranging.
+    func targets(_ action: Action? = nil, _ ids: [Int]?) throws -> [Int] {
         if scene.models.isEmpty { throw Refusal("The bed is empty. Add a model first.") }
         if let ids {
             for id in ids where scene[id] == nil {
@@ -194,7 +205,7 @@ public final class Workspace {
             }
             if !ids.isEmpty { return Array(Set(ids)).sorted() }
         }
-        if action.kind == .arrange { return scene.models.map(\.id) }
+        if action?.kind == .arrange { return scene.models.map(\.id) }
         if !scene.selection.isEmpty { return scene.selection.sorted() }
         if scene.models.count == 1 { return [scene.models[0].id] }
         throw Refusal("Which model? On the bed: \(scene.models.map { "\($0.id) (\($0.name))" }.joined(separator: ", ")).")

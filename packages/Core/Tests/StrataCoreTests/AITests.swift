@@ -56,13 +56,13 @@ struct ToolTests {
 
     @Test("Every tool has a simple schema")
     func schemas() throws {
-        #expect(ToolSpec.all.map(\.name) == ["get_workspace", "look", "add_models", "edit_models", "analyze_models", "suggest_setups", "compare_setups", "apply_setup", "check_print", "layer_changes", "filaments", "calibrate", "recent_files", "find_settings", "change_settings", "manage_profiles", "manage_printers", "slice", "cancel_slice", "save_gcode", "undo"])
+        #expect(ToolSpec.all.map(\.name) == ["get_workspace", "look", "add_models", "edit_models", "analyze_models", "suggest_setups", "compare_setups", "apply_setup", "check_print", "layer_changes", "set_head_filament", "calibrate", "recent_files", "find_settings", "change_settings", "manage_profiles", "manage_printers", "slice", "cancel_slice", "save_gcode", "undo"])
         for t in ToolSpec.all {
             guard case .object(let s) = t.schema, case .object(let p)? = s["properties"] else { Issue.record("no object"); return }
             #expect(s["type"] == "object" && p.count == t.inputs.count)
             // some AI apps refuse anything fancier
-            for case .object(let i) in p.values { #expect(Set(i.keys).isSubset(of: ["type", "description", "enum", "items"])) }
-            #expect(t.summary.count < 1300)
+            for case .object(let i) in p.values { #expect(Set(i.keys).isSubset(of: ["type", "description", "enum", "items"] + (i["type"] == "object" ? ["properties", "required", "additionalProperties"] : []))) }
+            #expect(t.summary.count < 2000)              // some AI apps cut off what's longer
         }
     }
 

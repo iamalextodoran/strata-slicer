@@ -461,13 +461,13 @@ final class AppModel: AppSide {
         guard !files.isEmpty else { return }
         opening += 1
         Task {
-            defer { opening -= 1 }
             // One broken file doesn't keep the others from opening.
-            var models: [(name: String, mesh: Mesh)] = [], wrong: [String] = []
+            var opened: [ModelFile.Opened] = [], wrong: [String] = []
             for f in files {
-                do { let read = try await ToolRunner.read([f]); models += read; tools.kept.remember(f, read) } catch { wrong.append(error.localizedDescription) }
+                do { let read = try await ToolRunner.read(f); opened.append(read); tools.kept.remember(f, read) } catch { wrong.append(error.localizedDescription) }
             }
-            place(models, wrong)
+            opening -= 1
+            await place(opened, wrong)
         }
     }
     /// Counts up when recent files are taken off the list, so the start card shows it.
@@ -482,15 +482,18 @@ final class AppModel: AppSide {
         }
     }
     func open(_ r: Kept.Recent) {
-        do { place(try tools.kept.open(r), []) } catch { tell(error.localizedDescription) }
+        do { let opened = try tools.kept.open(r); Task { await place([opened], []) } } catch { tell(error.localizedDescription) }
     }
-    private func place(_ models: [(name: String, mesh: Mesh)], _ wrong: [String]) {
+    private func place(_ files: [ModelFile.Opened], _ wrong: [String]) async {
         var wrong = wrong
         let wasEmpty = workspace.scene.models.isEmpty
         var ids: [Int] = []
-        do { ids = try workspace.add(models) } catch { wrong.append(error.localizedDescription) }
-        if !models.isEmpty { mode = .prepare }
-        if wasEmpty && !models.isEmpty { fit() }
+        do {
+            let placed = try await tools.place(files) { q, yes in await self.ask(q, yes: yes, who: "Strata") }
+            ids = placed.ids; wrong += placed.notes
+        } catch { wrong.append(error.localizedDescription) }
+        if !files.isEmpty { mode = .prepare }
+        if wasEmpty && !files.isEmpty { fit() }
         if !wrong.isEmpty { tell(wrong.joined(separator: "\n")) }
         offerSimpler(ids)
         if !ids.isEmpty { hint(.tools) }
@@ -529,10 +532,10 @@ final class AppModel: AppSide {
             guard r == .OK, let f = p.url, let self else { return }
             Task {
                 do {
-                    let read = try await ToolRunner.read([f])
+                    let opened = try await ToolRunner.read(f), read = opened.models
                     guard read.count == 1 else { throw Refusal("\(f.lastPathComponent) has \(read.count) models. Pick a file with one.") }
                     try self.workspace.replace(m.id, with: read[0].mesh, name: read[0].name)
-                    self.tools.kept.remember(f, read)
+                    self.tools.kept.remember(f, opened)
                 } catch { self.tell(error.localizedDescription) }
             }
         }

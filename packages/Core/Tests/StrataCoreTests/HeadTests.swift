@@ -140,24 +140,6 @@ struct HeadTests {
         #expect(w.scene[2]!.paint == nil && w.undoTitle == "Clear Painting")
     }
 
-    @Test("An AI loads, colors, assigns and paints, never too hot")
-    func aiTool() async throws {
-        let w = try toolChanger(), r = runner(w)
-        var t = try await r.run("filaments", ["action": "list"]).text
-        #expect(t.contains("4 heads") && t.contains("head 2: PLA"), "\(t)")
-        t = try await r.run("filaments", ["action": "load", "head": 2, "material": "PETG"]).text
-        #expect(t.contains("head 2: PETG") && w.heads[1].material == "PETG")
-        _ = try await r.run("filaments", ["action": "color", "head": 2, "color": "#22C55E"])
-        _ = try await r.run("filaments", ["action": "assign", "head": 2, "models": [2]])
-        t = try await r.run("filaments", ["action": "paint", "head": 3, "models": [1], "facing": "up"]).text
-        #expect(t.hasPrefix("Painted ") && w.scene[2]!.head == 1 && w.heads[1].color == "#22C55E" && w.headsUsed == [0, 1, 2])
-        #expect(try await r.run("get_workspace", [:]).text.contains("head 2, "))
-        await #expect(throws: Refusal.self) { try await r.run("filaments", ["action": "assign", "head": 7, "models": [1]]) }
-        await #expect(throws: Refusal.self) { try await r.run("filaments", ["action": "load", "head": 2, "color": "#000000"]) }
-        let one = try bed(brick)
-        await #expect(throws: Refusal.self) { try await runner(one).run("filaments", ["action": "assign", "head": 1]) }
-    }
-
     @Test("The brush paints round spots where it goes, and a stroke is one undo step")
     func brush() throws {
         let w = try toolChanger(), m = try #require(w.scene[1]), top = SIMD3(m.bounds.center.x, m.bounds.center.y, m.bounds.max.z)

@@ -2,9 +2,12 @@ import EngineKit
 import Foundation
 import simd
 
-/// Reads the models in a 3MF file: shapes, parts and where they sit. Settings from other programs are left alone.
+/// Reads the models in a 3MF file: shapes, parts and where they sit, and which head each part prints with if the slicer
+/// saved it. Their other settings are left alone.
 public enum ThreeMF {
-    public static func read(_ data: Data, name: String) throws -> [(name: String, mesh: Mesh)] {
+    public static func read(_ data: Data, name: String) throws -> [ModelFile.Content] { try open(data, name: name).models }
+
+    public static func open(_ data: Data, name: String) throws -> ModelFile.Opened {
         guard let zip = Zip(data) else { throw Refusal("\(name) isn't a 3MF file, or it's cut short.") }
         let main = zip.file("_rels/.rels").flatMap(Self.startPart) ?? "3D/3dmodel.model"
         var parts: [String: Part] = [:]
@@ -19,9 +22,16 @@ public enum ThreeMF {
 
         let root = try part(main)
         var vertices: [Float] = [], indices: [UInt32] = []
+        let saved = zip.file("Metadata/model_settings.config").map(Self.heads) ?? [:]
+        /// The heads of one model's parts, by part, in the order they're listed. Two parts with the same shape can share a number.
+        var partHeads: [Int: [Int?]] = [:]
+        /// The model's triangles so far: which head, and how many.
+        var runs: [(head: Int, paint: [UInt8]?, triangles: Int)] = []
         /// Parts can be made of other parts. Puts all triangles in one list.
-        func collect(_ id: Int, _ path: String, _ m: simd_double4x4, depth: Int) throws {
+        func collect(_ id: Int, _ path: String, _ m: simd_double4x4, head: Int, depth: Int) throws {
             guard depth < 32 else { throw Refusal("\(name) is damaged: a part contains itself.") }
+            var head = head
+            if let own = partHeads[id]?.first { head = own ?? head; if partHeads[id]!.count > 1 { partHeads[id]!.removeFirst() } }
             let p = try part(path)
             guard let o = p.objects[id] else { throw Refusal("\(name) is damaged: part \(id) is missing.") }
             // blockers, enforcers and modifiers from other slicers aren't part of the print
@@ -38,21 +48,51 @@ public enum ThreeMF {
                 indices.append(first + o.triangles[i])
                 indices.append(first + o.triangles[turned ? i + 2 : i + 1]); indices.append(first + o.triangles[turned ? i + 1 : i + 2])
             }
-            for c in o.components { try collect(c.object, c.path ?? path, m * c.transform, depth: depth + 1) }
+            if !o.triangles.isEmpty { runs.append((head, nil, o.triangles.count / 3)) }
+            for c in o.components { try collect(c.object, c.path ?? path, m * c.transform, head: head, depth: depth + 1) }
         }
 
         let unit = simd_double4x4(diagonal: SIMD4(root.millimeters, root.millimeters, root.millimeters, 1))
-        var found: [(name: String, mesh: Mesh)] = []
+        var found: [ModelFile.Content] = []
         for item in root.items where item.printable {
-            vertices = []; indices = []
-            let path = item.path ?? main
-            try collect(item.object, path, unit * item.transform, depth: 0)
+            vertices = []; indices = []; runs = []
+            let path = item.path ?? main, config = saved[item.object]
+            partHeads = config?.parts ?? [:]
+            try collect(item.object, path, unit * item.transform, head: config?.head ?? 0, depth: 0)
             if indices.isEmpty { continue }
             guard vertices.allSatisfy(\.isFinite) else { throw Refusal("\(name) has broken coordinates.") }
-            found.append((try part(path).objects[item.object]?.name ?? "", Mesh(vertices: vertices, indices: indices)))
+            let head = runs[0].head
+            found.append(.init(name: try part(path).objects[item.object]?.name ?? "", mesh: Mesh(vertices: vertices, indices: indices), head: head, paint: Model.joinedPaint(head: head, runs)))
         }
         guard !found.isEmpty else { throw Refusal("\(name) has no models in it.") }
-        return found
+        return .init(file: name, models: found, colors: zip.file("Metadata/project_settings.config").map(Self.colors) ?? [:])
+    }
+
+    /// Which head each object and its parts print with, from 0. The file counts from 1, and 0 there means like the object.
+    private static func heads(_ config: Data) -> [Int: (head: Int?, parts: [Int: [Int?]])] {
+        var all: [Int: (head: Int?, parts: [Int: [Int?]])] = [:], object: Int?, part: Int?
+        XML.walk(config) { tag, a in
+            switch tag {
+            case "object": object = a["id"].flatMap { Int($0) }; part = nil; if let object { all[object] = (nil, [:]) }
+            case "part": part = a["id"].flatMap { Int($0) }; if let object, let part { all[object]?.parts[part, default: []].append(nil) }
+            case "plate", "assemble": object = nil
+            case "metadata":
+                guard a["key"] == "extruder", let object, let n = a["value"].flatMap({ Int($0) }), 1...64 ~= n else { break }
+                if let part { all[object]!.parts[part]![all[object]!.parts[part]!.count - 1] = n - 1 } else { all[object]!.head = n - 1 }
+            default: break
+            }
+            return true
+        }
+        return all
+    }
+
+    /// The filaments' colors, by head from 0. Some come with a transparency at the end, which a head doesn't have.
+    private static func colors(_ config: Data) -> [Int: String] {
+        guard let all = (try? JSONSerialization.jsonObject(with: config)) as? [String: Any], let list = all["filament_colour"] as? [String] else { return [:] }
+        return Dictionary(uniqueKeysWithValues: list.enumerated().compactMap { i, c in
+            let c = c.wholeMatch(of: /#[0-9A-Fa-f]{8}/) != nil ? String(c.prefix(7)) : c
+            return Head.isColor(c) ? (i, c.uppercased()) : nil
+        })
     }
 
     private static func startPart(_ rels: Data) -> String? {

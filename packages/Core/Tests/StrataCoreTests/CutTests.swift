@@ -5,7 +5,7 @@ import simd
 import Testing
 
 /// Open edges and volume of a mesh, by the corners' places. A closed solid has no open edges.
-private func closed(_ m: Mesh) -> (open: Int, volume: Double) {
+func closed(_ m: Mesh) -> (open: Int, volume: Double) {
     var edges: [UInt64: Int] = [:], v = 0.0, same: [SIMD3<Float>: UInt64] = [:]
     // a number for each place, and two of them for an edge
     func number(_ q: SIMD3<Float>) -> UInt64 { if let n = same[q] { return n }; same[q] = UInt64(same.count); return UInt64(same.count - 1) }
