@@ -54,7 +54,7 @@ int main() {
 
     reply({ { "type", "ready" }, { "protocol", 1 },
             { "capabilities", { { "name", "OrcaSlicer" }, { "version", SoftFever_VERSION }, { "settings", known_settings() },
-                                { "features", { "supports", "supportBlockers", "supportEnforcers", "layerRanges", "modelSettings", "pauses", "heads", "painting" } } } } });
+                                { "features", { "supports", "supportBlockers", "supportEnforcers", "layerRanges", "modelSettings", "pauses", "heads", "painting", "seamPainting", "supportPainting" } } } } });
 
     std::thread([&] {
         for (std::string line; std::getline(std::cin, line);) {

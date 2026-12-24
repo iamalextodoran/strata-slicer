@@ -139,6 +139,7 @@ final class PretendAnthropic: ChatTransport, @unchecked Sendable {
         case "tab": m.mode = a[1] == "monitor" ? .monitor : .prepare; await rest(400); return "\(m.mode)"
         case "monitor": let s = m.monitor.status; return "\(m.mode) \(m.monitor.trouble ?? s.map { "\($0.state) \($0.file ?? "-") \(Int(($0.progress ?? 0) * 100)) %" } ?? "nothing") camera \(m.monitor.camera != nil)"
         case "nozzles": var p = m.workspace.printer; p.nozzles = a.dropFirst().map { Double($0)! }; return m.attempt { try m.workspace.savePrinter(p) } ? p.nozzles.map { short($0) }.joined(separator: " ") : "refused"
+        case "brush": m.brushKind = .init(rawValue: a[1])!; m.brushMark = a.count > 2 ? [.clear, .here, .avoid][Int(a[2])!] : .here; await rest(100)
         case "project":                                              // project save|open|export /file, or which one is open
             if a.count > 2 {
                 let f = URL(filePath: a.dropFirst(2).joined(separator: " "))

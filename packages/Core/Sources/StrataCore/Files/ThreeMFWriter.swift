@@ -34,10 +34,11 @@ extension ThreeMF {
                 corner.append(n)
             }
             put("    </vertices>\n    <triangles>\n")
-            let codes = (0...64).map { $0 == 0 ? "" : " paint_color=\"\(paintCode($0))\"" }
+            func codes(_ name: String, _ most: Int) -> [String] { (0...most).map { $0 == 0 ? "" : " \(name)=\"\(paintCode($0))\"" } }
+            let colors = codes("paint_color", 64), seams = codes("paint_seam", 2), supports = codes("paint_supports", 2)
             for i in 0..<t.count / 3 {
                 let a = corner[Int(t[i * 3])], b = corner[Int(t[i * 3 + 1])], c = corner[Int(t[i * 3 + 2])]
-                if a != b && b != c && c != a { put("     <triangle v1=\"\(a)\" v2=\"\(b)\" v3=\"\(c)\"\(codes[Int(m.paint?[i] ?? 0)])/>\n") }
+                if a != b && b != c && c != a { put("     <triangle v1=\"\(a)\" v2=\"\(b)\" v3=\"\(c)\"\(supports[Int(m.supportPaint?[i] ?? 0)])\(seams[Int(m.seam?[i] ?? 0)])\(colors[Int(m.paint?[i] ?? 0)])/>\n") }
             }
             put("    </triangles>\n   </mesh>\n  </object>\n")
             let head = "<metadata key=\"extruder\" value=\"\(m.head + 1)\"/>"

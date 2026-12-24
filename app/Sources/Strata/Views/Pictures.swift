@@ -91,7 +91,7 @@ struct SupportsPicker: View {
     let model: AppModel
     var body: some View {
         let now = model.shown, on = now.isOn("supports"), kind = on ? now.choice("supportType") : "none", plate = now.isOn("supportsBuildPlateOnly")
-        let added = model.workspace.scene.models.contains { !$0.enforcers.isEmpty }
+        let added = model.workspace.scene.models.contains(where: \.asksForSupports)
         VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 3) {
                 ForEach(Self.kinds, id: \.id) { k in

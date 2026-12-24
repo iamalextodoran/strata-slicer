@@ -30,6 +30,8 @@ public enum ThreeMF {
         var partHeads: [Int: [Int?]] = [:]
         /// The model's triangles so far: which head, and how many.
         var runs: [(head: Int, paint: [UInt8]?, triangles: Int)] = []
+        /// Where the seam and supports go, for the same triangles.
+        var seam: [UInt8] = [], supportPaint: [UInt8] = []
         /// Whether some triangles are painted in smaller pieces than they are.
         var finer = false
         /// Parts can be made of other parts. Puts all triangles in one list.
@@ -53,7 +55,7 @@ public enum ThreeMF {
                 indices.append(first + o.triangles[i])
                 indices.append(first + o.triangles[turned ? i + 2 : i + 1]); indices.append(first + o.triangles[turned ? i + 1 : i + 2])
             }
-            if !o.triangles.isEmpty { runs.append((head, o.paint.contains { $0 != 0 } ? o.paint : nil, o.triangles.count / 3)); finer = finer || o.isFiner }
+            if !o.triangles.isEmpty { runs.append((head, o.paint.contains { $0 != 0 } ? o.paint : nil, o.triangles.count / 3)); seam += o.seam; supportPaint += o.supportPaint; finer = finer || o.isFiner }
             for c in o.components { try collect(c.object, c.path ?? path, m * c.transform, head: head, depth: depth + 1) }
         }
 
@@ -63,7 +65,7 @@ public enum ThreeMF {
             let copy = copies[item.object, default: 0]
             copies[item.object] = copy + 1
             guard item.printable else { continue }
-            vertices = []; indices = []; runs = []
+            vertices = []; indices = []; runs = []; seam = []; supportPaint = []
             let path = item.path ?? main, config = saved[item.object]
             partHeads = config?.parts ?? [:]
             try collect(item.object, path, unit * item.transform, head: config?.head ?? 0, depth: 0)
@@ -72,6 +74,7 @@ public enum ThreeMF {
             let head = runs[0].head
             let mesh = Mesh(vertices: vertices, indices: indices)
             var new = ModelFile.Content(name: [try part(path).objects[item.object]?.name, config?.name].compactMap { $0 }.first { !$0.isEmpty } ?? "", mesh: mesh, head: head, paint: Model.joinedPaint(head: head, runs))
+            new.seam = Model.painted(seam, count: mesh.triangleCount); new.supportPaint = Model.painted(supportPaint, count: mesh.triangleCount)
             if plates.count > 1 {
                 new.plate = plates.firstIndex { $0.items.contains { $0.object == item.object && $0.copy == copy } } ?? 0
                 if bed.min() > 0 { let c = mesh.bounds.center, o = origin(plate: new.plate, of: plates.count, bed: bed); new.spot = SIMD2(c.x - o.x, c.y - o.y) }
@@ -80,7 +83,7 @@ public enum ThreeMF {
         }
         guard !found.isEmpty else { throw Refusal("\(name) has no models in it.") }
         var opened = ModelFile.Opened(file: name, models: found, colors: zip.file("Metadata/project_settings.config").map(Self.colors) ?? [:],
-                     notes: finer ? ["Some of the painting in \(name) was made with a fine brush, which Strata can't read. Those spots print with the model's head."] : [])
+                     notes: finer ? ["Some of the painting in \(name) was made with a fine brush, which Strata can't read. Those spots stay unpainted."] : [])
         if Set(found.map(\.plate)).count > 1 { opened.plates = plates.map(\.name); opened.bed = bed } else { for i in opened.models.indices { opened.models[i].plate = 0; opened.models[i].spot = nil } }
         do { opened.project = try Project.read(zip, name: name) } catch { opened.notes.append(error.localizedDescription) }
         return opened
@@ -156,6 +159,8 @@ public enum ThreeMF {
     struct Object { var name = "", type = "model", vertices: [Double] = [], triangles: [UInt32] = [], components: [Component] = []
         /// The head each triangle is painted with, from 1, or 0.
         var paint: [UInt8] = [], isFiner = false
+        /// 1 for here, 2 for not here.
+        var seam: [UInt8] = [], supportPaint: [UInt8] = []
     }
 
     /// One .model file inside the 3MF.
@@ -165,14 +170,18 @@ public enum ThreeMF {
         init(_ xml: Data, file: String) throws {
             var current: (id: Int, object: Object)?, bad: String?
             func close() { if let c = current { objects[c.id] = c.object }; current = nil }
-            XML.walk(xml, fast: ["vertex": ["x", "y", "z"], "triangle": ["v1", "v2", "v3", "paint_color"]]) { tag, numbers in
+            XML.walk(xml, fast: ["vertex": ["x", "y", "z"], "triangle": ["v1", "v2", "v3", "paint_color", "paint_seam", "paint_supports"]]) { tag, numbers in
                 if tag == "vertex" { current?.object.vertices += numbers } else {
                     guard let count = current.map({ $0.object.vertices.count / 3 }) else { return true }
                     guard numbers[..<3].allSatisfy({ $0 >= 0 && $0 < Double(count) }) else { bad = "a triangle uses a corner that isn't there"; return false }
                     current?.object.triangles += numbers[..<3].map { UInt32($0) }
-                    let code = numbers[3] < 0 ? nil : Int(numbers[3]), head = code.flatMap(ThreeMF.head(paintCode:))
-                    current?.object.paint.append(UInt8(head ?? 0))
-                    if code != nil && head == nil { current?.object.isFiner = true }
+                    func value(_ n: Double, most: Int) -> UInt8 {
+                        guard n >= 0 else { return 0 }
+                        guard let v = ThreeMF.head(paintCode: Int(n)), v <= most else { current?.object.isFiner = true; return 0 }
+                        return UInt8(v)
+                    }
+                    let (color, seam, support) = (value(numbers[3], most: 255), value(numbers[4], most: 2), value(numbers[5], most: 2))
+                    current?.object.paint.append(color); current?.object.seam.append(seam); current?.object.supportPaint.append(support)
                 }
                 return true
             } tag: { tag, a in

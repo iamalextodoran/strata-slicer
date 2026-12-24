@@ -84,7 +84,7 @@ public final class Workspace {
         step(new.count == 1 ? "Add \(new[0].name)" : "Add \(new.count) Models", on: plate) { scene in
             for item in new.map({ $0.fitted(heads: heads.count) }) {
                 var m = Model(id: nextID, name: item.name, mesh: item.mesh)
-                m.head = item.head; m.paint = item.paint
+                m.head = item.head; m.paint = item.paint; m.seam = item.seam; m.supportPaint = item.supportPaint
                 nextID += 1
                 ids.append(m.id)
                 scene.models.append(m)
@@ -112,7 +112,7 @@ public final class Workspace {
             let old = scene.models.map(\.id), first = scene.models.count
             for item in new.map({ $0.fitted(heads: p.heads) }) {
                 var m = Model(id: nextID, name: item.name, mesh: item.mesh)
-                m.head = item.head; m.paint = item.paint
+                m.head = item.head; m.paint = item.paint; m.seam = item.seam; m.supportPaint = item.supportPaint
                 nextID += 1; ids.append(m.id)
                 scene.models.append(m)
             }

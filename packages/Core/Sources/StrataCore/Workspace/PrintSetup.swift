@@ -157,7 +157,7 @@ extension Workspace {
 
     nonisolated static func job(_ models: [Model], _ scene: Scene, _ s: Library.Setup, _ library: Library, _ gap: Double) -> SliceJob {
         let objects = models.map { PrintObject(id: $0.objectID, name: $0.name, mesh: $0.mesh, placement: $0.placement, supportBlockers: $0.placed(.blocker),
-                                               supportEnforcers: $0.placed(.enforcer), layerRanges: scene.ranges, settings: $0.settings, head: $0.head, paint: $0.paint) }
+                                               supportEnforcers: $0.placed(.enforcer), layerRanges: scene.ranges, settings: $0.settings, head: $0.head, paint: $0.paint, seam: $0.seam, supportPaint: $0.supportPaint) }
         var materials = materials(models, scene, library)
         if materials.isEmpty { materials = [s.material] }
         materials[0] = s.material

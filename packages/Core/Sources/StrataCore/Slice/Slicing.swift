@@ -4,7 +4,7 @@ import Observation
 
 /// Everything that decides what the G-code looks like. Two that are equal give the same print.
 public struct PrintKey: Sendable, Equatable {
-    struct Item: Sendable, Equatable { var id: Int, mesh: UUID, placement: Placement, blockers: [Blocker], head: Int, paint: [UInt8]?, enforcers: [Blocker], settings: PrintSettings }
+    struct Item: Sendable, Equatable { var id: Int, mesh: UUID, placement: Placement, blockers: [Blocker], head: Int, paint: [UInt8]?, seam: [UInt8]?, supportPaint: [UInt8]?, enforcers: [Blocker], settings: PrintSettings }
     var items: [Item], printer: Printer, material: Material, settings: [String: SettingValue], pauses: [Pause], ranges: [LayerRange], materials: [Material], test: Calibration?
 }
 
@@ -105,7 +105,7 @@ public final class Slicing {
 
     private func key(_ scene: Scene) -> PrintKey {
         let s = Workspace.setup(scene.profile, workspace.library)
-        return PrintKey(items: scene.models.map { .init(id: $0.id, mesh: $0.mesh.id, placement: $0.placement, blockers: $0.blockers, head: $0.head, paint: $0.paint, enforcers: $0.enforcers, settings: $0.settings) },
+        return PrintKey(items: scene.models.map { .init(id: $0.id, mesh: $0.mesh.id, placement: $0.placement, blockers: $0.blockers, head: $0.head, paint: $0.paint, seam: $0.seam, supportPaint: $0.supportPaint, enforcers: $0.enforcers, settings: $0.settings) },
                         printer: s.printer, material: s.material, settings: s.settings.complete, pauses: scene.pauses, ranges: scene.ranges,
                         materials: Workspace.materials(scene.models, scene, workspace.library), test: scene.test)
     }

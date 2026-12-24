@@ -30,6 +30,20 @@ public struct Model: Identifiable, Sendable, Equatable {
     public internal(set) var head = 0
     /// Painted triangles, a byte for each: 0 for the model's own head, otherwise the head counting from 1. nil if nothing is painted.
     public internal(set) var paint: [UInt8]?
+    /// Where the seam goes, a byte for each triangle: 1 here, 2 not here. nil if nothing is painted.
+    public internal(set) var seam: [UInt8]?
+    /// The same for supports. 1 grows them even with supports off.
+    public internal(set) var supportPaint: [UInt8]?
+    /// Whether it gets supports even if they're off.
+    public var asksForSupports: Bool { !enforcers.isEmpty || supportPaint?.contains(1) == true }
+    static var paints: [WritableKeyPath<Model, [UInt8]?>] { [\.paint, \.seam, \.supportPaint] }
+
+    /// The painting of a model with other triangles. `parents`: which old triangle each one here is part of, or nil for a new face.
+    mutating func keepPaint(of old: Model, parents: [Int?]) {
+        for p in Self.paints { self[keyPath: p] = Self.painted(old[keyPath: p].map { all in parents.map { $0.map { all[$0] } ?? 0 } }, count: mesh.triangleCount) }
+    }
+    /// nil if nothing is painted, or if it doesn't fit.
+    static func painted(_ p: [UInt8]?, count: Int, most: UInt8 = .max) -> [UInt8]? { p?.count == count && p!.contains { $0 != 0 } && p!.allSatisfy { $0 <= most } ? p : nil }
 
     /// A new model, standing on the bed's front-left corner.
     public init(id: Int, name: String, mesh: Mesh) {
@@ -41,21 +55,22 @@ public struct Model: Identifiable, Sendable, Equatable {
 
     /// Put back as it was, from Strata's own copy.
     init(id: Int, name: String, mesh: Mesh, shape: simd_double3x3, middle: SIMD3<Double>, blockers: [Blocker], enforcers: [Blocker] = [], settings: PrintSettings = .init(),
-         head: Int = 0, paint: [UInt8]? = nil) {
+         head: Int = 0, paint: [UInt8]? = nil, seam: [UInt8]? = nil, supportPaint: [UInt8]? = nil) {
         self.init(id: id, name: name, mesh: mesh)
         self.shape = shape; self.middle = middle; self.blockers = blockers; self.enforcers = enforcers; self.settings = settings
-        self.head = max(0, head); self.paint = paint?.count == mesh.triangleCount && paint!.contains { $0 != 0 } ? paint : nil
+        self.head = max(0, head); self.paint = Self.painted(paint, count: mesh.triangleCount)
+        self.seam = Self.painted(seam, count: mesh.triangleCount, most: 2); self.supportPaint = Self.painted(supportPaint, count: mesh.triangleCount, most: 2)
         bounds = placement.fastBounds(of: mesh)
     }
 
     public static func == (a: Model, b: Model) -> Bool {
-        a.id == b.id && a.name == b.name && a.mesh === b.mesh && a.shape == b.shape && a.middle == b.middle && a.blockers == b.blockers && a.enforcers == b.enforcers && a.settings == b.settings && a.head == b.head && a.paint == b.paint
+        a.id == b.id && a.name == b.name && a.mesh === b.mesh && a.shape == b.shape && a.middle == b.middle && a.blockers == b.blockers && a.enforcers == b.enforcers && a.settings == b.settings && a.head == b.head && a.paint == b.paint && a.seam == b.seam && a.supportPaint == b.supportPaint
     }
 
     func copy(id: Int, name: String) -> Model {
         var m = Model(id: id, name: name, mesh: mesh)
         m.shape = shape; m.middle = middle; m.bounds = bounds; m.blockers = blockers; m.enforcers = enforcers; m.settings = settings
-        m.head = head; m.paint = paint
+        m.head = head; m.paint = paint; m.seam = seam; m.supportPaint = supportPaint
         return m
     }
 

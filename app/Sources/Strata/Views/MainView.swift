@@ -152,7 +152,7 @@ struct ToolRail: View {
     var body: some View {
         Card {
             VStack(spacing: 2) {
-                ForEach(Tool.allCases.filter { $0 != .paint || model.workspace.heads.count > 1 }, id: \.self) { t in
+                ForEach(Tool.allCases, id: \.self) { t in
                     StrataButton(icon: t.icon, kind: .ghost, height: 36, on: model.tool == t, help: "\(t.title)  \(t.key)") { model.toggle(t) }
                         .disabled(model.workspace.scene.models.isEmpty)
                 }

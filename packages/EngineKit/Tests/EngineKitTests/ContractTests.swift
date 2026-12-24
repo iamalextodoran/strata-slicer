@@ -1,5 +1,6 @@
 @testable import EngineKit
 import Foundation
+import simd
 import Testing
 
 /// What every engine must do. Nothing here may depend on how one engine works.
@@ -151,6 +152,12 @@ struct ChangeTests {
         if try await engine.capabilities().features.contains(.supportEnforcers) { enforced.supportEnforcers = [PlacedMesh(mesh: .box(10, 30, 12), placement: Placement(x: 110, y: 90))] }
         try await compare(job([enforced]), "an enforcer")
         try await compare(job([object]), "the enforcer removed")
+        for (feature, marks) in [(EngineCapabilities.Feature.seamPainting, \PrintObject.seam), (.supportPainting, \.supportPaint)] where try await engine.capabilities().features.contains(feature) {
+            var painted = object
+            painted[keyPath: marks] = (0..<object.mesh.triangleCount).map { $0 % 3 == 0 ? 1 : 0 }
+            try await compare(job([painted]), "\(feature)")
+            try await compare(job([object]), "\(feature) removed")
+        }
     }
 
     @Test("Every setting it supports changes the print", arguments: TestEngine.all)
@@ -415,6 +422,55 @@ struct ControlTests {
             #expect(walls.filter { $0.x < 61 }.allSatisfy { $0.tool == 0 }, "the left side isn't painted")
         }
         #expect(r.filamentLengths.count == 2 && r.filamentLengths[1] > 5, "\(r.filamentLengths)")
+    }
+
+    /// Triangles of a mesh that face this way, below this height.
+    private func facing(_ m: Mesh, _ way: SIMD3<Float>, below: Float = .infinity, above: Float = -1) -> [Int] {
+        (0..<m.triangleCount).filter { t in
+            let p = (0..<3).map { k in let i = Int(m.indices[t * 3 + k]) * 3; return SIMD3(m.vertices[i], m.vertices[i + 1], m.vertices[i + 2]) }
+            let n = simd_normalize(simd_cross(p[1] - p[0], p[2] - p[0])), z = (p[0].z + p[1].z + p[2].z) / 3
+            return simd_dot(n, way) > 0.99 && z < below && z > above
+        }
+    }
+
+    @Test("The seam goes where it's painted, and stays away from where it isn't wanted", arguments: TestEngine.all)
+    func seam(_ which: TestEngine) async throws {
+        let engine = which.make()
+        guard try await engine.capabilities().features.contains(.seamPainting) else { return }
+        /// Where the outer wall of each layer starts.
+        func starts(_ r: SliceResult) -> [SIMD2<Float>] {
+            r.path.withPoints { p in p.indices.dropFirst().filter { p[$0].extrudes && p[$0].feature == Feature.outerWall.rawValue && !p[$0 - 1].extrudes && p[$0].z > 1 }.map { SIMD2(p[$0 - 1].x, p[$0 - 1].y) } }
+        }
+        for way in [SIMD3<Float>(1, 0, 0), [-1, 0, 0], [0, 1, 0]] {
+            var o = PrintObject(name: "Box", mesh: .box(20, 20, 10), placement: Placement(x: 60, y: 60))
+            o.seam = Array(repeating: 0, count: 12)
+            for t in facing(o.mesh, way) { o.seam![t] = 1 }
+            let there = starts(try await engine.result(of: job([o])))
+            #expect(there.count > 30 && there.allSatisfy { ($0.x - 70) * way.x + ($0.y - 70) * way.y > 9 }, "\(way): \(there.prefix(4))")
+            o.seam = o.seam!.map { $0 == 1 ? 2 : 0 }
+            let away = starts(try await engine.result(of: job([o])))
+            #expect(away.count > 30 && away.allSatisfy { ($0.x - 70) * way.x + ($0.y - 70) * way.y < 9.9 }, "not \(way): \(away.prefix(4))")
+        }
+        var bad = PrintObject(name: "Box", mesh: .box(20, 20, 10), placement: Placement(x: 60, y: 60)); bad.seam = [1]
+        #expect(job([bad]).problems.contains { $0.contains("doesn't match") })
+    }
+
+    @Test("Painted supports: only there with supports off, and never where they're blocked", arguments: TestEngine.all)
+    func paintedSupports(_ which: TestEngine) async throws {
+        let engine = which.make()
+        guard try await engine.capabilities().features.contains(.supportPainting) else { return }
+        for type in ["tree", "normal"] {
+            let kind: [String: SettingValue] = ["supportType": .choice(type)], on = kind.merging(["supports": .toggle(true)]) { $1 }
+            var t = table()
+            let under = facing(t.mesh, [0, 0, -1], above: 5)
+            #expect(!under.isEmpty)
+            t.supportPaint = Array(repeating: 0, count: t.mesh.triangleCount)
+            for i in under { t.supportPaint![i] = 1 }
+            #expect(try await engine.result(of: job([t], kind)).length(.support, .supportInterface) > 100, "\(type), supports off")
+            for i in under { t.supportPaint![i] = 2 }
+            #expect(try await engine.result(of: job([t], on)).length(.support, .supportInterface) == 0, "\(type), blocked")
+            #expect(try await engine.result(of: job([t], kind)).length(.support, .supportInterface) == 0, "\(type), blocked and off")
+        }
     }
 
     @Test("A model can't print with a head that has no filament")

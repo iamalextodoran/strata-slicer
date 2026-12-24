@@ -143,9 +143,9 @@ struct HeadTests {
     @Test("The brush paints round spots where it goes, and a stroke is one undo step")
     func brush() throws {
         let w = try toolChanger(), m = try #require(w.scene[1]), top = SIMD3(m.bounds.center.x, m.bounds.center.y, m.bounds.max.z)
-        try w.beginStroke(on: 1, head: 1, radius: 3)
-        w.stroke(on: 1, at: top, head: 1, radius: 3)
-        w.stroke(on: 1, at: top + SIMD3(0, 4, 0), head: 1, radius: 3)
+        try w.beginStroke(on: 1, with: .head(1), radius: 3)
+        w.stroke(on: 1, at: top, with: .head(1), radius: 3)
+        w.stroke(on: 1, at: top + SIMD3(0, 4, 0), with: .head(1), radius: 3)
         w.endDrag()
         let after = try #require(w.scene[1]), paint = try #require(after.paint)
         #expect(w.undoTitle == "Paint Model 1" && after.mesh.triangleCount > 12)

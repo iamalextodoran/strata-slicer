@@ -195,10 +195,12 @@ private struct CutFields: View {
 private struct PaintFields: View {
     let model: AppModel
     var body: some View {
-        let w = model.workspace, heads = w.heads, picked = w.scene.selection.sorted()
-        Text("Drag over a model to print that part with head \(model.paintHead + 1). With the model's own head, it takes painting away.")
-            .foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
-        HStack(spacing: 4) {
+        let w = model.workspace, heads = w.heads, picked = w.scene.selection.sorted(), kind = model.brushKind
+        Segments(all: AppModel.BrushKind.allCases.filter { $0 != .color || heads.count > 1 }.map { ($0, $0.rawValue.capitalized) }, picked: kind, wide: true) { model.brushKind = $0 }
+        Text(about).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
+        if kind != .color {
+            Segments(all: [(Brush.Mark.here, kind == .seam ? "Seam here" : "Add"), (.avoid, kind == .seam ? "Not here" : "Block"), (.clear, "Erase")], picked: model.brushMark, wide: true) { model.brushMark = $0 }
+        } else { HStack(spacing: 4) {
             ForEach(Array(heads.enumerated()), id: \.offset) { i, h in
                 Button { model.paintHead = i } label: {
                     ZStack {
@@ -212,7 +214,7 @@ private struct PaintFields: View {
                 .buttonStyle(Reach()).buttonStyle(.plain).help("Head \(i + 1): \((try? w.material(head: i))?.name ?? "?")").accessibilityLabel("Paint with head \(i + 1)")
                 .accessibilityAddTraits(model.paintHead == i ? .isSelected : [])
             }
-        }
+        } }
         HStack(spacing: 8) {
             Text("Brush").foregroundStyle(Color.muted)
             Spacer()
@@ -221,10 +223,17 @@ private struct PaintFields: View {
         .help("How far from the pointer it paints")
         if !picked.isEmpty {
             HStack {
-                StrataButton("All of it", height: 26) { model.attempt { try w.print(with: model.paintHead, picked) } }.help("The picked models print with head \(model.paintHead + 1)")
+                if kind == .color { StrataButton("All of it", height: 26) { model.attempt { try w.print(with: model.paintHead, picked) } }.help("The picked models print with head \(model.paintHead + 1)") }
                 Spacer()
-                StrataButton("Clear", icon: .trash, height: 26) { model.attempt { try w.clearPaint(picked) } }.disabled(!picked.contains { w.scene[$0]?.paint != nil })
+                StrataButton("Clear", icon: .trash, height: 26) { model.attempt { try w.clearPaint(picked, of: model.brush) } }.disabled(!picked.contains { w.isPainted($0, by: model.brush) }).help("Takes this painting off the picked models")
             }
+        }
+    }
+    private var about: String {
+        switch model.brushKind {
+        case .color: "Drag over a model to print that part with head \(model.paintHead + 1). With the model's own head, it takes painting away."
+        case .seam: "The seam is the small line where each layer starts and ends. Drag up an edge or the back to put it there."
+        case .supports: "Drag where supports should grow, even with supports off, or where they never should."
         }
     }
 }

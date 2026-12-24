@@ -421,7 +421,7 @@ extension Workspace {
                 nextID += 1
                 p.move(by: piece.mesh.bounds.min)
                 p.settings = m.settings; p.head = m.head
-                if let old = m.paint { let paint = piece.parents.map { $0.map { old[$0] } ?? 0 }; p.paint = paint.contains { $0 != 0 } ? paint : nil }
+                p.keepPaint(of: m, parents: piece.parents)
                 let b = p.bounds
                 for kind in SupportBox.allCases {
                     p[keyPath: kind.boxes] = zip(m[keyPath: kind.boxes], m.bounds(kind))

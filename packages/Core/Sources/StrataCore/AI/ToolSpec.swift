@@ -98,7 +98,8 @@ public struct ToolSpec: Sendable {
             model_settings: changes for these models only, like more walls on the part that takes load. name= goes back to the print's value, [] resets all
             set_head: head, the one they print with. What's painted stays painted
             paint: head, and where on one model: from_mm and to_mm, point, facing, or all. Only one of these. The shape stays the same. Inside, a painted top is that color for as many layers as topLayers, an underside for bottomLayers, a bit narrower each layer, even past the end of a height range; deeper is the model's own head. A height range colors walls and infill right through. Painting with the model's own head takes painting away
-            clear_paint: nothing else. All of it prints with the model's head again
+            paint also places the seam and supports, with what and mark instead of head. A seam goes on every layer, so paint an edge or side from bottom to top, like facing back. Supports marked here grow even with supports off, marked avoid never
+            clear_paint: what, if not the color. All of it prints with the model's head again
             """, inputs: [
             Input("action", .choice(Action.Kind.allCases.map(\.rawValue) + ["select", "merge", "split", "cut", "replace", "simplify", "block_supports", "enforce_supports", "model_settings", "set_head", "paint", "clear_paint"]), required: true, "What to do."),
             models,
@@ -123,7 +124,9 @@ public struct ToolSpec: Sendable {
             Input("to_mm", .number, "For paint: the top of the height range. A flat top exactly at to_mm is painted, one exactly at from_mm isn't. Leave out to go up to the top."),
             Input("point", .point, "For paint: a spot on a flat face, on the bed like positions in get_workspace. Paints that whole face, as far as it's flat and connected."),
             Input("facing", .choice(Facing.allCases.map(\.rawValue)), "For paint: every side that faces this way."),
-            Input("all", .yesNo, "For paint: true for the whole model. It then prints with that head, and other painting is gone."),
+            Input("all", .yesNo, "For paint: true for the whole model. With color, it then prints with that head, and other painting is gone."),
+            Input("what", .choice(["color", "seam", "supports"]), "For paint and clear_paint. Standard: color."),
+            Input("mark", .choice(["here", "avoid", "clear"]), "For paint with seam or supports. clear takes the painting away there."),
             Input("changes", .texts, "For model_settings: a list of name=value, like [\"walls=5\", \"infill=40\"]. Names from find_settings. These can't differ per model: \(Setting.all.filter { !$0.perModel }.map(\.id).joined(separator: ", "))."),
         ], readOnly: false),
         ToolSpec(name: "manage_plates", title: "Work with several plates", summary: """

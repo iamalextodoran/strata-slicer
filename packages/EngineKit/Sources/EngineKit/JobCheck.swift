@@ -88,7 +88,7 @@ extension SliceJob {
             if !(b.size.x.isFinite && b.size.y.isFinite && b.size.z.isFinite) { out.append("\(o.name) has broken coordinates."); continue }
             if o.mesh.indices.contains(where: { Int($0) >= o.mesh.vertexCount }) { out.append("\(o.name) is damaged: a triangle points at a corner that isn't there."); continue }
             if o.head < 0 { out.append("\(o.name) can't print with head \(o.head + 1).") }
-            if let paint = o.paint, paint.count != o.mesh.triangleCount { out.append("\(o.name)'s paint doesn't match its triangles.") }
+            for paint in [o.paint, o.seam, o.supportPaint].compactMap(\.self) where paint.count != o.mesh.triangleCount { out.append("\(o.name)'s paint doesn't match its triangles.") }
             if b.min.x < -slack || b.min.y < -slack || b.max.x > p.width + slack || b.max.y > p.depth + slack {
                 out.append("\(o.name) is off the bed (\(Self.size(p.width)) × \(Self.size(p.depth)) mm).")
             }
@@ -101,7 +101,7 @@ extension SliceJob {
             if case .number(let h)? = o.settings.changed["layerHeight"], tooThick(h) { out.append("Layer height can be at most \(limit) mm with a \(SettingValue.number(nozzle)) mm nozzle.") }
 
             let own = settings.merging(o.settings)
-            if own.isOn("adaptiveLayers"), own.isOn("supports") || !o.supportEnforcers.isEmpty, own.choice("supportType") == "tree", own.choice("supportTreeStyle") == "organic" {
+            if own.isOn("adaptiveLayers"), own.isOn("supports") || o.asksForSupports, own.choice("supportType") == "tree", own.choice("supportTreeStyle") == "organic" {
                 out.append("Layers that follow the shape don't work with organic tree supports. Use the hybrid, slim or strong tree style, or normal supports.")
             }
 

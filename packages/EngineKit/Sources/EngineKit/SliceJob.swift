@@ -37,7 +37,7 @@ public struct SliceJob: Sendable, Identifiable {
             used.insert(o.head)
             if let paint = o.paint { for v in Set(paint) where v > 0 { used.insert(Int(v) - 1) } }
         }
-        let supports = objects.contains { settings.merging($0.settings).isOn("supports") || !$0.supportEnforcers.isEmpty }
+        let supports = objects.contains { settings.merging($0.settings).isOn("supports") || $0.asksForSupports }
         if supports { for id in ["supportHead", "supportRoofHead"] where settings.number(id) > 0 { used.insert(Int(settings.number(id)) - 1) } }
         return used
     }
@@ -81,12 +81,19 @@ public struct PrintObject: Sendable, Identifiable {
     public var head: Int
     /// Painted triangles, one byte for each: 0 for the model's own head, otherwise the head counting from 1.
     public var paint: [UInt8]?
+    /// Where the seam goes, one byte for each triangle: 1 here, 2 not here, 0 wherever it fits.
+    public var seam: [UInt8]?
+    /// Where supports grow, one byte for each triangle: 1 here, even with supports off, 2 not here, 0 where they're needed.
+    public var supportPaint: [UInt8]?
+    /// Whether something asks for supports even if they're off.
+    public var asksForSupports: Bool { !supportEnforcers.isEmpty || supportPaint?.contains(1) == true }
 
     public init(id: UUID = UUID(), name: String, mesh: Mesh, placement: Placement = .init(), supportBlockers: [PlacedMesh] = [], supportEnforcers: [PlacedMesh] = [],
-                layerRanges: [LayerRange] = [], settings: PrintSettings = .init(), head: Int = 0, paint: [UInt8]? = nil) {
+                layerRanges: [LayerRange] = [], settings: PrintSettings = .init(), head: Int = 0, paint: [UInt8]? = nil,
+                seam: [UInt8]? = nil, supportPaint: [UInt8]? = nil) {
         self.id = id; self.name = name; self.mesh = mesh; self.placement = placement
         self.supportBlockers = supportBlockers; self.supportEnforcers = supportEnforcers; self.layerRanges = layerRanges; self.settings = settings
-        self.head = head; self.paint = paint
+        self.head = head; self.paint = paint; self.seam = seam; self.supportPaint = supportPaint
     }
 }
 

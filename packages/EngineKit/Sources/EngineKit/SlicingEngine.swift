@@ -27,7 +27,7 @@ extension SlicingEngine {
 }
 
 public struct EngineCapabilities: Sendable, Equatable, Codable {
-    public enum Feature: String, Sendable, Codable, CaseIterable { case supports, supportBlockers, supportEnforcers, layerRanges, modelSettings, pauses, heads, painting }
+    public enum Feature: String, Sendable, Codable, CaseIterable { case supports, supportBlockers, supportEnforcers, layerRanges, modelSettings, pauses, heads, painting, seamPainting, supportPainting }
     public var name: String
     public var version: String
     /// Names from `Setting.all`.

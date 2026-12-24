@@ -453,10 +453,10 @@ DynamicPrintConfig translate_range(const json &values, const json &job) {
     return out;
 }
 
-DynamicPrintConfig translate_object(const json &object, const json &job) {
+DynamicPrintConfig translate_object(const json &object, const json &job, bool painted_supports) {
     DynamicPrintConfig out;
     const json &changed = object.at("settings"), &all = job.at("settings");
-    const bool enforcers = !object.at("supportEnforcers").empty();
+    const bool enforcers = painted_supports || !object.at("supportEnforcers").empty();
     if (changed.empty() && !enforcers) return out;
     json merged = all;
     for (auto &[name, value] : changed.items()) merged[name] = value;

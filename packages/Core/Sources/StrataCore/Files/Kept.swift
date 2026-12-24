@@ -22,7 +22,7 @@ public final class Kept: @unchecked Sendable {
             public var name: String, mesh: UUID, triangles: Int
             var head: Int?
             /// Its painting, as how many triangles in a row, then with what, and so on.
-            var paint: [Int]?
+            var paint: [Int]?, seam: [Int]?, supportPaint: [Int]?
             var plate: Int?, spot: [Double]?
         }
         public var triangles: Int { parts.reduce(0) { $0 + $1.triangles } }
@@ -38,7 +38,7 @@ public final class Kept: @unchecked Sendable {
             var enforcers: [Placement]?
             var settings: PrintSettings?
             var head: Int?
-            var paint: Data?
+            var paint: Data?, seam: Data?, supportPaint: Data?
         }
         var models: [Item] = []
         var pauses: [Pause] = []
@@ -76,7 +76,7 @@ public final class Kept: @unchecked Sendable {
     public func remember(_ url: URL, _ opened: ModelFile.Opened) {
         let parts = opened.models
         guard !parts.isEmpty else { return }
-        var r = Recent(name: url.lastPathComponent, path: url.path, opened: Date(), parts: parts.map { Recent.Part(name: $0.name, mesh: $0.mesh.id, triangles: $0.mesh.triangleCount, head: $0.head == 0 ? nil : $0.head, paint: $0.paint.map(Self.packed), plate: $0.plate == 0 ? nil : $0.plate, spot: $0.spot.map { [$0.x, $0.y] }) },
+        var r = Recent(name: url.lastPathComponent, path: url.path, opened: Date(), parts: parts.map { Recent.Part(name: $0.name, mesh: $0.mesh.id, triangles: $0.mesh.triangleCount, head: $0.head == 0 ? nil : $0.head, paint: $0.paint.map(Self.packed), seam: $0.seam.map(Self.packed), supportPaint: $0.supportPaint.map(Self.packed), plate: $0.plate == 0 ? nil : $0.plate, spot: $0.spot.map { [$0.x, $0.y] }) },
                        colors: opened.colors.isEmpty ? nil : opened.colors)
         if !opened.plates.isEmpty { r.plates = opened.plates; r.bed = [opened.bed.x, opened.bed.y] }
         if opened.project != nil { r.isProject = true }
@@ -99,6 +99,7 @@ public final class Kept: @unchecked Sendable {
         var opened = ModelFile.Opened(file: r.name, models: try r.parts.map { p in
             guard let m = read(p.mesh) else { throw Refusal("Strata's copy of \(r.name) is gone. Open the file itself.") }
             var c = ModelFile.Content(name: p.name, mesh: m, head: min(max(p.head ?? 0, 0), 63), paint: p.paint.flatMap { Self.unpacked($0, count: m.triangleCount) })
+            c.seam = p.seam.flatMap { Self.unpacked($0, count: m.triangleCount) }; c.supportPaint = p.supportPaint.flatMap { Self.unpacked($0, count: m.triangleCount) }
             if let all = r.plates { c.plate = min(max(p.plate ?? 0, 0), max(0, all.count - 1)); if let s = p.spot, s.count == 2 { c.spot = SIMD2(s[0], s[1]) } }
             return c
         }, colors: r.colors ?? [:])
@@ -177,7 +178,7 @@ public final class Kept: @unchecked Sendable {
 
     /// The bed as it was, with the models whose copies are still there.
     typealias KeptModel = (name: String, mesh: Mesh, shape: simd_double3x3, middle: SIMD3<Double>, blockers: [Blocker], enforcers: [Blocker], settings: PrintSettings,
-                           head: Int, paint: [UInt8]?)
+                           head: Int, paint: [UInt8]?, seam: [UInt8]?, supportPaint: [UInt8]?)
     typealias KeptPlate = (name: String, profile: Profile?, models: [KeptModel], pauses: [Pause], ranges: [LayerRange], heads: [Head], calibration: Calibration?)
     func bed() -> (plates: [KeptPlate], open: Int)? {
         guard let bed = try? JSONDecoder().decode(Bed.self, from: Data(contentsOf: bedFile)) else { return nil }
@@ -197,7 +198,7 @@ public final class Kept: @unchecked Sendable {
             let c = m.shape.columns
             return Bed.Item(name: m.name, mesh: m.mesh.id, shape: [c.0, c.1, c.2].flatMap { [$0.x, $0.y, $0.z] }, middle: [m.middle.x, m.middle.y, m.middle.z], blockers: m.blockers.map(\.inModel),
                             enforcers: m.enforcers.isEmpty ? nil : m.enforcers.map(\.inModel), settings: m.settings.changed.isEmpty ? nil : m.settings,
-                            head: m.head == 0 ? nil : m.head, paint: m.paint.map { Data($0) })
+                            head: m.head == 0 ? nil : m.head, paint: m.paint.map { Data($0) }, seam: m.seam.map { Data($0) }, supportPaint: m.supportPaint.map { Data($0) })
         }, pauses: scene.pauses, ranges: scene.ranges, heads: scene.heads.isEmpty ? nil : scene.heads, calibration: scene.test)
         bed.name = p.name.isEmpty ? nil : p.name
         if profile { bed.profile = scene.profile }
@@ -210,7 +211,7 @@ public final class Kept: @unchecked Sendable {
             return (item.name, mesh, simd_double3x3(columns: (SIMD3(s[0], s[1], s[2]), SIMD3(s[3], s[4], s[5]), SIMD3(s[6], s[7], s[8]))),
                     SIMD3(item.middle[0], item.middle[1], item.middle[2]), item.blockers.map(Blocker.init), (item.enforcers ?? []).map(Blocker.init),
                     item.settings.map { PrintSettings($0.changed.filter { Setting.byID[$0.key]?.perModel == true }) } ?? .init(),
-                    min(max(item.head ?? 0, 0), 15), item.paint.map { [UInt8]($0) })
+                    min(max(item.head ?? 0, 0), 15), item.paint.map { [UInt8]($0) }, item.seam.map { [UInt8]($0) }, item.supportPaint.map { [UInt8]($0) })
         }
         return (String((bed.name ?? "").prefix(60)), bed.profile, models, bed.pauses, bed.ranges, (bed.heads ?? []).filter { Head.isColor($0.color) }.prefix(16).map { $0 }, bed.calibration.flatMap { $0.values.count >= 3 ? $0 : nil })
     }
@@ -294,7 +295,7 @@ extension Workspace {
         scene.models = kept.models.prefix(Self.mostModels).map { item in
             defer { nextID += 1 }
             return Model(id: nextID, name: item.name, mesh: item.mesh, shape: item.shape, middle: item.middle, blockers: item.blockers,
-                         enforcers: item.enforcers, settings: item.settings, head: item.head, paint: item.paint)
+                         enforcers: item.enforcers, settings: item.settings, head: item.head, paint: item.paint, seam: item.seam, supportPaint: item.supportPaint)
         }
         scene.pauses = kept.pauses; scene.ranges = kept.ranges; scene.heads = kept.heads; scene.calibration = kept.calibration
         Self.fit(&scene, heads: printer.heads)

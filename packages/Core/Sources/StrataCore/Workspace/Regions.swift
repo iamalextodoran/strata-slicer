@@ -67,7 +67,7 @@ extension Model {
         let (new, parents) = mesh.cut(height: heightRow, at: heights)
         guard new !== mesh else { return self }
         var m = with(mesh: new, id: id, name: name, aligned: true)
-        m.paint = paint.map { old in parents.map { old[$0] } }
+        m.keepPaint(of: self, parents: parents)
         return m
     }
 

@@ -59,17 +59,33 @@ public enum Facing: String, Sendable, CaseIterable {
     }
 }
 
+/// What painting puts on a model.
+public enum Brush: Sendable, Equatable {
+    case head(Int), seam(Mark), supports(Mark)
+    /// `clear` takes the painting away.
+    public enum Mark: UInt8, Sendable, CaseIterable { case clear, here, avoid }
+
+    var marks: WritableKeyPath<Model, [UInt8]?> { switch self { case .head: \.paint; case .seam: \.seam; case .supports: \.supportPaint } }
+    /// Painting with the model's own head takes the painting away there.
+    func value(on m: Model) -> UInt8 { switch self { case .head(let h): h == m.head ? 0 : UInt8(h + 1); case .seam(let k), .supports(let k): k.rawValue } }
+    func title(_ name: String) -> String { switch self { case .head: "Paint \(name)"; case .seam: "Paint the Seam"; case .supports: "Paint Supports" } }
+}
+
 extension Workspace {
     /// Painting never makes a model bigger than this.
     static let mostPaintedTriangles = 1_500_000
 
-    /// Paints part of a model to print with another head, as one step: what's between two heights on the bed, what faces one way,
-    /// or both. Returns how many triangles changed. Painting with the model's own head takes the painting away there.
-    @discardableResult
-    public func paint(_ id: Int, head: Int, from: Double? = nil, to: Double? = nil, facing: Facing? = nil, within degrees: Double = 30) throws -> Int {
-        guard var m = scene[id] else { throw Refusal("There's no model \(id).") }
+    private func check(_ brush: Brush) throws {
+        guard case .head(let head) = brush else { return }
         guard heads.indices.contains(head) else { throw Refusal("\(printer.name) has \(heads.count == 1 ? "one head" : "\(heads.count) heads"), not \(head + 1).") }
-        guard from != nil || to != nil || facing != nil else { throw Refusal("Say where: between two heights, the sides facing one way, or both. To paint all of it, print it with that head.") }
+    }
+
+    /// Paints part of a model, as one step: what's between two heights on the bed, what faces one way, or both. Returns how many triangles changed.
+    @discardableResult
+    public func paint(_ id: Int, with brush: Brush, from: Double? = nil, to: Double? = nil, facing: Facing? = nil, within degrees: Double = 30) throws -> Int {
+        guard var m = scene[id] else { throw Refusal("There's no model \(id).") }
+        try check(brush)
+        guard from != nil || to != nil || facing != nil else { throw Refusal("Say where: between two heights, the sides facing one way, or both. To paint all of it, say all.") }
         if let from, let to, !(to > from) { throw Refusal("The top must be above the bottom.") }
         guard (1...90).contains(degrees) else { throw Refusal("The angle must be 1 to 90°.") }
         // cut exactly at the heights, or a band would take whole sides with it
@@ -80,26 +96,27 @@ extension Workspace {
         guard !chosen.isEmpty else {
             throw Refusal(facing == nil ? "Nothing of \(m.name) is between those heights. It goes from \(short(m.bounds.min.z)) to \(short(m.bounds.max.z)) mm above the bed." : "No side of \(m.name) there faces \(facing!.rawValue).")
         }
-        return try paint(m, triangles: chosen, head: head, title: "Paint \(m.name)")
+        return try paint(m, triangles: chosen, with: brush)
     }
 
     /// Paints the flat face at a point on the bed, as one step. Returns how many triangles changed.
     @discardableResult
-    public func paint(_ id: Int, head: Int, faceAt point: SIMD3<Double>) throws -> Int {
+    public func paint(_ id: Int, with brush: Brush, faceAt point: SIMD3<Double>) throws -> Int {
         guard let m = scene[id] else { throw Refusal("There's no model \(id).") }
-        guard heads.indices.contains(head) else { throw Refusal("\(printer.name) has \(heads.count == 1 ? "one head" : "\(heads.count) heads"), not \(head + 1).") }
+        try check(brush)
         func words(_ p: SIMD3<Double>) -> String { "x \(short(p.x)) y \(short(p.y)) z \(short(p.z))" }
         guard let face = m.flatFace(at: point) else { throw Refusal("\(m.name) has no surface.") }
         let off = simd_distance(face.closest, point)
         guard off <= 0.5 else { throw Refusal("\(m.name) has no surface at \(words(point)). The closest is at \(words(face.closest)), \(short(off)) mm away.") }
-        return try paint(m, triangles: face.triangles, head: head, title: "Paint \(m.name)")
+        return try paint(m, triangles: face.triangles, with: brush)
     }
 
-    /// Paints all of a model, as one step. It then simply prints with that head, so no other head has to be ready for it.
+    /// Paints all of a model, as one step. With a head, it then simply prints with that one, so no other has to be ready for it.
     @discardableResult
-    public func paintAll(_ id: Int, head: Int) throws -> Int {
+    public func paintAll(_ id: Int, with brush: Brush) throws -> Int {
         guard let m = scene[id] else { throw Refusal("There's no model \(id).") }
-        guard heads.indices.contains(head) else { throw Refusal("\(printer.name) has \(heads.count == 1 ? "one head" : "\(heads.count) heads"), not \(head + 1).") }
+        try check(brush)
+        guard case .head(let head) = brush else { return try paint(m, triangles: Array(0..<m.mesh.triangleCount), with: brush) }
         guard m.head != head || m.paint != nil else { return 0 }
         let all = heads
         step("Paint \(m.name)") { scene in
@@ -111,17 +128,17 @@ extension Workspace {
 
     /// Paints these triangles of a model (as it is, or refined first), as one step. For the brush and for `paint`.
     @discardableResult
-    func paint(_ m: Model, triangles: [Int], head: Int, title: String) throws -> Int {
+    func paint(_ m: Model, triangles: [Int], with brush: Brush) throws -> Int {
         var m = m
-        let value: UInt8 = head == m.head ? 0 : UInt8(head + 1)
-        var paint = m.paint ?? Array(repeating: 0, count: m.mesh.triangleCount)
+        let value = brush.value(on: m)
+        var paint = m[keyPath: brush.marks] ?? Array(repeating: 0, count: m.mesh.triangleCount)
         var changed = 0
         for t in triangles where paint.indices.contains(t) && paint[t] != value { paint[t] = value; changed += 1 }
         guard changed > 0 else { return 0 }
-        m.paint = paint.contains { $0 != 0 } ? paint : nil
-        let all = heads, done = m
-        step(title) { scene in
-            scene.heads = all
+        m[keyPath: brush.marks] = paint.contains { $0 != 0 } ? paint : nil
+        let all: [Head]? = if case .head = brush { heads } else { nil }, done = m
+        step(brush.title(m.name)) { scene in
+            if let all { scene.heads = all }
             if let i = scene.models.firstIndex(where: { $0.id == done.id }) { scene.models[i] = done }
         }
         return changed
@@ -134,29 +151,30 @@ extension Workspace {
         let (mesh, parents) = m.mesh.refined(edge: Float(detail / stretch), most: Self.mostPaintedTriangles)
         guard mesh !== m.mesh else { return m }
         var new = m.with(mesh: mesh, id: m.id, name: m.name, aligned: true)
-        new.paint = m.paint.map { old in parents.map { old[$0] } }
+        new.keepPaint(of: m, parents: parents)
         return new
     }
 
     // MARK: the brush
 
     /// Starts painting a model with the brush: one undo step, until `endDrag`. Makes its triangles small enough for a round brush first.
-    public func beginStroke(on id: Int, head: Int, radius: Double) throws {
+    public func beginStroke(on id: Int, with brush: Brush, radius: Double) throws {
         guard let m = scene[id] else { throw Refusal("There's no model \(id).") }
-        guard heads.count > 1, heads.indices.contains(head) else { throw Refusal("Painting needs a printer with several heads.") }
-        beginDrag("Paint \(m.name)")
+        if case .head = brush, heads.count < 2 { throw Refusal("Painting colors needs a printer with several heads.") }
+        try check(brush)
+        beginDrag(brush.title(m.name))
         let fine = refined(m, detail: min(2, max(0.4, radius / 2)))
         if fine.mesh !== m.mesh { dragChange { s in if let i = s.models.firstIndex(where: { $0.id == id }) { s.models[i] = fine } } }
     }
     /// Paints every triangle whose middle is within `radius` mm of a point on the bed.
-    public func stroke(on id: Int, at point: SIMD3<Double>, head: Int, radius: Double) {
+    public func stroke(on id: Int, at point: SIMD3<Double>, with brush: Brush, radius: Double) {
         guard isDragging, let m = scene[id] else { return }
-        let value: UInt8 = head == m.head ? 0 : UInt8(head + 1)
+        let value = brush.value(on: m), marks = brush.marks
         // into the mesh's own millimeters, where a ball of `radius` fits in a box of `reach`
         let inverse = m.shape.inverse, center = m.mesh.bounds.center, local = inverse * (point - m.middle) + center
         let reach = radius * max(simd_length(inverse.columns.0), simd_length(inverse.columns.1), simd_length(inverse.columns.2)) * 1.8
         let v = m.mesh.vertices, ix = m.mesh.indices, r2 = radius * radius
-        var paint = m.paint ?? Array(repeating: 0, count: m.mesh.triangleCount), changed = false
+        var paint = m[keyPath: marks] ?? Array(repeating: 0, count: m.mesh.triangleCount), changed = false
         for t in 0..<ix.count / 3 where paint[t] != value {
             let a = Int(ix[t * 3]) * 3, b = Int(ix[t * 3 + 1]) * 3, c = Int(ix[t * 3 + 2]) * 3
             let mid = SIMD3<Double>(Double(v[a] + v[b] + v[c]), Double(v[a + 1] + v[b + 1] + v[c + 1]), Double(v[a + 2] + v[b + 2] + v[c + 2])) / 3
@@ -166,16 +184,26 @@ extension Workspace {
         }
         guard changed else { return }
         let done = paint.contains { $0 != 0 } ? paint : nil
-        dragChange { s in if let i = s.models.firstIndex(where: { $0.id == id }) { s.models[i].paint = done } }
+        dragChange { s in if let i = s.models.firstIndex(where: { $0.id == id }) { s.models[i][keyPath: marks] = done } }
     }
 
+    public func isPainted(_ id: Int, by brush: Brush) -> Bool { scene[id]?[keyPath: brush.marks] != nil }
     /// Takes the painting away.
-    public func clearPaint(_ ids: [Int]? = nil) throws {
+    public func clearPaint(_ ids: [Int]? = nil, of brush: Brush = .head(0)) throws {
         let ids = ids ?? Array(scene.selection)
         guard !ids.isEmpty else { throw Refusal("Pick a model first.") }
         for id in ids where scene[id] == nil { throw Refusal("There's no model \(id).") }
         step("Clear Painting") { scene in
-            for i in scene.models.indices where ids.contains(scene.models[i].id) { scene.models[i].paint = nil }
+            for i in scene.models.indices where ids.contains(scene.models[i].id) { scene.models[i][keyPath: brush.marks] = nil }
         }
     }
+}
+
+/// With a head, as it was before there were other kinds.
+extension Workspace {
+    @discardableResult public func paint(_ id: Int, head: Int, from: Double? = nil, to: Double? = nil, facing: Facing? = nil, within degrees: Double = 30) throws -> Int {
+        try paint(id, with: .head(head), from: from, to: to, facing: facing, within: degrees)
+    }
+    @discardableResult public func paint(_ id: Int, head: Int, faceAt point: SIMD3<Double>) throws -> Int { try paint(id, with: .head(head), faceAt: point) }
+    @discardableResult public func paintAll(_ id: Int, head: Int) throws -> Int { try paintAll(id, with: .head(head)) }
 }

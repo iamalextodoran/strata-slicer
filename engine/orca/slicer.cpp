@@ -46,10 +46,10 @@ TriangleMesh read_mesh(const json &ref) {
     return TriangleMesh(std::move(mesh));
 }
 
-/// A byte for each triangle: 0 for the object's own head, otherwise the head counting from 1.
-std::vector<uint8_t> read_paint(const json &object, size_t triangles) {
-    if (!object.contains("paint") || !object.at("paint").is_string()) return {};
-    Memory memory(object.at("paint"), triangles, false);
+/// A byte for each triangle. `paint`: 0 for the object's own head, otherwise the head counting from 1. `seam` and `supportPaint`: 1 here, 2 not here.
+std::vector<uint8_t> read_paint(const json &object, const char *kind, size_t triangles) {
+    if (!object.contains(kind) || !object.at(kind).is_string()) return {};
+    Memory memory(object.at(kind), triangles, false);
     auto bytes = static_cast<const uint8_t *>(memory.data);
     return std::vector<uint8_t>(bytes, bytes + triangles);
 }
@@ -131,12 +131,17 @@ void Slicer::load(const json &job) {
     std::string shape;
     std::map<std::string, const json *> refs;
     for (auto &ref : job.at("meshes")) refs[ref.at("id")] = &ref;
-    std::vector<std::vector<uint8_t>> paints;
+    static const std::array kinds { "paint", "seam", "supportPaint" };
+    std::vector<std::array<std::vector<uint8_t>, 3>> paints;
     for (auto &o : job.at("objects")) {
         shape += o.at("id").get<std::string>() + o.at("mesh").get<std::string>();
         // painting changes what Orca slices, so a different one means loading again; the memory's name is new every time
-        paints.push_back(read_paint(o, refs.at(o.at("mesh"))->at("triangles")));
-        if (!paints.back().empty()) shape += "#" + std::to_string(std::hash<std::string_view>()(std::string_view(reinterpret_cast<const char *>(paints.back().data()), paints.back().size())));
+        paints.emplace_back();
+        for (size_t k = 0; k < kinds.size(); k++) {
+            auto &paint = paints.back()[k];
+            paint = read_paint(o, kinds[k], refs.at(o.at("mesh"))->at("triangles"));
+            if (!paint.empty()) shape += "#" + std::to_string(k) + ":" + std::to_string(std::hash<std::string_view>()(std::string_view(reinterpret_cast<const char *>(paint.data()), paint.size())));
+        }
         shape += "@" + std::to_string(o.value("head", 0));
         for (auto &b : o.at("supportBlockers")) shape += "|" + b.dump();
         // blockers are placed on the bed but stored relative to the object, so they change when it moves
@@ -157,12 +162,17 @@ void Slicer::load(const json &job) {
             object->module_name = o.at("id");
             ModelVolume *volume = object->add_volume(read_mesh(*refs.at(o.at("mesh"))));
             volume->name = object->name;
-            if (const auto &paint = paints[n++]; !paint.empty()) {
+            const std::array facets { &volume->mmu_segmentation_facets, &volume->seam_facets, &volume->supported_facets };
+            for (size_t k = 0; k < kinds.size(); k++) {
+                const auto &paint = paints[n][k];
+                if (paint.empty()) continue;
+                const int most = int(k == 0 ? EnforcerBlockerType::ExtruderMax : EnforcerBlockerType::BLOCKER);
                 TriangleSelector selector(volume->mesh());
                 for (size_t f = 0; f < paint.size(); f++)
-                    if (paint[f]) selector.set_facet(int(f), EnforcerBlockerType(std::min<int>(paint[f], int(EnforcerBlockerType::ExtruderMax))));
-                volume->mmu_segmentation_facets.set(selector);
+                    if (paint[f]) selector.set_facet(int(f), EnforcerBlockerType(std::min<int>(paint[f], most)));
+                facets[k]->set(selector);
             }
+            n++;
             const Transform3d to_object = read_placement(o.at("placement")).inverse();
             for (auto [list, type] : { std::pair { "supportBlockers", ModelVolumeType::SUPPORT_BLOCKER }, std::pair { "supportEnforcers", ModelVolumeType::SUPPORT_ENFORCER } })
                 for (auto &b : o.at(list)) {
@@ -185,7 +195,7 @@ void Slicer::load(const json &job) {
         for (auto &r : o.at("layerRanges"))
             ranges[{ r.at("from"), r.at("to") }].assign_config(translate_range(r.at("settings"), job));
         object->layer_config_ranges = std::move(ranges);
-        object->config.assign_config(translate_object(o, job));
+        object->config.assign_config(translate_object(o, job, std::count(paints[i - 1][2].begin(), paints[i - 1][2].end(), 1) > 0));
         object->config.set("extruder", o.value("head", 0) + 1);
     }
 

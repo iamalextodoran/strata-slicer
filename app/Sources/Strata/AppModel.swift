@@ -56,6 +56,11 @@ final class AppModel: AppSide {
     var blockerSize = 10.0
     /// The brush: which head it paints with, from 0, and how far it reaches, in mm.
     var paintHead = 1
+    /// What the brush paints, and with which mark. Colors need several heads.
+    enum BrushKind: String, CaseIterable { case color, seam, supports }
+    var brushKind = BrushKind.color
+    var brushMark = Brush.Mark.here
+    var brush: Brush { switch brushKind { case .color: .head(paintHead); case .seam: .seam(brushMark); case .supports: .supports(brushMark) } }
     var brushSize = 3.0
     /// What the support tool puts down.
     var boxKind: SupportBox = .blocker
@@ -198,12 +203,14 @@ final class AppModel: AppSide {
         if !forAI, let tool, tool.hasHandles, !scene.selection.isEmpty { h = Handles(tool: tool, center: scene.bounds(of: scene.selection).center, active: hoverPart) }
         // with several heads, every model shows its filament's color
         let colors = headColors, colored = colors.count > 1
+        // while the seam or supports are painted, that's what shows
+        let marks: KeyPath<Model, [UInt8]?>? = forAI || tool != .paint ? nil : brushKind == .seam ? \.seam : brushKind == .supports ? \.supportPaint : nil
         let r = Render.Picture(bed: SIMD3(p.width, p.depth, p.height), items: scene.models.map { m in
             Render.Picture.Item(id: m.id, mesh: m.mesh, placement: m.placement, selected: scene.selection.contains(m.id), side: !forAI && hoverSide?.model == m.id ? hoverSide?.normal : nil,
-                                color: colored ? colors[min(m.head, colors.count - 1)] : nil, paint: colored ? m.paint : nil)
+                                color: colored && marks == nil ? colors[min(m.head, colors.count - 1)] : nil, paint: marks.map { m[keyPath: $0] } ?? (colored ? m.paint : nil))
         }, look: isDark ? .dark : .light, handles: h, showsSpace: scene.models.contains { let b = $0.bounds; return b.min.min() < -0.01 || b.max.x > p.width + 0.01 || b.max.y > p.depth + 0.01 || b.max.z > p.height + 0.01 })
         var picture = r
-        picture.palette = colors
+        picture.palette = marks == nil ? colors : [RGBA(brushKind == .seam ? 0x3B82F6 : 0x30A46C), RGBA(0xE5484D)]
         picture.boxes = scene.models.flatMap { m in
             SupportBox.allCases.flatMap { kind in
                 m.placed(kind).map { Render.Picture.Box3(placement: $0.placement, lit: tool == .block && boxKind == kind, color: kind == .blocker ? 0xE5484D : 0x30A46C) }
@@ -514,9 +521,11 @@ final class AppModel: AppSide {
     func undo() { workspace.undo() }
     func redo() { workspace.redo() }
     func toggle(_ t: Tool) {
-        if t == .paint && workspace.heads.count < 2 { fail("Painting needs a printer with several heads, like the Flashforge Creator 5 Pro."); return }
         mode = .prepare; tool = tool == t ? nil : t
-        if tool == .paint { paintHead = min(max(paintHead, 0), workspace.heads.count - 1) }
+        if tool == .paint {
+            if workspace.heads.count < 2, brushKind == .color { brushKind = .seam }
+            paintHead = min(max(paintHead, 0), workspace.heads.count - 1)
+        }
     }
 
     func open(_ files: [URL]) {

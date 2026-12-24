@@ -578,7 +578,7 @@ public final class ToolRunner {
 
     /// set_head, paint and clear_paint.
     private func color(_ name: String, _ a: Arguments, _ ids: [Int]?) throws -> String {
-        let uses = ["set_head": ["head"], "paint": ["head", "from_mm", "to_mm", "point", "facing", "degrees", "all"], "clear_paint": []][name]!
+        let uses = ["set_head": ["head"], "paint": ["head", "what", "mark", "from_mm", "to_mm", "point", "facing", "degrees", "all"], "clear_paint": ["what"]][name]!
         for i in a.tool.inputs where a.has(i.name) && !(uses + ["action", "models"]).contains(i.name) {
             throw Refusal("\(name) doesn't use \(i.name). \(uses.isEmpty ? "It needs nothing else." : "It uses: \(uses.joined(separator: ", ")).")")
         }
@@ -586,21 +586,35 @@ public final class ToolRunner {
         func done(_ t: String) -> String { t + "\n" + lines(list) + "\n" + headsText() + "\n" + sliceState() }
         switch name {
         case "clear_paint":
-            guard list.contains(where: { w.scene[$0]?.paint != nil }) else { throw Refusal("There's no painting to clear.") }
-            try w.clearPaint(list)
+            let kind: Brush = switch try a.choice("what") { case "seam": .seam(.clear); case "supports": .supports(.clear); default: .head(0) }
+            guard list.contains(where: { w.scene[$0]?[keyPath: kind.marks] != nil }) else { throw Refusal("There's no painting to clear.") }
+            try w.clearPaint(list, of: kind)
             return done("Cleared the painting.")
         case "set_head":
             let h = try head(a, for: name)
             try w.print(with: h, list)
             return done("Prints with head \(h + 1)." + (list.contains { w.scene[$0]?.paint != nil } ? " What's painted keeps its own heads; clear_paint takes the painting away." : ""))
         default:
-            let h = try head(a, for: name)
+            let what = try a.choice("what") ?? "color", brush: Brush, h: Int
+            if what == "color" {
+                if a.has("mark") { throw Refusal("mark is for the seam and supports. A color needs head.") }
+                h = try head(a, for: name); brush = .head(h)
+            } else {
+                if a.has("head") { throw Refusal("head is for the color. For \(what), use mark.") }
+                guard let k = try a.choice("mark") else { throw Refusal("Painting \(what) needs mark: here, avoid or clear.") }
+                let mark: Brush.Mark = k == "here" ? .here : k == "avoid" ? .avoid : .clear
+                h = 0; brush = what == "seam" ? .seam(mark) : .supports(mark)
+            }
             guard list.count == 1 else { throw Refusal("paint works on one model at a time. Say which in models.") }
             let id = list[0], from = try a.number("from_mm"), to = try a.number("to_mm"), point = try a.point("point"), facing = try a.choice("facing").flatMap(Facing.init(rawValue:)), all = try a.yesNo("all") ?? false
             guard [from != nil || to != nil, point != nil, facing != nil, all].filter({ $0 }).count == 1 else { throw Refusal("paint needs exactly one of these: from_mm and to_mm, point, facing, or all: true.") }
             if a.has("degrees") && facing == nil { throw Refusal("degrees only goes with facing.") }
-            let n = if let point { try w.paint(id, head: h, faceAt: point) } else if all { try w.paintAll(id, head: h) }
-                else { try w.paint(id, head: h, from: from, to: to, facing: facing, within: try a.number("degrees") ?? 30) }
+            let n = if let point { try w.paint(id, with: brush, faceAt: point) } else if all { try w.paintAll(id, with: brush) }
+                else { try w.paint(id, with: brush, from: from, to: to, facing: facing, within: try a.number("degrees") ?? 30) }
+            guard case .head = brush else {
+                let off = what == "supports" && brush == .supports(.avoid) && w.scene[id]!.asksForSupports == false && !w.setup.settings.isOn("supports")
+                return done(n == 0 ? "Nothing changed: it's painted like that already." : "Painted the \(what) on \(n) triangles." + (off ? " Supports are off, so there's nothing to avoid yet." : ""))
+            }
             return done(n == 0 ? "Nothing changed: that prints with head \(h + 1) already." : w.scene[id]!.head == h && !all ? "That prints with the model's own head \(h + 1) again." : "Painted with head \(h + 1).")
         }
     }
@@ -940,6 +954,7 @@ public final class ToolRunner {
             if !painted.isEmpty { t += ", painted with head " + painted.map { "\($0.head) (\($0.to - $0.from < 0.005 ? "at z \(short($0.to))" : "z \(short($0.from)) to \(short($0.to))"))" }.joined(separator: ", ") }
         }
         if !m.blockers.isEmpty { t += ", support blockers: " + m.blockerBounds.map { b in "x \(short(b.center.x)) y \(short(b.center.y)) z \(short(b.min.z)), \(short(b.size.x)) × \(short(b.size.y)) × \(short(b.size.z)) mm" }.joined(separator: "; ") }
+        for (p, name) in [(m.seam, "seam"), (m.supportPaint, "supports")] { if let p { t += ", \(name) painted: \([(UInt8(1), "here"), (2, "avoid")].filter { p.contains($0.0) }.map(\.1).joined(separator: " and "))" } }
         if !m.enforcers.isEmpty { t += ", support enforcers: " + m.bounds(.enforcer).map { b in "x \(short(b.center.x)) y \(short(b.center.y)) z \(short(b.min.z)), \(short(b.size.x)) × \(short(b.size.y)) × \(short(b.size.z)) mm" }.joined(separator: "; ") }
         if !m.settings.changed.isEmpty { t += ", its own settings: " + m.settings.changed.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: ", ") }
         if workspace.scene.selection.contains(m.id) { t += ", selected" }

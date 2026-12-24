@@ -28,6 +28,9 @@ public enum Wire {
         public var head: Int?
         /// Shared memory with a byte for each triangle, as in `PrintObject.paint`.
         public var paint: String?
+        /// The same for `PrintObject.seam` and `supportPaint`.
+        public var seam: String?
+        public var supportPaint: String?
     }
     public struct Job: Codable, Sendable {
         public var id: UUID
@@ -93,16 +96,17 @@ public enum Wire {
             mesh.indices.withUnsafeBytes { if let p = $0.baseAddress { (block.pointer + vertexBytes).copyMemory(from: p, byteCount: indexBytes) } }
             refs[mesh.id] = MeshRef(id: mesh.id, memory: block.name, vertices: mesh.vertexCount, triangles: mesh.triangleCount)
         }
-        var paints: [UUID: String] = [:]
+        var paints: [UUID: [String?]] = [:]
         do {
             for o in job.objects {
                 try add(o.mesh)
                 for b in o.supportBlockers + o.supportEnforcers { try add(b.mesh) }
-                if let paint = o.paint, paint.count == o.mesh.triangleCount, paint.contains(where: { $0 != 0 }) {
+                paints[o.id] = try [o.paint, o.seam, o.supportPaint].map { paint in
+                    guard let paint, paint.count == o.mesh.triangleCount, paint.contains(where: { $0 != 0 }) else { return nil }
                     let block = try SharedMemory.create(name: SharedMemory.uniqueName(), byteCount: paint.count)
                     blocks.append(block)
                     paint.withUnsafeBytes { if let p = $0.baseAddress { block.pointer.copyMemory(from: p, byteCount: paint.count) } }
-                    paints[o.id] = block.name
+                    return block.name
                 }
             }
         } catch {
@@ -113,7 +117,7 @@ public enum Wire {
             Object(id: o.id, name: o.name, mesh: o.mesh.id, placement: o.placement,
                    supportBlockers: o.supportBlockers.map { Placed(mesh: $0.mesh.id, placement: $0.placement) },
                    supportEnforcers: o.supportEnforcers.map { Placed(mesh: $0.mesh.id, placement: $0.placement) }, layerRanges: o.layerRanges, settings: o.settings.changed,
-                   head: o.head == 0 ? nil : o.head, paint: paints[o.id])
+                   head: o.head == 0 ? nil : o.head, paint: paints[o.id]?[0], seam: paints[o.id]?[1], supportPaint: paints[o.id]?[2])
         }
         return (Job(id: job.id, meshes: Array(refs.values), objects: objects, printer: job.printer, material: job.material,
                     materials: job.materials.count > 1 ? job.materials : nil, settings: job.settings.complete, pauses: job.pauses,
@@ -135,15 +139,16 @@ public enum Wire {
         }
         let objects = try job.objects.map { o in
             let m = try mesh(o.mesh)
-            var paint: [UInt8]?
-            if let name = o.paint {
+            func paint(_ name: String?) throws -> [UInt8]? {
+                guard let name else { return nil }
                 let block = try SharedMemory.open(name: name, byteCount: m.triangleCount)
-                paint = withExtendedLifetime(block) { Array(UnsafeBufferPointer(start: block.pointer.assumingMemoryBound(to: UInt8.self), count: m.triangleCount)) }
+                return withExtendedLifetime(block) { Array(UnsafeBufferPointer(start: block.pointer.assumingMemoryBound(to: UInt8.self), count: m.triangleCount)) }
             }
-            return PrintObject(id: o.id, name: o.name, mesh: m, placement: o.placement,
+            return try PrintObject(id: o.id, name: o.name, mesh: m, placement: o.placement,
                                supportBlockers: try o.supportBlockers.map { PlacedMesh(mesh: try mesh($0.mesh), placement: $0.placement) },
                                supportEnforcers: try o.supportEnforcers.map { PlacedMesh(mesh: try mesh($0.mesh), placement: $0.placement) },
-                               layerRanges: o.layerRanges, settings: PrintSettings(o.settings), head: o.head ?? 0, paint: paint)
+                               layerRanges: o.layerRanges, settings: PrintSettings(o.settings), head: o.head ?? 0,
+                               paint: paint(o.paint), seam: paint(o.seam), supportPaint: paint(o.supportPaint))
         }
         let materials = job.materials ?? [job.material]
         var out = SliceJob(id: job.id, objects: objects, printer: job.printer, material: materials[0], more: Array(materials.dropFirst()), settings: PrintSettings(job.settings),

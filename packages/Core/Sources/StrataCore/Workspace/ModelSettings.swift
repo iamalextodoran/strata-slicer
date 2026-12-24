@@ -40,9 +40,11 @@ extension Workspace {
 
     /// For people and AIs: each model's own settings, in a few lines.
     public var modelSettingsText: String {
-        scene.models.filter { !$0.settings.changed.isEmpty || !$0.enforcers.isEmpty }.map { m in
+        scene.models.filter { !$0.settings.changed.isEmpty || !$0.enforcers.isEmpty || $0.seam != nil || $0.supportPaint != nil }.map { m in
             var parts = m.settings.changed.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }
             if !m.enforcers.isEmpty { parts.append("\(m.enforcers.count) support enforcer\(m.enforcers.count == 1 ? "" : "s")") }
+            if m.seam != nil { parts.append("painted seam") }
+            if m.supportPaint != nil { parts.append("painted supports") }
             return "\(m.name) (\(m.id)): " + parts.joined(separator: ", ")
         }.joined(separator: "\n")
     }

@@ -14,7 +14,7 @@ enum Shortcuts {
             Section(title: "Print", icon: .slice, lines: [
                 l("Open files", "⌘O"), l("Suggest setups", "⌘K"), l("Slice", "⌘R"), l("Slice all plates", "⇧⌘R"), l("Check and export", "⌘E"), l("Save to SD card", "⇧⌘E"),
             ]),
-            Section(title: "Tools", icon: .move, lines: Tool.allCases.filter { $0 != .paint || heads > 1 }.map { Line(what: $0.title, keys: [$0.key]) }),
+            Section(title: "Tools", icon: .move, lines: Tool.allCases.map { Line(what: $0.title, keys: [$0.key]) }),
             Section(title: "Print settings", icon: .sidebar, lines: [
                 l("Show or hide", "⌘\\"), l("Search", "/"), l("Save the profile", "⌥⌘S"),
             ]),

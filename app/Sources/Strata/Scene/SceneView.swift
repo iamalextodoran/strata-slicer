@@ -187,9 +187,9 @@ final class SceneView: NSView, CALayerDelegate {
         }
         guard let hit = model(at: p) else { drag = e.modifierFlags.contains(.shift) ? .pan : .empty(at: p); return }
         if model.tool == .paint {
-            let head = model.paintHead, radius = model.brushSize
-            if model.attempt({ try model.workspace.beginStroke(on: hit.id, head: head, radius: radius) }) {
-                model.workspace.stroke(on: hit.id, at: hit.point, head: head, radius: radius)
+            let brush = model.brush, radius = model.brushSize
+            if model.attempt({ try model.workspace.beginStroke(on: hit.id, with: brush, radius: radius) }) {
+                model.workspace.stroke(on: hit.id, at: hit.point, with: brush, radius: radius)
                 drag = .paint(model: hit.id)
             } else { drag = .none }
             return
@@ -216,7 +216,7 @@ final class SceneView: NSView, CALayerDelegate {
         case .empty(let start): if hypot(p.x - start.x, p.y - start.y) > 3 { drag = .orbit; model.camera.orbit(dx: p.x - start.x, dy: p.y - start.y) }
         case .paint(let id):
             // only the model the stroke started on, and not through it
-            if let hit = model(at: p), hit.id == id { w.stroke(on: id, at: hit.point, head: model.paintHead, radius: model.brushSize) }
+            if let hit = model(at: p), hit.id == id { w.stroke(on: id, at: hit.point, with: model.brush, radius: model.brushSize) }
         case .pressed(_, let hit, let start):
             guard hypot(p.x - start.x, p.y - start.y) > 3 else { break }
             if e.modifierFlags.contains(.option) {

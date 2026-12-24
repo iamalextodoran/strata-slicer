@@ -28,6 +28,7 @@ extension Workspace {
             // models that printed with other heads keep their colors, as painting
             merged.head = models[0].head
             merged.paint = Model.joinedPaint(head: merged.head, models.map { ($0.head, $0.paint, $0.mesh.triangleCount) })
+            for p in [\Model.seam, \.supportPaint] { merged[keyPath: p] = Model.painted(models.flatMap { $0[keyPath: p] ?? Array(repeating: 0, count: $0.mesh.triangleCount) }, count: mesh.triangleCount) }
             let at = scene.models.firstIndex { ids.contains($0.id) } ?? scene.models.count
             scene.models.removeAll { ids.contains($0.id) }
             scene.models.insert(merged, at: min(at, scene.models.count))

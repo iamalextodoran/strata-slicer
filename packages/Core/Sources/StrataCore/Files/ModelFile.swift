@@ -9,6 +9,8 @@ public enum ModelFile {
         public var name: String, mesh: Mesh
         /// The head it prints with, from 0, and its painted triangles, like a `Model`'s.
         public var head = 0, paint: [UInt8]?
+        /// Where the seam and supports go, like a `Model`'s.
+        var seam: [UInt8]?, supportPaint: [UInt8]?
         /// The plate it was on, from 0, and where its middle was on that bed, in files with several.
         var plate = 0, spot: SIMD2<Double>?
         public init(name: String, mesh: Mesh, head: Int = 0, paint: [UInt8]? = nil) { self.name = name; self.mesh = mesh; self.head = head; self.paint = paint }
