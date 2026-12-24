@@ -28,8 +28,14 @@ extension AppModel {
     func write(project file: URL) {
         let now = workspace.snapshot
         Task {
-            do { try await Export.save(project: now, to: file, replace: true); project = file; tell("Saved \(file.lastPathComponent)", show: file) }
-            catch { fail(error.localizedDescription) }
+            do {
+                try await Export.save(project: now, to: file, replace: true)
+                project = file
+                tell("Saved \(file.lastPathComponent)", show: file)
+                // so it's under Recent too
+                let kept = tools.kept
+                Task.detached(priority: .utility) { if let o = try? ModelFile.open(file) { kept.remember(file, o) } }
+            } catch { fail(error.localizedDescription) }
         }
     }
 

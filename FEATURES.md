@@ -1,6 +1,6 @@
 # What Strata Slicer does
 
-Everything in version 0.14.0. **Not tried yet** marks what hasn't been used with a real printer or service.
+Everything in version 0.15.0. **Not tried yet** marks what hasn't been used with a real printer or service.
 
 Strata's G-code is checked by automated tests and by Strata itself, and one test print is recorded on a real printer: a 20 mm PLA cube on an Ender-3 V2, which came out well. Watch your first one.
 
@@ -8,6 +8,7 @@ Strata's G-code is checked by automated tests and by Strata itself, and one test
 
 - Opens STL, 3MF and OBJ, up to 200 models on each plate.
 - Up to 36 plates, each with its own profile, filaments and slice. What doesn't fit on the bed moves to new plates with one click. Slice and save one plate, or all of them in one go, with the time, filament and cost of each and in total.
+- Plates in a 3MF from Bambu Studio or OrcaSlicer open as plates, with everything where it stood if it fits this printer's bed.
 - 3MF files from Bambu Studio and OrcaSlicer bring the head of each part, the colors, and painting that covers whole triangles. Finer brush strokes are left out, and Strata says so.
 - Move, rotate, scale, mirror, lay flat, duplicate and arrange, by mouse, keys or typed numbers.
 - Merge models, split one into its separate parts, replace one with a newer file, or simplify one with too many triangles.
@@ -53,7 +54,8 @@ Strata's G-code is checked by automated tests and by Strata itself, and one test
 
 - G-code to disk, or straight to an SD card or USB stick, with Eject.
 - A picture for the printer's screen, made for the Ender-3 V2's. Other printers may not show it.
-- Models as a 3MF for another slicer, with places, heads and painting. No colors, print settings, layer changes or support boxes.
+- **Projects:** ⌘S saves all plates in one 3MF, with profiles, settings, filaments, painting, support boxes and layer changes. Opening it takes the place of what's there, and ⌘Z brings that back.
+- Models as a 3MF for another slicer, with their plates, places, heads and painting. No colors, print settings, layer changes or support boxes.
 - Each connection knows which printer it is, and G-code made for another one isn't sent.
 - Send, or send and print, through OctoPrint, Klipper (Moonraker) or PrusaLink. Tested with simulated printers. Not tried yet with a real one.
 - **Monitor**: state, progress, time left, temperatures and camera, with Pause and Stop. The layer shows only with Klipper, when the printer reports it. Not tried yet with a real printer.
@@ -82,4 +84,4 @@ Strata's G-code is checked by automated tests and by Strata itself, and one test
 
 ## Not in Strata
 
-No project files to save, no STEP files, no seam painting, and English only. The full comparison is in [ORCA-GAPS.md](ORCA-GAPS.md). You need a Mac with Apple silicon and macOS 26.
+No STEP files, no seam painting, and English only. The full comparison is in [ORCA-GAPS.md](ORCA-GAPS.md). You need a Mac with Apple silicon and macOS 26.

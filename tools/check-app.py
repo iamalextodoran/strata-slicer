@@ -262,16 +262,37 @@ def every_plate():
     r = a('unnamed'); check('VoiceOver has a name for every control', r.endswith('without a name: none'), r); a.quit()
 
 
+def projects():
+    """Saving all plates as one file, opening it again, and plates from another slicer."""
+    print('Projects')
+    a = App(theme='light', aiControl=True); a('size 1280 820', f'open {model}'); c = AI(a.home); f = TMP + '/Boxes.3mf'
+    c.tool('manage_plates', action='add', name='Lids'); c.tool('add_models', files=[model]); c.tool('change_settings', changes=['infill=44']); c.quit(); a('wait 5500')
+    check('a new project has no name', a('project').startswith('none'))
+    r = a(f'project save {f}'); check('saves all plates', r.startswith('Boxes | Saved Boxes.3mf') and os.path.getsize(f) > 1000, r); a.picture('project-saved')
+    first = os.stat(f).st_mtime_ns; a('menu s', 'wait 700'); check('⌘S saves it again without asking', os.stat(f).st_mtime_ns > first, a('project'))
+    a('menu n', 'wait 400'); check('⌘N starts over', 'The bed is empty' in a.state and a('project').startswith('none'), a.state); a.picture('project-new')
+    check('it stays under Recent', 'Boxes.3mf' in open(a.home + '/recent.json').read() if os.path.exists(a.home + '/recent.json') else False, str(os.listdir(a.home)))
+    a('menu z', 'wait 300'); check('⌘Z brings everything back', '2 plates' in a.state, a.state)
+    a('menu n', 'wait 300', f'open {model}'); r = a(f'project open {f}'); a('wait 300')
+    check('opening one takes the place of what was there', r.startswith('Boxes | Opened Boxes.3mf. ⌘Z') and '2 plates' in a.state and 'infill' in a.state, r + a.state); a.picture('project-open')
+    a('menu z', 'wait 300'); check('one ⌘Z takes it back', '2 plates' not in a.state and '1 model' in a.state, a.state)
+    g = TMP + '/plates.3mf'; a(f'project open {f}'); r = a(f'project export {g}'); a('menu n', 'wait 300', f'open {g}', 'wait 300')
+    check("another slicer's plates open as plates", '2 plates' in a.state and a('project').startswith('none'), a.state); a.picture('project-plates')
+    a.quit()
+    a = App(theme='dark'); a('size 1040 640', f'project open {f}', 'wait 300'); a.picture('project-small'); a.quit()
+
+
 model = TMP + '/mushroom.stl'
 mushroom(model)
 try:
-    if ONLY: {'calibration': calibration, 'shaping': shaping, 'limits': limits, 'guidelines': guidelines, 'plates': plates, 'every_plate': every_plate}[ONLY](); print(f'{len(failed)} failed'); sys.exit(bool(failed))
+    if ONLY: {'calibration': calibration, 'shaping': shaping, 'limits': limits, 'guidelines': guidelines, 'plates': plates, 'every_plate': every_plate, 'projects': projects}[ONLY](); print(f'{len(failed)} failed'); sys.exit(bool(failed))
     calibration()
     shaping()
     limits()
     guidelines()
     plates()
     every_plate()
+    projects()
 
     print('By hand')
     a = App(theme='light', showsSettings=False)

@@ -74,7 +74,7 @@ Bambu Studio and OrcaSlicer bring the head of each part and the colors along. AB
 
 ### Checking it in another slicer
 
-**File > Export for Another Slicer…** saves the models on the bed as a 3MF, with their places, heads and painting. OrcaSlicer opens it
+**File > Save Project** (⌘S) keeps all plates and their settings in one file. **File > Export for Another Slicer…** saves only the models of all plates as a 3MF, with their places, heads and painting. OrcaSlicer opens it
 and keeps the printer, filaments and settings picked there, so it makes its own G-code. Pick the filaments in the same order as
 Strata's heads: the colors aren't in the file. Print settings, layer changes and support boxes aren't either.
 

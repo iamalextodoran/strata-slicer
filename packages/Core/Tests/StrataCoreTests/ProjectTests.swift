@@ -100,7 +100,7 @@ struct ProjectTests {
         let f = try temporary("foreign.3mf"), box = FileTests.mesh(.box(20, 20, 20))
         try FileTests.threeMF([
             "3D/3dmodel.model": """
-                <model unit="millimeter"><resources><object id="2" name="A" type="model">\(box)</object><object id="4" name="B" type="model">\(box)</object></resources><build>
+                <model unit="millimeter"><resources><object id="2" name="A" type="model">\(box)</object><object id="4" type="model">\(box)</object></resources><build>
                 <item objectid="2" transform="1 0 0 0 1 0 0 0 1 100 50 0"/><item objectid="2" transform="1 0 0 0 1 0 0 0 1 347.2 40 0"/><item objectid="4" transform="1 0 0 0 1 0 0 0 1 20 -207.2 0"/></build></model>
                 """,
             "Metadata/project_settings.config": "{\"printable_area\": [\"0x0\", \"256x0\", \"256x256\", \"0x256\"]}",
@@ -119,6 +119,7 @@ struct ProjectTests {
         let w = try bed(), r = runner(w), f = try foreign()
         try w.use(printer: "Flashforge Creator 5 Pro")                  // 256 mm too
         let t = try await r.run("add_models", ["files": [.string(f.path)]]).text
+        #expect(w.plates[2].scene.models[0].name == "B", "only its settings say what it's called")
         #expect(t.contains("Each plate in the file is a plate here") && w.plates.map(\.name) == ["First", "", "Third"] && w.plates.map(\.scene.models.count) == [1, 1, 1], "\(t)")
         let shift = (SIMD2(w.printer.width, w.printer.depth) - 256) / 2, spots = w.plates.map { let c = $0.scene.models[0].bounds.center; return SIMD2(c.x, c.y) - shift }
         for (a, b) in zip(spots, [SIMD2<Double>(110, 60), [50, 50], [30, 110]]) { #expect(simd_distance(a, b) < 0.01, "\(spots)") }

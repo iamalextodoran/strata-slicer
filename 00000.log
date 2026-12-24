@@ -1,0 +1,14 @@
+cli mode, Current OrcaSlicer Version 2.5.2
+4346: disable_wipe_tower_after_mapping: disable prime tower for only one filament!
+load_nozzle_infos_with_compatibility: building nozzle list from filament map and volume types
+load_nozzle_infos_with_compatibility: building nozzle list from filament map and volume types
+load_nozzle_infos_with_compatibility: building nozzle list from filament map and volume types
+update_values_to_printer_extruders_for_multiple_filaments, Line 11841: option filament_long_retractions_when_cut not found or empty, skipping
+update_values_to_printer_extruders_for_multiple_filaments, Line 11841: option filament_retract_after_wipe not found or empty, skipping
+update_values_to_printer_extruders_for_multiple_filaments, Line 11841: option filament_retract_length_toolchange not found or empty, skipping
+update_values_to_printer_extruders_for_multiple_filaments, Line 11841: option filament_retract_lift_above not found or empty, skipping
+update_values_to_printer_extruders_for_multiple_filaments, Line 11841: option filament_retract_lift_below not found or empty, skipping
+update_values_to_printer_extruders_for_multiple_filaments, Line 11841: option filament_retract_lift_enforce not found or empty, skipping
+update_values_to_printer_extruders_for_multiple_filaments, Line 11841: option filament_retract_restart_extra_toolchange not found or empty, skipping
+update_values_to_printer_extruders_for_multiple_filaments, Line 11841: option filament_retraction_distances_when_cut not found or empty, skipping
+plate 2: Found Object b partly inside, can not be sliced.

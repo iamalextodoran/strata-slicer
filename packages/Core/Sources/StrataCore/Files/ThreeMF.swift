@@ -71,7 +71,7 @@ public enum ThreeMF {
             guard vertices.allSatisfy(\.isFinite) else { throw Refusal("\(name) has broken coordinates.") }
             let head = runs[0].head
             let mesh = Mesh(vertices: vertices, indices: indices)
-            var new = ModelFile.Content(name: try part(path).objects[item.object]?.name ?? "", mesh: mesh, head: head, paint: Model.joinedPaint(head: head, runs))
+            var new = ModelFile.Content(name: [try part(path).objects[item.object]?.name, config?.name].compactMap { $0 }.first { !$0.isEmpty } ?? "", mesh: mesh, head: head, paint: Model.joinedPaint(head: head, runs))
             if plates.count > 1 {
                 new.plate = plates.firstIndex { $0.items.contains { $0.object == item.object && $0.copy == copy } } ?? 0
                 if bed.min() > 0 { let c = mesh.bounds.center, o = origin(plate: new.plate, of: plates.count, bed: bed); new.spot = SIMD2(c.x - o.x, c.y - o.y) }
@@ -117,15 +117,16 @@ public enum ThreeMF {
         return size.min() > 1 && size.max() < 5000 ? size : nil
     }
 
-    /// Which head each object and its parts print with, from 0. The file counts from 1, and 0 there means like the object.
-    private static func heads(_ config: Data) -> [Int: (head: Int?, parts: [Int: [Int?]])] {
-        var all: [Int: (head: Int?, parts: [Int: [Int?]])] = [:], object: Int?, part: Int?
+    /// The name of each object, and which head it and its parts print with, from 0. The file counts from 1, and 0 there means like the object.
+    private static func heads(_ config: Data) -> [Int: (name: String, head: Int?, parts: [Int: [Int?]])] {
+        var all: [Int: (name: String, head: Int?, parts: [Int: [Int?]])] = [:], object: Int?, part: Int?
         XML.walk(config) { tag, a in
             switch tag {
-            case "object": object = a["id"].flatMap { Int($0) }; part = nil; if let object { all[object] = (nil, [:]) }
+            case "object": object = a["id"].flatMap { Int($0) }; part = nil; if let object { all[object] = ("", nil, [:]) }
             case "part": part = a["id"].flatMap { Int($0) }; if let object, let part { all[object]?.parts[part, default: []].append(nil) }
             case "plate", "assemble": object = nil
             case "metadata":
+                if a["key"] == "name", let object, part == nil { all[object]!.name = a["value"] ?? "" }
                 guard a["key"] == "extruder", let object, let n = a["value"].flatMap({ Int($0) }), 1...64 ~= n else { break }
                 if let part { all[object]!.parts[part]![all[object]!.parts[part]!.count - 1] = n - 1 } else { all[object]!.head = n - 1 }
             default: break

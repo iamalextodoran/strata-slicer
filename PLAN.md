@@ -5,7 +5,7 @@ placement and settings, shows you why, and you approve the print. Every control 
 
 Status: M0 and M1 are done. M2 to M6 are built and tested, except for live sessions with Claude Code and Codex (M2), two of the three
 real prints on the Ender-3 V2 (M3), runs of the AI test set with real AI apps (M4), a week of real use instead of Kiri (M5), and
-someone else installing it and printing (M6). 0.6.0, 0.7.0 (M7), 0.7.1, 0.7.2, 0.7.3, 0.8.0 (M8a and most of M8b), 0.8.1 (the welcome), 0.8.2 (the installer window), 0.9.0 (SD cards and sending to printers), 0.10.0 (calibration, cutting and layers that follow the shape), 0.11.0 (tutorials, the Monitor and nozzles per head), 0.12.0 (heads and exact painting for AIs, heads from 3MF files), 0.13.0 (export for another slicer, exact places to cut), 0.13.1 (printer safety, clear warnings, no OpenSSL), 0.13.2 (says why a model on its tip can't be sliced), 0.13.3 (shows the printer's acceleration limit, a clearer update check), 0.13.4 (follows Apple's Mac guidelines), 0.13.5 (a simpler About, rounder corners) and 0.14.0 (several plates, sliced and saved together) are out on GitHub; M8 hasn't been printed yet. The chat
+someone else installing it and printing (M6). 0.6.0, 0.7.0 (M7), 0.7.1, 0.7.2, 0.7.3, 0.8.0 (M8a and most of M8b), 0.8.1 (the welcome), 0.8.2 (the installer window), 0.9.0 (SD cards and sending to printers), 0.10.0 (calibration, cutting and layers that follow the shape), 0.11.0 (tutorials, the Monitor and nozzles per head), 0.12.0 (heads and exact painting for AIs, heads from 3MF files), 0.13.0 (export for another slicer, exact places to cut), 0.13.1 (printer safety, clear warnings, no OpenSSL), 0.13.2 (says why a model on its tip can't be sliced), 0.13.3 (shows the printer's acceleration limit, a clearer update check), 0.13.4 (follows Apple's Mac guidelines), 0.13.5 (a simpler About, rounder corners) and 0.14.0 (several plates, sliced and saved together), 0.15.0 (project files) are out on GitHub; M8 hasn't been printed yet. The chat
 hasn't talked to the real API yet. Sending and the Monitor have only been tried with pretend print servers. Last updated 2026-12-24.
 
 ## 1. What we decided
@@ -652,6 +652,11 @@ ordinary job. At most 36 plates, with 200 models each.
 - 3MFs with several plates from OrcaSlicer and Bambu Studio open on their own plates, and **Export for Another Slicer** writes them.
 - ⌘S goes to the project, and saving the profile gets another shortcut.
 - **Done when:** a project looks the same after saving and opening it, and OrcaSlicer 2.5.2 shows the right models on each plate.
+- **Built.** Seven models on three plates, saved by Strata, were sliced by OrcaSlicer 2.5.2's command line as 1, 4 and 2 models in the right
+  places, and the file it saved opened in Strata on the same plates. Its command line only takes plates from a file that calls itself
+  OrcaSlicer's, so that test changed that line. Its window hasn't been tried with the file as it is.
+- Opening a project takes the place of what's here, as one step. Profiles and materials that aren't on this Mac become changes to one that is.
+- A saved project is under Recent, and opens from its file. If the file is gone, its models still open from Strata's copy.
 
 **M9a is built (released as 0.14.0)**
 - A strip at the top with a picture of each plate, seen from above, and a mark for slicing, sliced or needs attention. With one
