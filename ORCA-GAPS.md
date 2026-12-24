@@ -13,18 +13,18 @@ My pick, by how often they'd be missed against how much work they are.
 
 | | What | Where | Why |
 |---|---|---|---|
-| 1 | Seam painting | App | Today it's one choice for the whole print or model |
-| 2 | STEP files | App | What CAD programs export |
+| 1 | Profiles from other slicers | App | Today only Strata's own can be imported |
+| 2 | Settings from another slicer's 3MF | App | Its models, heads, painting and plates already come along |
+| 3 | Test models to add | App | Shapes are there, a boat to print isn't |
 
 ## Files and projects
 
 | Orca | Strata | Where |
 |---|---|---|
-| Opens STEP, AMF, SVG, Draco, glTF, FBX and more | STL, OBJ and 3MF | App |
+| Opens AMF, SVG, Draco, glTF, FBX and more | STL, OBJ, 3MF and STEP | App |
 | Exports models as STL, OBJ or 3MF | 3MF only | App |
-| Opens a G-code file to look at | Shows only its own slices | App |
 | Reads a project's settings from a 3MF | Reads shapes, heads, painting and plates, not the settings | App |
-| Imports and exports profiles, and syncs them through an account | Profiles are JSON files in Strata's folder, with no import or export button | App |
+| Imports other slicers' profiles, and syncs them through an account | Imports and exports only its own | App |
 
 ## Working on models
 
@@ -32,8 +32,6 @@ My pick, by how often they'd be missed against how much work they are.
 |---|---|---|
 | Shows all plates side by side | Shows one plate at a time, with a picture of each | App |
 | Cut by a plane at any angle, with dovetails, snaps and connectors placed by hand | Cuts straight across an axis, with pegs or dowels placed by itself | App |
-| Paint seams | One seam position per print or model | App |
-| Paint supports on and off | Blocker and enforcer boxes | App |
 | Paint fuzzy skin | None | App |
 | Color brush with fill, height range, triangles and gap fill | Round brush only. The AI can paint by height and direction | App |
 | Variable layer height drawn by hand | Automatic, and ranges with a fixed height each | App |
@@ -41,7 +39,7 @@ My pick, by how often they'd be missed against how much work they are.
 | Negative parts that cut a hole | None | App |
 | Add, subtract and intersect meshes | Merge only, which keeps the shapes as they are | App |
 | Raised or sunken text and SVGs, textures as relief | None | App |
-| Basic shapes and test models to add | None | App |
+| Test models to add | Six basic shapes, no test models | App |
 | Measure distances and angles, assemble parts | Shows a model's size | App |
 | Mesh repair | None as a command | App |
 | Place brim ears by hand | None | App |

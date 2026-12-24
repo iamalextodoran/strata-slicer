@@ -313,12 +313,12 @@ def brushes():
     a = App(theme='light', aiControl=True); a('size 1280 820', f'open {model}'); c = AI(a.home)
     a('key p'); check('P is the brush with one head too', 'tool paint' in a.state, a.state); a.picture('brush-seam')
     a('drag 760 330 760 400'); s = a.state; check('a drag paints the seam, as one step', 'seam painted: here' in s and 'undo takes back: Paint the Seam' in s, s); a.picture('brush-seam-painted')
-    a('brush supports', 'drag 720 470 800 470'); s = a.state; check('and where supports grow', 'supports painted: here' in s and 'Paint Supports' in s, s)
+    a('brush supports', 'drag 760 345 800 345'); s = a.state; check('and where supports grow', 'supports painted: here' in s and 'Paint Supports' in s, s)
     a('brush supports 2', 'drag 700 330 730 330'); s = a.state; check('and where they never do', 'supports painted: here and avoid' in s, s); a.picture('brush-supports')
     r = a('unnamed'); check('VoiceOver has a name for every control', r.endswith('without a name: none'), r)
     a('menu z', 'menu z'); s = a.state; check('undo takes back a stroke at a time', 'supports painted' not in s and 'seam painted' in s, s)
     c.tool('edit_models', action='clear_paint', what='seam'); r, t = c.tool('edit_models', action='paint', what='supports', mark='here', facing='down', degrees=60); check('an AI paints supports', 'Painted the supports on' in t, t)
-    a('key esc', 'menu r'); r = a('sliced'); check('and they print with supports off', 'support' in str(c.tool('slice')).lower() and 'Sliced, up to date' in a.state, r + a.state); a.picture('brush-sliced')
+    a('key esc', 'menu r'); r = a('sliced'); g = TMP + '/painted.gcode'; a(f'export {g}'); check('and they print with supports off', os.path.exists(g) and ';TYPE:Support' in open(g).read(), r + a.state); a.picture('brush-sliced')
     c.quit(); a.quit(); a = App(theme='dark'); a('size 1040 640', f'open {model}', 'key p', 'brush supports'); a.picture('brush-small'); a.quit()
 
 

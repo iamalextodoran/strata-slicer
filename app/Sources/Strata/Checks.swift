@@ -60,7 +60,7 @@ final class PretendAnthropic: ChatTransport, @unchecked Sendable {
         case "key", "menu":                                         // key t, key esc, menu z, menu shift+z
             let names = ["esc": "\u{1B}", "return": "\r", "delete": "\u{7F}", "left": "\u{F702}", "right": "\u{F703}", "up": "\u{F700}", "down": "\u{F701}", "tab": "\t"], parts = a[1].split(separator: "+").map(String.init), c = names[parts.last!] ?? (parts.contains("shift") ? parts.last!.uppercased() : parts.last!)
             var keys: NSEvent.ModifierFlags = a[0] == "menu" ? .command : []
-            if parts.contains("shift") { keys.insert(.shift) }
+            if parts.contains("shift") { keys.insert(.shift) }; if parts.contains("alt") { keys.insert(.option) }
             let codes = ["esc": 53, "return": 36, "delete": 51, "left": 123, "right": 124, "up": 126, "down": 125, "tab": 48, "r": 15, "e": 14, "s": 1, "\\": 42, "/": 44, "z": 6, "d": 2, "0": 29, "1": 18, "5": 23, "a": 0, "k": 40]
             for t in [NSEvent.EventType.keyDown, .keyUp] {
                 let e = NSEvent.keyEvent(with: t, location: .zero, modifierFlags: keys, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, characters: c, charactersIgnoringModifiers: c, isARepeat: false, keyCode: UInt16(codes[parts.last!] ?? 0))!

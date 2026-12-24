@@ -111,7 +111,7 @@ Press **?** in Strata for all of them, and **H** for short animated tutorials.
 | Copy a model | ⌥-drag it |
 | Move, rotate, scale, lay flat | T, R, S, F |
 | Support blockers and enforcers: click to add, click one to remove | B |
-| Paint with another head (printers with several heads) | P, then drag over a model |
+| Paint the seam, supports, or another head's color | P, then drag over a model |
 | Print the picked models with head 1 to 9 | 1 to 9 |
 | Cut in two, with pegs or dowels | C |
 | Merge, split into parts | ⌘G, ⇧⌘G |

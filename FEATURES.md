@@ -1,12 +1,14 @@
 # What Strata Slicer does
 
-Everything in version 0.15.0. **Not tried yet** marks what hasn't been used with a real printer or service.
+Everything in version 0.16.0. **Not tried yet** marks what hasn't been used with a real printer or service.
 
 Strata's G-code is checked by automated tests and by Strata itself, and one test print is recorded on a real printer: a 20 mm PLA cube on an Ender-3 V2, which came out well. Watch your first one.
 
 ## Models
 
-- Opens STL, 3MF and OBJ, up to 200 models on each plate.
+- Opens STL, 3MF, OBJ and STEP, up to 200 models on each plate. A STEP file's solids become models of their own with their names, or one model past 60.
+- Adds a box, cylinder, sphere, cone, tube or wedge, at any size.
+- Opens G-code from any slicer to look at, with its time, filament, layers and what your printer wouldn't like in it. Not binary G-code.
 - Up to 36 plates, each with its own profile, filaments and slice. What doesn't fit on the bed moves to new plates with one click. Slice and save one plate, or all of them in one go, with the time, filament and cost of each and in total.
 - Plates in a 3MF from Bambu Studio or OrcaSlicer open as plates, with everything where it stood if it fits this printer's bed.
 - 3MF files from Bambu Studio and OrcaSlicer bring the head of each part, the colors, and painting that covers whole triangles. Finer brush strokes are left out, and Strata says so.
@@ -22,6 +24,7 @@ Strata's G-code is checked by automated tests and by Strata itself, and one test
 - 83 print settings and 15 for the filament, with search. Simple shows the common ones, Expert all of them.
 - Other settings for one model, or between two heights.
 - **Follow the shape**: thin layers where the model curves, thick ones where it's straight.
+- Paint where the seam goes and where it doesn't, and where supports grow, even with supports off, or never do. With a brush, or by an AI.
 - 11 infill patterns, ironing, fuzzy skin, scarf seams and vase mode.
 - Tree or normal supports, with boxes that block them or add them. Skirt, brim, brim only at the corners, or raft.
 - Pauses and filament changes before any layer but the first.
@@ -54,6 +57,7 @@ Strata's G-code is checked by automated tests and by Strata itself, and one test
 
 - G-code to disk, or straight to an SD card or USB stick, with Eject.
 - A picture for the printer's screen, made for the Ender-3 V2's. Other printers may not show it.
+- **Profiles:** export one with its printer and filament, and import it on another Mac. Importing never replaces one of yours.
 - **Projects:** ⌘S saves all plates in one 3MF, with profiles, settings, filaments, painting, support boxes and layer changes. Opening it takes the place of what's there, and ⌘Z brings that back.
 - Models as a 3MF for another slicer, with their plates, places, heads and painting. No colors, print settings, layer changes or support boxes.
 - Each connection knows which printer it is, and G-code made for another one isn't sent.
@@ -84,4 +88,4 @@ Strata's G-code is checked by automated tests and by Strata itself, and one test
 
 ## Not in Strata
 
-No STEP files, no seam painting, and English only. The full comparison is in [ORCA-GAPS.md](ORCA-GAPS.md). You need a Mac with Apple silicon and macOS 26.
+English only, no binary G-code, and seam and support painting covers whole triangles, which the brush makes small. The full comparison is in [ORCA-GAPS.md](ORCA-GAPS.md). You need a Mac with Apple silicon and macOS 26.

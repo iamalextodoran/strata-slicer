@@ -5,7 +5,7 @@ placement and settings, shows you why, and you approve the print. Every control 
 
 Status: M0 and M1 are done. M2 to M6 are built and tested, except for live sessions with Claude Code and Codex (M2), two of the three
 real prints on the Ender-3 V2 (M3), runs of the AI test set with real AI apps (M4), a week of real use instead of Kiri (M5), and
-someone else installing it and printing (M6). 0.6.0, 0.7.0 (M7), 0.7.1, 0.7.2, 0.7.3, 0.8.0 (M8a and most of M8b), 0.8.1 (the welcome), 0.8.2 (the installer window), 0.9.0 (SD cards and sending to printers), 0.10.0 (calibration, cutting and layers that follow the shape), 0.11.0 (tutorials, the Monitor and nozzles per head), 0.12.0 (heads and exact painting for AIs, heads from 3MF files), 0.13.0 (export for another slicer, exact places to cut), 0.13.1 (printer safety, clear warnings, no OpenSSL), 0.13.2 (says why a model on its tip can't be sliced), 0.13.3 (shows the printer's acceleration limit, a clearer update check), 0.13.4 (follows Apple's Mac guidelines), 0.13.5 (a simpler About, rounder corners) and 0.14.0 (several plates, sliced and saved together), 0.15.0 (project files) are out on GitHub; M8 hasn't been printed yet. The chat
+someone else installing it and printing (M6). 0.6.0, 0.7.0 (M7), 0.7.1, 0.7.2, 0.7.3, 0.8.0 (M8a and most of M8b), 0.8.1 (the welcome), 0.8.2 (the installer window), 0.9.0 (SD cards and sending to printers), 0.10.0 (calibration, cutting and layers that follow the shape), 0.11.0 (tutorials, the Monitor and nozzles per head), 0.12.0 (heads and exact painting for AIs, heads from 3MF files), 0.13.0 (export for another slicer, exact places to cut), 0.13.1 (printer safety, clear warnings, no OpenSSL), 0.13.2 (says why a model on its tip can't be sliced), 0.13.3 (shows the printer's acceleration limit, a clearer update check), 0.13.4 (follows Apple's Mac guidelines), 0.13.5 (a simpler About, rounder corners) and 0.14.0 (several plates, sliced and saved together), 0.15.0 (project files), 0.16.0 (seam and support painting, STEP files, profiles as files, G-code to look at, and shapes) are out on GitHub; M8 hasn't been printed yet. The chat
 hasn't talked to the real API yet. Sending and the Monitor have only been tried with pretend print servers. Last updated 2026-12-24.
 
 ## 1. What we decided
@@ -55,7 +55,7 @@ Fewer tools means less for the AI to get wrong, especially smaller models.
 |---|---|
 | `get_workspace` | Printer, profile, models, problems, and whether the slice is current |
 | `look` | A picture from any angle, of the models or the sliced preview |
-| `add_models` | Opens STL, 3MF or OBJ files |
+| `add_models` | Opens STL, 3MF, OBJ or STEP files, or adds a simple shape |
 | `analyze_models` | Overhangs, bed contact, thin walls, stability, size |
 | `suggest_setups` | Takes a goal, returns ranked setups with reasons |
 | `compare_setups` | Slices 2–4 setups in the background without touching the bed, returns the numbers side by side |
@@ -146,6 +146,7 @@ There are no warnings yet for abrasive filaments, enclosures, or filaments that 
 | Engine adapter | C++17 (what Orca uses), in a separate process | |
 | MCP | Official Swift SDK 1.0 | Apache-2.0 / MIT |
 | Opening STL, 3MF and OBJ | Our own readers, no library needed | |
+| Opening STEP | The engine's reader, in a process of its own (`strata-engine read-cad`) | |
 | Mesh cuts | Our own, in Swift | |
 | Mesh repair | Manifold | Apache-2.0 |
 | Lighter display models | meshoptimizer | MIT |
@@ -345,7 +346,7 @@ the command line has no option for them yet.
 - **Claude Code:** its own connection check says "Connected". A real conversation isn't tested, because its sign-in had expired.
 - **Codex:** not tested, because it isn't installed. The command on the Connect screen is from its documentation.
 - **Limits:** AI control is off until you switch it on in the window, and no tool can do that. Orange frame, name and Stop button while an
-  AI changes things. After Stop, nothing works until you allow it. Only STL, 3MF and OBJ files can be opened.
+  AI changes things. After Stop, nothing works until you allow it. Only STL, 3MF, OBJ and STEP files can be opened, and profiles imported.
 - **Same actions for you and the AI:** one list of actions drives both. A new one doesn't compile until it has a button and an AI version.
 
 | Measured on the M1 Pro | Result |
@@ -678,6 +679,21 @@ ordinary job. At most 36 plates, with 200 models each.
   saves straight to an SD card.
 - AI: `all` on `slice`, `cancel_slice` and `save_gcode`.
 - Checked with one plate out of five off the bed: four good files, and "Plate 3: mushroom is off the bed (220 × 220 mm)".
+
+### M10: The gaps people notice first (0.16.0)
+
+Built and tested, not tried on a real print yet:
+
+- **Seam and support painting:** the color brush, for printers with one head too. A byte for each triangle, 1 for here and 2 for not here,
+  goes to the engine next to the colors. Supports painted here grow with supports off. The marks stay through cutting, merging,
+  copying, projects and the 3MF for another slicer, and an AI paints them with `what` and `mark` in `edit_models`.
+- **STEP files:** the engine's own reader makes the triangles, at most 0.003 mm off the real curve, in a process that ends afterwards. So a
+  file that crashes it, or never ends, can't take the app along.
+- **G-code to look at:** Strata's own reader, so any slicer's file works. Compared with the engine's own numbers for the same print: the same layers,
+  and time, filament and line lengths within 5 %. The bed isn't touched, and it can't be sent to a printer.
+- **Profiles as files** (`.strataprofile`), with their printer and filament. What comes in is checked like something typed by hand,
+  gets a number if its name is taken, and never replaces anything.
+- **Shapes:** box, cylinder, sphere, cone, tube and wedge.
 
 ## 8. Updates and releases
 
