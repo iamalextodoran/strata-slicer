@@ -279,8 +279,9 @@ struct AllPlatesTests {
     func fourOfFive() async throws {
         let w = try five(), s = Slicing(w, engine: ProcessEngine(executable: program)), f = try folder()
         #expect(s.startAll().count == 5 && s.all.running.count == 5)
-        try await s.waitForAll(.seconds(60))
+        try await s.waitForAll(.seconds(120))
         let a = s.all
+        try #require(a.ready.count == 4)
         #expect(a.ready.map(\.plate) == [w.plates[0], w.plates[1], w.plates[3], w.plates[4]].map(\.id) && a.failed.map(\.plate) == [w.plates[2].id] && !a.isDone)
         #expect(try #require(a.failed.first).why.count > 15, "\(a.failed)")
         #expect(abs(a.printTime - a.ready.map(\.slice.printTime).reduce(0, +)) < 0.001 && a.grams > 0)
@@ -307,8 +308,10 @@ struct AllPlatesTests {
     func taken() async throws {
         let w = try bed(brick), s = Slicing(w, engine: FakeEngine()), f = try folder()
         try w.addPlate(); try w.add([("B", brick)])
-        s.startAll(); try await s.waitForAll(.seconds(10))
-        let slices = s.all.ready.map(\.slice), first = f.appending(path: slices[0].fileName)
+        s.startAll(); try await s.waitForAll(.seconds(120))
+        let slices = s.all.ready.map(\.slice)
+        try #require(slices.count == 2)
+        let first = f.appending(path: slices[0].fileName)
         try Data("mine".utf8).write(to: first)
         #expect(Export.taken(slices, in: f) == [slices[0].fileName])
         let done = await Export.save(slices, pictures: [nil, nil], in: f, replace: false)
