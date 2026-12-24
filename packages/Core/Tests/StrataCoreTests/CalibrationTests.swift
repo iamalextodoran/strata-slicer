@@ -256,7 +256,7 @@ struct CalibrationTests {
     @Test("The bed and the last tests are there after a restart")
     func kept() throws {
         let f = try temporary("home"), k = Kept(folder: f), w = try empty(), c = try w.start(.retraction)
-        k.remember(c); k.keep(w.scene); k.flush()
+        k.remember(c); k.keep(w); k.flush()
         let k2 = Kept(folder: f), w2 = try empty(); w2.restore(k2)
         #expect(w2.scene.test == c && k2.test(.retraction) == c && k2.test(.flow) == nil)
         #expect(try w2.job().retractionRamp == w.job().retractionRamp)

@@ -73,7 +73,7 @@ extension AppModel {
         case .everything: "Erase everything and restart?\n\nThe bed, recent files, preferences, and your own printers and profiles go to the Bin, and Strata opens as on a new Mac. Your model files stay. So does the Claude API key in the Keychain: remove that in Chat."
         }
         Task {
-            guard await ask(text + (slicing.isRunning ? "\n\nThe slice that's running stops." : ""), yes: what == .everything ? "Erase and Restart" : "Reset and Restart", who: "Strata", .destructive) else { return }
+            guard await ask(text + (slicing.isBusy ? "\n\nThe slice that's running stops." : ""), yes: what == .everything ? "Erase and Restart" : "Reset and Restart", who: "Strata", .destructive) else { return }
             resetting = what
             NSApp.terminate(nil)
         }

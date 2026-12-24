@@ -328,7 +328,7 @@ extension Workspace {
     }
 
     /// The numbers on a tower only fit while it stands as it was made.
-    func checkTest() throws {
+    func checkTest(_ scene: Scene) throws {
         guard let c = scene.test, c.kind != .flow else { return }
         for m in scene.models where scene.isTest(m) {
             guard abs(m.bounds.min.z) < 0.01, abs(m.shape.columns.2.z - 1) < 1e-6 else { throw Refusal("\(m.name) was turned, stretched or lifted, so the numbers on it no longer fit. Undo that, or start the test again.") }

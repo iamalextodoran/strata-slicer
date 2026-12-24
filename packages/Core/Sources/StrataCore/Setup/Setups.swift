@@ -36,7 +36,9 @@ public final class Setups {
         comparison?.cancel(); comparison = nil
         working = true; failure = nil
         defer { working = false }
+        let plate = workspace.plate.id
         let new = await workspace.suggest(goal: goal, ids)
+        guard workspace.plate.id == plate else { throw Refusal("Another plate was opened meanwhile. Ask again for the one you want.") }
         self.goal = goal; list = new; trials = [:]; comparing = []; used = nil; round += 1
         models = workspace.scene.models; profile = workspace.scene.profile
         shown = true

@@ -27,17 +27,25 @@ public struct Scene: Sendable, Equatable {
 
 @MainActor @Observable
 public final class Workspace {
-    public private(set) var scene: Scene
+    /// All the plates and which one is open. At least one is always there.
+    private(set) var table: Table
+    /// The open plate: what the window shows and what every action works on.
+    public private(set) var scene: Scene {
+        get { table.plates[table.open].scene }
+        set { table.plates[table.open].scene = newValue }
+    }
     public internal(set) var library: Library
     /// Between models that Strata places itself.
     public var gap = 5.0
 
-    private struct Step { var title: String; var before: Scene }
+    /// `other`: the plate that's open on the far side of the step, so undo and redo show where something changed.
+    private struct Step { var title: String, table: Table, other: Int }
     private var past: [Step] = []
     private var future: [Step] = []
     /// before: what undo goes back to. start: what each drag step starts over from (the same, unless copies were made first).
-    private var dragging: (title: String, before: Scene, start: Scene)?
+    private var dragging: (title: String, before: Table, start: Scene)?
     var nextID = 1
+    var nextPlate = 2
     /// Measurements of models, kept until the model or the printer changes.
     @ObservationIgnored var measured: [String: Analysis] = [:]
     private static let mostSteps = 100
@@ -47,7 +55,7 @@ public final class Workspace {
     public init(library: Library, setup: Profile? = nil) {
         self.library = library
         let usable = setup.flatMap { s in s.settings.problems.isEmpty && (try? library.setup(for: s)) != nil && (try? library.profile(s.name)) != nil ? s : nil }
-        scene = Scene(profile: usable ?? (try? library.profile("PLA 0.2")) ?? library.profiles[0])
+        table = Table(plates: [Plate(id: 1, scene: Scene(profile: usable ?? (try? library.profile("PLA 0.2")) ?? library.profiles[0]))])
     }
 
     public var undoTitle: String? { past.last?.title }
@@ -68,11 +76,12 @@ public final class Workspace {
 
     /// The same for models that bring their heads along, and the colors of those heads, by head from 0.
     @discardableResult
-    public func add(_ new: [ModelFile.Content], colors: [Int: String] = [:]) throws -> [Int] {
+    public func add(_ new: [ModelFile.Content], colors: [Int: String] = [:], to plate: Int? = nil) throws -> [Int] {
         guard !new.isEmpty else { return [] }
-        guard scene.models.count + new.count <= Self.mostModels else { throw Refusal("The bed can hold \(Self.mostModels) models at most.") }
+        let there = plate.flatMap { self.plate($0) }?.scene ?? scene
+        guard there.models.count + new.count <= Self.mostModels else { throw Refusal("The bed can hold \(Self.mostModels) models at most.") }
         var ids: [Int] = []
-        step(new.count == 1 ? "Add \(new[0].name)" : "Add \(new.count) Models") { scene in
+        step(new.count == 1 ? "Add \(new[0].name)" : "Add \(new.count) Models", on: plate) { scene in
             for item in new.map({ $0.fitted(heads: heads.count) }) {
                 var m = Model(id: nextID, name: item.name, mesh: item.mesh)
                 m.head = item.head; m.paint = item.paint
@@ -81,9 +90,10 @@ public final class Workspace {
                 scene.models.append(m)
             }
             if !colors.isEmpty {
-                var all = heads
+                let had = Self.heads(scene, printer)
+                var all = had
                 for (i, c) in colors where all.indices.contains(i) && Head.isColor(c) { all[i].color = c.uppercased() }
-                if all != heads { scene.heads = all }
+                if all != had { scene.heads = all }
             }
             // keeps what's already there where it is
             Arrange.place(Set(ids), in: &scene, around: scene.models.map(\.id).filter { !ids.contains($0) }, width: printer.width, depth: printer.depth, gap: gap)
@@ -103,15 +113,17 @@ public final class Workspace {
     private func travel(_ from: inout [Step], _ to: inout [Step]) -> String? {
         endDrag()
         guard let step = from.popLast() else { return nil }
-        to.append(Step(title: step.title, before: scene))
-        scene = step.before
+        var now = table
+        now.show(step.other)
+        to.append(Step(title: step.title, table: now, other: step.table.plates[step.table.open].id))
+        table = step.table
         return step.title
     }
 
     /// For putting back the bed from last time: no undo step, and nothing to undo before it.
-    func replaceWithoutUndo(_ new: Scene) {
+    func replaceWithoutUndo(_ new: Table) {
         endDrag()
-        scene = new
+        table = new
         past = []; future = []
     }
 
@@ -125,18 +137,32 @@ public final class Workspace {
     }
     /// Saving under another name isn't a change to the print.
     func rename(profile name: String) { scene.profile.name = name }
+    /// A deleted profile, on every plate that used it.
+    func rename(profile old: String, to name: String) { for i in table.plates.indices where table.plates[i].scene.profile.name == old { table.plates[i].scene.profile.name = name } }
 
-    func step(_ title: String, _ change: (inout Scene) throws -> Void) rethrows {
+    /// Changes one plate, the open one unless `plate` says another. Work that took a while uses that, because the user may have opened another one meanwhile.
+    func step(_ title: String, on plate: Int? = nil, _ change: (inout Scene) throws -> Void) rethrows {
+        try stepAll(title) { t in
+            let i = plate.flatMap { p in t.plates.firstIndex { $0.id == p } } ?? t.open
+            try change(&t.plates[i].scene)
+        }
+    }
+    /// Changes the plates themselves, or several of them, as one undo step.
+    func stepAll(_ title: String, _ change: (inout Table) throws -> Void) rethrows {
         endDrag()
-        var new = scene
+        var new = table
         try change(&new)
-        commit(title, new, before: scene)
+        commit(title, new, before: table)
     }
 
-    private func commit(_ title: String, _ new: Scene, before: Scene) {
-        scene = new
-        guard new.models != before.models || new.profile != before.profile || new.pauses != before.pauses || new.ranges != before.ranges || new.heads != before.heads || new.calibration != before.calibration else { return }            // selecting isn't a step
-        past.append(Step(title: title, before: before))
+    private func commit(_ title: String, _ new: Table, before: Table) {
+        table = new
+        guard !new.isSamePrint(as: before) else { return }            // selecting isn't a step, and neither is opening a plate
+        // a change on another plate than the open one: undo shows that one
+        let changed = new.plates.first { p in before.plates.contains { $0.id == p.id && !$0.isSamePrint(as: p) } }?.id
+        var from = before, other = new.plates[new.open].id
+        if new.plates.map(\.id) == before.plates.map(\.id), let changed, before.plates[before.open].isSamePrint(as: new.plates[new.open]) { from.show(changed); other = changed }
+        past.append(Step(title: title, table: from, other: other))
         if past.count > Self.mostSteps { past.removeFirst() }
         future = []
     }
@@ -144,11 +170,11 @@ public final class Workspace {
     // MARK: dragging: many small changes, one undo step
 
     /// Every `drag` starts over from how things were here, so rounding never adds up.
-    public func beginDrag(_ title: String) { endDrag(); dragging = (title, scene, scene) }
+    public func beginDrag(_ title: String) { endDrag(); dragging = (title, table, scene) }
     /// ⌥-drag: copies of the models, right where they are, picked and ready to move. Copy and move are one undo step.
     @discardableResult public func beginCopyDrag(_ ids: [Int]) -> [Int] {
         endDrag()
-        let before = scene
+        let before = table
         let ids = ids.filter { scene[$0] != nil }
         guard !ids.isEmpty, scene.models.count + ids.count <= Self.mostModels else { beginDrag("Move"); return ids }
         var new: [Int] = []
@@ -185,14 +211,21 @@ public final class Workspace {
     public func endDrag() {
         guard let d = dragging else { return }
         dragging = nil
-        commit(d.title, scene, before: d.before)
+        commit(d.title, table, before: d.before)
     }
     public func cancelDrag() {
         guard let d = dragging else { return }
         dragging = nil
-        scene = d.before
+        table = d.before
     }
     public var isDragging: Bool { dragging != nil }
+
+    /// Shows another plate. Not an undo step.
+    public func open(plate id: Int) {
+        guard id != table.plates[table.open].id, table.plates.contains(where: { $0.id == id }) else { return }
+        endDrag()
+        table.show(id)
+    }
 
     // MARK: how each action works
 

@@ -49,7 +49,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     func applicationSupportsSecureRestorableState(_ a: NSApplication) -> Bool { true }
     func applicationWillTerminate(_ n: Notification) {
-        model?.ai.shutDown(); model?.slicing.cancel(); model?.tools.kept.flush()
+        model?.ai.shutDown(); model?.slicing.cancelAll(); model?.tools.kept.flush()
         let reset = model?.resetting
         reset?.run()                                          // last, so nothing writes its files again
         if model?.updater.quitting(reopen: reset != nil) != true, reset != nil { Reset.reopen() }
@@ -138,8 +138,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         recent.submenu = NSMenu(title: "Open Recent"); recent.submenu!.delegate = recentMenu
         menu("File", [item("Open…", "o") { [unowned self] in model.chooseFiles() }, recent, line(),
                       item("Slice", "r", can: some) { [unowned self] in model.slice() },
-                      item("Stop Slicing", anytime: true, can: { [unowned self] in model.slicing.isRunning }) { [unowned self] in model.slicing.cancel() },
+                      item("Slice All Plates", "R", [.command, .shift], can: { [unowned self] in model.canSliceAll }) { [unowned self] in model.sliceAll() },
+                      item("Stop Slicing", anytime: true, can: { [unowned self] in model.slicing.isBusy }) { [unowned self] in if model.slicing.isRunning { model.slicing.cancel() } else { model.slicing.cancelAll() } },
                       item("Save G-code…", can: { [unowned self] in model.sliceIsCurrent && !model.slicing.isRunning }) { [unowned self] in model.chooseExport() },
+                      item("Save All G-code…", can: { [unowned self] in model.slicing.all.ready.count > 1 && !model.slicing.isBusy }) { [unowned self] in model.chooseExportAll() },
                       item("Check and Export…", "e", can: { [unowned self] in model.sliceIsCurrent && !model.slicing.isRunning }) { [unowned self] in model.showExport() },
                       item("Export for Another Slicer…", can: some) { [unowned self] in model.chooseProjectExport() },
                       item("Save to SD Card", "E", [.command, .shift], can: { [unowned self] in model.sliceIsCurrent && !model.slicing.isRunning && !model.savingToCard && !model.cards.isEmpty }, name: { [unowned self] in model.cards.first.map { "Save to \($0.name)" } ?? "Save to SD Card" }) { [unowned self] in if let c = model.cards.first { model.save(to: c) } },
@@ -163,6 +165,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             item("Simplify", can: { [unowned self] in picked() && model.simplifying == 0 }) { [unowned self] in model.simplifySelection() },
         ]
         menu("Model", actions)
+        let several = { [unowned self] in model.workspace.plates.count > 1 }, bed = { [unowned self] in model.mode != .monitor }
+        menu("Plate", [
+            item("Add Plate", "N", [.command, .shift], can: bed) { [unowned self] in model.addPlate() },
+            item("Duplicate Plate", can: { bed() && some() }) { [unowned self] in model.attempt { try w().duplicatePlate(w().plate.id) } },
+            item("Rename Plate…", can: { bed() && several() }) { [unowned self] in model.renamingPlate = w().plate.id },
+            item("Delete Plate", can: { bed() && several() }) { [unowned self] in model.attempt { try w().removePlate(w().plate.id) } }, line(),
+            item("Next Plate", "]", can: { bed() && several() }) { [unowned self] in model.openPlate(by: 1) },
+            item("Previous Plate", "[", can: { bed() && several() }) { [unowned self] in model.openPlate(by: -1) },
+            item("Move Plate Left", can: { bed() && w().number(of: w().plate.id) > 1 }) { [unowned self] in model.movePlate(by: -1) },
+            item("Move Plate Right", can: { bed() && w().number(of: w().plate.id) < w().plates.count }) { [unowned self] in model.movePlate(by: 1) }, line(),
+            item("Move Selection to New Plate", can: picked) { [unowned self] in model.moveSelection(to: nil) },
+            item("Spread over New Plates", can: { bed() && !w().leftOver.isEmpty }) { [unowned self] in model.spread() },
+        ])
         menu("Print", [
             item("Suggest Setups", "k", can: some) { [unowned self] in model.suggest() },
             item("Chat with Claude", "j") { [unowned self] in model.showsChat.toggle() }, line(),

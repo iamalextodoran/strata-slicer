@@ -90,7 +90,7 @@ struct HeadTests {
         try w.print(with: 1, [2])
         _ = try w.merge([1, 2])
         let kept = Kept(folder: f)
-        kept.keep(w.scene); kept.flush()
+        kept.keep(w); kept.flush()
 
         let again = try bed()
         try again.use(printer: "Flashforge Creator 5 Pro")

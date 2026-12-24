@@ -222,12 +222,12 @@ struct KeptTests {
         let w = try StrataCoreTests.bed(.box(10, 10, 10)), kept = Kept(folder: f)
         kept.remember(URL(filePath: "/nowhere/a.stl"), .init(file: "a.stl", models: [.init(name: "a", mesh: ball())]))
         kept.remember(URL(filePath: "/nowhere/b.stl"), .init(file: "b.stl", models: [.init(name: "b", mesh: try #require(w.scene[1]).mesh)]))
-        kept.keep(w.scene); kept.flush()
+        kept.keep(w); kept.flush()
         #expect(try FileManager.default.contentsOfDirectory(atPath: f.appending(path: "models").path).count == 2)
         kept.forgetAll()
         #expect(kept.recents.isEmpty && Kept(folder: f).recents.isEmpty)
         #expect(try FileManager.default.contentsOfDirectory(atPath: f.appending(path: "models").path).count == 1)
-        #expect(Kept(folder: f).bed()?.models.count == 1)
+        #expect(Kept(folder: f).bed()?.plates[0].models.count == 1)
     }
 
     @Test("The bed comes back as it was, blockers, pauses and ranges too")
@@ -241,7 +241,7 @@ struct KeptTests {
         try w.addBox(.enforcer, at: try #require(w.scene[2]).bounds.center, on: 2)
         try w.setModelSettings(["walls": .number(6)], on: [2])
         let kept = Kept(folder: f)
-        kept.keep(w.scene); kept.flush()
+        kept.keep(w); kept.flush()
 
         let back = try StrataCoreTests.bed()
         back.restore(Kept(folder: f))

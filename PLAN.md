@@ -5,8 +5,8 @@ placement and settings, shows you why, and you approve the print. Every control 
 
 Status: M0 and M1 are done. M2 to M6 are built and tested, except for live sessions with Claude Code and Codex (M2), two of the three
 real prints on the Ender-3 V2 (M3), runs of the AI test set with real AI apps (M4), a week of real use instead of Kiri (M5), and
-someone else installing it and printing (M6). 0.6.0, 0.7.0 (M7), 0.7.1, 0.7.2, 0.7.3, 0.8.0 (M8a and most of M8b), 0.8.1 (the welcome), 0.8.2 (the installer window), 0.9.0 (SD cards and sending to printers), 0.10.0 (calibration, cutting and layers that follow the shape), 0.11.0 (tutorials, the Monitor and nozzles per head), 0.12.0 (heads and exact painting for AIs, heads from 3MF files), 0.13.0 (export for another slicer, exact places to cut), 0.13.1 (printer safety, clear warnings, no OpenSSL), 0.13.2 (says why a model on its tip can't be sliced), 0.13.3 (shows the printer's acceleration limit, a clearer update check), 0.13.4 (follows Apple's Mac guidelines) and 0.13.5 (a simpler About, rounder corners) are out on GitHub; M8 hasn't been printed yet. The chat
-hasn't talked to the real API yet. Sending and the Monitor have only been tried with pretend print servers. Last updated 2026-12-23.
+someone else installing it and printing (M6). 0.6.0, 0.7.0 (M7), 0.7.1, 0.7.2, 0.7.3, 0.8.0 (M8a and most of M8b), 0.8.1 (the welcome), 0.8.2 (the installer window), 0.9.0 (SD cards and sending to printers), 0.10.0 (calibration, cutting and layers that follow the shape), 0.11.0 (tutorials, the Monitor and nozzles per head), 0.12.0 (heads and exact painting for AIs, heads from 3MF files), 0.13.0 (export for another slicer, exact places to cut), 0.13.1 (printer safety, clear warnings, no OpenSSL), 0.13.2 (says why a model on its tip can't be sliced), 0.13.3 (shows the printer's acceleration limit, a clearer update check), 0.13.4 (follows Apple's Mac guidelines), 0.13.5 (a simpler About, rounder corners) and 0.14.0 (several plates, sliced and saved together) are out on GitHub; M8 hasn't been printed yet. The chat
+hasn't talked to the real API yet. Sending and the Monitor have only been tried with pretend print servers. Last updated 2026-12-24.
 
 ## 1. What we decided
 
@@ -63,6 +63,7 @@ Fewer tools means less for the AI to get wrong, especially smaller models.
 | `edit_models` | Move, rotate, scale, lay on a face, copy, remove, arrange, support blockers |
 | `find_settings` / `change_settings` | Every setting, searchable, also per model or layer range |
 | `manage_profiles` / `manage_printers` | Switch, save, copy, reset |
+| `manage_plates` | Lists, opens, adds, copies, names, orders and deletes plates, moves models between them, and spreads what doesn't fit |
 | `slice` / `cancel` | Starts or stops a slice |
 | `check_print` | Pre-flight check: pass, warnings, or blocked, with reasons |
 | `save_gcode` | Writes the file |
@@ -629,6 +630,50 @@ released on its own.
   pair of filaments, purging into infill or supports, and the change G-code with ramming. Only when someone with such a
   printer asks: your printers don't need it.
 
+### M9: Several plates, and projects
+
+A plate is one bed full of models that's printed on its own. The printer is the same for all plates. The profile, material, filaments
+per head, pauses, layer ranges and calibration test belong to each plate. The engine doesn't know about plates: each one is an
+ordinary job. At most 36 plates, with 200 models each.
+
+**M9a: Plates (0.14.0, together with M9b)**
+- `Scene` still means one bed. The workspace has a list of them with one open, and `workspace.scene` is the open one, so
+  the renderer, the tools and the settings panel stay as they were.
+- **Done when:** 30 parts spread over 3 plates, survive a restart, and each plate slices to the same G-code as it would alone.
+
+**M9b: All plates at once (0.14.0)**
+- **Slice All**, one plate at a time, with progress on each picture. A plate that fails doesn't stop the rest.
+- **Save All G-code**, a numbered file per plate, each through the usual safety checks.
+- Time, filament and cost per plate and in total. Sending to a printer stays one plate at a time.
+- **Done when:** one bad plate out of five still leaves four good files and a clear reason for the fifth.
+
+**M9c: Project files (0.15.0)**
+- **Save Project** writes a 3MF with all plates, plus a Strata file inside for settings, support boxes and pauses.
+- 3MFs with several plates from OrcaSlicer and Bambu Studio open on their own plates, and **Export for Another Slicer** writes them.
+- ⌘S goes to the project, and saving the profile gets another shortcut.
+- **Done when:** a project looks the same after saving and opening it, and OrcaSlicer 2.5.2 shows the right models on each plate.
+
+**M9a is built (released as 0.14.0)**
+- A strip at the top with a picture of each plate, seen from above, and a mark for slicing, sliced or needs attention. With one
+  plate it's only a **+**. The open plate's name has a list: rename, copy, move, delete. There's a **Plate** menu, with ⇧⌘N, ⌘] and ⌘[.
+- **Move to new plates**, next to **Arrange**, when something stands outside the bed that would fit on an empty one. What's on the bed
+  stays where it is, and so does what's bigger than the bed. Nothing moves to another plate by itself.
+- Undo covers all plates and opens the one that changed. Opening a plate isn't a step. Deleting a plate frees its slice, so undo
+  brings back the models and it has to be sliced again.
+- Each plate keeps its last slice. A slice that's running finishes when you open another plate, and the next one waits its turn. Only
+  the open plate has its preview drawn. File names end in `_plate2` when there are several plates.
+- `bed.json` keeps every plate. The open one is where the only one used to be, so older files open, and an older Strata finds that plate.
+- AI: `manage_plates`, and an optional `plate` on every tool that works on one. Model numbers are unique across plates, so `edit_models`
+  finds the right one. If you open another plate, an AI that doesn't say which one it means is refused before it changes anything.
+
+**M9b is built (released as 0.14.0)**
+- **All plates** sits under the open plate's slice as soon as two plates have models: how many are sliced, the totals, which ones
+  failed and why, **Slice all** (⇧⌘R), **Stop all** and **Save all**. Slice all skips empty plates and slices that still fit.
+- **Save all** asks once before replacing files, saves the rest if one can't be written, and names the plates it left out. It also
+  saves straight to an SD card.
+- AI: `all` on `slice`, `cancel_slice` and `save_gcode`.
+- Checked with one plate out of five off the bed: four good files, and "Plate 3: mushroom is off the bed (220 × 220 mm)".
+
 ## 8. Updates and releases
 
 Same method as Loadie and the Kiri fork. We port Loadie's `Updater.swift`, since it's already Swift.
@@ -697,7 +742,7 @@ None of these block M0. The default is used unless you say otherwise.
 | SVG, DXF and picture import, which the fork has | Leave out of version 1 |
 | Painting supports by hand | Blocker and enforcer boxes in M7; painted with the color brush in M8b |
 | Order of multi-material work | A filament per part first (M8a), then painting (M8b); one nozzle with a switcher only when asked |
-| App language | English, with text ready to translate |
+| App language | English only. The text is written straight into the code, so another language needs a translation file and shared controls that read from it first |
 | AI chat inside the app | Built in M7, on your own API key |
 | Filament flow test | Print one with the M3 prints before comparing quality |
 

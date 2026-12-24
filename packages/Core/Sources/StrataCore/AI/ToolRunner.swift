@@ -42,6 +42,8 @@ public final class ToolRunner {
     public weak var app: (any AppSide)!
     /// How long `slice` waits. Some AI apps give up on a tool after 30 or 60 seconds.
     private let patience: Duration
+    /// The plate the last answer was about. If the user opens another one, an AI that doesn't know must not change that.
+    private var told: Int?
 
     public init(_ workspace: Workspace, _ slicing: Slicing, app: (any AppSide)? = nil, patience: Duration = .seconds(20), kept: Kept = Kept()) {
         self.workspace = workspace; self.slicing = slicing; self.app = app; self.patience = patience; self.kept = kept; setups = Setups(workspace, slicing)
@@ -49,7 +51,48 @@ public final class ToolRunner {
 
     public func run(_ name: String, _ values: [String: JSON]) async throws -> [ToolContent] {
         guard let tool = ToolSpec.all.first(where: { $0.name == name }) else { throw Refusal("There's no tool \(name). There is: \(ToolSpec.all.map(\.name).joined(separator: ", ")).") }
-        let a = try Arguments(tool, values)
+        let a = try open(plateFor: tool, values), everyPlate = try Self.isForAll(a)
+        let plate = workspace.plate.id
+        defer { told = workspace.plate.id }
+        let answer = try await use(name, a)
+        // these measure for a while, and then talk about the open plate
+        if ["check_print", "suggest_setups", "compare_setups", "analyze_models"].contains(name), workspace.plate.id != plate {
+            throw Refusal("The user opened \(quoted(workspace.plate.id)) meanwhile. Try again, with plate.")
+        }
+        return tool.takesPlate && workspace.plates.count > 1 && !everyPlate ? answer + [.text("This was about \(quoted(plate)) of \(workspace.plates.count).")] : answer
+    }
+
+    /// `all` means every plate here. Elsewhere it means something else.
+    private static func isForAll(_ a: Arguments) throws -> Bool { ["slice", "cancel_slice", "save_gcode"].contains(a.tool.name) ? try a.yesNo("all") ?? false : false }
+
+    /// Opens the plate a tool should work on: the one it names, or the one its models are on. The rest of the tool never has to think about plates.
+    private func open(plateFor tool: ToolSpec, _ values: [String: JSON]) throws -> Arguments {
+        let all = try Arguments(tool, values)
+        guard tool.takesPlate else { return all }
+        if try Self.isForAll(all) {
+            if all.has("plate") { throw Refusal("Use plate or all, not both.") }
+            return all
+        }
+        let w = workspace, wanted = try all.whole("plate").map { try plate($0) }
+        let ids = tool.inputs.contains { $0.name == "models" } ? try all.wholes("models") ?? [] : []
+        let homes = Set(ids.compactMap { w.plate(holding: $0)?.id })
+        if homes.count > 1 { throw Refusal("Those models are on different plates: \(ids.compactMap { id in w.plate(holding: id).map { "\(id) on plate \(w.number(of: $0.id))" } }.joined(separator: ", ")). Take one plate at a time.") }
+        if let wanted, let home = homes.first, home != wanted { throw Refusal("Model \(ids[0]) is on plate \(w.number(of: home)), not \(w.number(of: wanted)).") }
+        if let p = wanted ?? homes.first { w.open(plate: p) }
+        else if !tool.readOnly, w.plates.count > 1, let told, told != w.plate.id {
+            self.told = w.plate.id
+            throw Refusal("Nothing was done: \(quoted(w.plate.id)) is open now, not the one from before. Say which one you mean with plate.")
+        }
+        return all.without("plate")
+    }
+    /// The plate with this number.
+    private func plate(_ n: Int) throws -> Int {
+        guard 1...workspace.plates.count ~= n else { throw Refusal("There's no plate \(n). \(workspace.plates.count == 1 ? "There's only one." : "There are \(workspace.plates.count).")") }
+        return workspace.plates[n - 1].id
+    }
+    private func quoted(_ plate: Int) -> String { let name = workspace.plate(plate)?.name ?? ""; return "plate \(workspace.number(of: plate))" + (name.isEmpty ? "" : " “\(name)”") }
+
+    private func use(_ name: String, _ a: Arguments) async throws -> [ToolContent] {
         switch name {
         case "get_workspace": return [.text(describe())]
         case "look": return try look(a)
@@ -58,6 +101,7 @@ public final class ToolRunner {
         case "layer_changes": return [.text(try layerChanges(a))]
         case "set_head_filament": return [.text(try setHeadFilament(a))]
         case "calibrate": return [.text(try await calibrate(a))]
+        case "manage_plates": return [.text(try plates(a))]
         case "recent_files": return [.text(try await recent(a))]
         case "analyze_models": return [.text(try await analyze(a))]
         case "suggest_setups": return [.text(try await suggest(a))]
@@ -68,18 +112,69 @@ public final class ToolRunner {
         case "change_settings": return [.text(try change(a))]
         case "manage_profiles": return [.text(try await profiles(a))]
         case "manage_printers": return [.text(try await printers(a))]
-        case "slice": return [.text(try await slice())]
+        case "slice": return [.text(try await a.yesNo("all") == true ? sliceAll() : slice())]
         case "cancel_slice":
+            if try a.yesNo("all") == true {
+                guard slicing.isBusy else { throw Refusal("Nothing is being sliced.") }
+                slicing.cancelAll()
+                return [.text("Stopped.\n" + allState())]
+            }
             guard slicing.isRunning else { throw Refusal("Nothing is being sliced.") }
             slicing.cancel()
             return [.text("Stopped.")]
-        case "save_gcode": return [.text(try await save(a))]
+        case "save_gcode": return [.text(try await a.yesNo("all") == true ? saveAll(a) : save(a))]
         case "save_3mf": return [.text(try await saveModels(a))]
         default: return [.text(try undo(a))]
         }
     }
 
     // MARK: the tools
+
+    private func plates(_ a: Arguments) throws -> String {
+        let w = workspace, action = try a.choice("action")!
+        let uses = ["list": [String](), "open": ["plate"], "add": ["name"], "duplicate": ["plate"], "delete": ["plate"], "rename": ["plate", "name"], "reorder": ["plate", "position"], "move_models": ["models", "to_plate"], "spread": ["plate"]][action]!
+        for i in a.tool.inputs where a.has(i.name) && !(uses + ["action"]).contains(i.name) {
+            throw Refusal("\(action) doesn't use \(i.name).\(uses.isEmpty ? "" : " It uses: \(uses.joined(separator: ", ")).")")
+        }
+        func which() throws -> Int { guard let n = try a.whole("plate") else { throw Refusal("\(action) needs plate, a number from list.") }; return try plate(n) }
+        switch action {
+        case "open": w.open(plate: try which()); return describe()
+        case "add":
+            let id = try w.addPlate(name: try a.text("name") ?? "")
+            return "Added \(quoted(id)) and opened it. It has the same profile and heads as the one before.\n" + plateList()
+        case "duplicate": let id = try w.duplicatePlate(try which()); return "Made \(quoted(id)) and opened it.\n" + describe()
+        case "delete":
+            let id = try which(), name = quoted(id)
+            try w.removePlate(id)
+            return "Deleted \(name). undo brings it back.\n" + plateList()
+        case "rename":
+            guard let name = try a.text("name") else { throw Refusal("rename needs name.") }
+            try w.renamePlate(try which(), to: name)
+            return "Renamed.\n" + plateList()
+        case "reorder":
+            guard let n = try a.whole("position") else { throw Refusal("reorder needs position, counted from 1.") }
+            try w.movePlate(try which(), to: n)
+            return "Moved.\n" + plateList()
+        case "move_models":
+            guard let ids = try a.wholes("models"), !ids.isEmpty else { throw Refusal("move_models needs models.") }
+            let to = try w.moveModels(ids, to: try a.whole("to_plate").map { try plate($0) })
+            return "Moved to \(quoted(to)).\n" + lines(ids, on: to) + "\n" + plateList()
+        case "spread":
+            if let n = try a.whole("plate") { w.open(plate: try plate(n)) }
+            let new = try w.spread()
+            return (new.isEmpty ? "Everything fits on this plate after all." : "Moved what didn't fit to \(new.count == 1 ? "a new plate" : "\(new.count) new plates").") + "\n" + plateList() + "\n" + problems()
+        default: return plateList()
+        }
+    }
+    /// A line for each plate.
+    private func plateList() -> String {
+        let w = workspace
+        return (["\(w.plates.count == 1 ? "1 plate" : "\(w.plates.count) plates"), each printed on its own:"] + w.plates.enumerated().map { i, p in
+            let n = p.scene.models.count, state = slicing.isRunning(on: p.id) ? "slicing" : slicing.isCurrent(on: p.id) ? "sliced" : slicing.last(on: p.id) != nil ? "slice out of date" : "not sliced"
+            let bad = Workspace.problems(p.scene, w.printer).count
+            return "- plate \(i + 1)\(p.name.isEmpty ? "" : " “\(p.name)”")\(p.id == w.plate.id ? " (open)" : ""): \(n == 0 ? "empty" : n == 1 ? "1 model" : "\(n) models"), \(p.scene.profile.name) with \(p.scene.profile.material)\(n == 0 ? "" : ", " + state)\(bad == 0 ? "" : ", \(bad == 1 ? "1 problem" : "\(bad) problems")")"
+        }).joined(separator: "\n")
+    }
 
     private func look(_ a: Arguments) throws -> [ToolContent] {
         var r = LookRequest(view: try a.choice("view"), turn: try a.number("turn_degrees"), tilt: try a.number("tilt_degrees"), models: try a.wholes("models") ?? [])
@@ -124,17 +219,18 @@ public final class ToolRunner {
             guard full.hasPrefix("/") else { throw Refusal("\"\(p)\" isn't a full path. Give one like /Users/me/Downloads/bracket.stl.") }
             return URL(filePath: full).standardizedFileURL
         }
+        let plate = workspace.plate.id
         let each = try await Self.readEach(files)
         try Task.checkCancellation()
-        let (ids, notes) = try await place(each.map(\.opened))
+        let (ids, notes) = try await place(each.map(\.opened), on: plate)
         for (f, o) in each { kept.remember(f, o) }
         return "Added \(ids.count == 1 ? "1 model" : "\(ids.count) models").\n" + (notes + [lines(ids)] + (each.contains { !$0.opened.colors.isEmpty } && workspace.heads.count > 1 ? [headsText()] : [])).joined(separator: "\n")
     }
 
     /// Puts opened files on the bed with their heads and colors, as one step. Asks before it replaces colors the user picked. The notes
     /// say what couldn't stay as it was in the file. The window opens files with this too.
-    public func place(_ files: [ModelFile.Opened], ask: ((String, String) async -> Bool)? = nil) async throws -> (ids: [Int], notes: [String]) {
-        let w = workspace, count = w.heads.count
+    public func place(_ files: [ModelFile.Opened], on plate: Int? = nil, ask: ((String, String) async -> Bool)? = nil) async throws -> (ids: [Int], notes: [String]) {
+        let w = workspace, count = w.heads.count, plate = plate ?? w.plate.id
         var notes: [String] = [], colors: [Int: String] = [:]
         for f in files {
             notes += f.notes
@@ -146,14 +242,14 @@ public final class ToolRunner {
             // only the heads it prints with, and the first file counts
             if count > 1 { for i in f.heads where i < count { if let c = f.colors[i], colors[i] == nil { colors[i] = c } } }
         }
-        let now = w.heads, new = colors.filter { $0.value != now[$0.key].color }.sorted { $0.key < $1.key }
+        let now = Workspace.heads(w.plate(plate)?.scene ?? w.scene, w.printer), new = colors.filter { $0.value != now[$0.key].color }.sorted { $0.key < $1.key }
         if new.contains(where: { now[$0.key].color != Head.standard($0.key).color }) {
             let question = "Use the filament colors from \(files.filter { !$0.colors.isEmpty }.map(\.file).joined(separator: ", "))? " + new.map { "Head \($0.key + 1): \($0.value) instead of \(now[$0.key].color)." }.joined(separator: " ")
             let yes = if let ask { await ask(question, "Use them") } else { await app.ask(question, yes: "Use them") }
             try Task.checkCancellation()
             if !yes { colors = [:]; notes.append("The user kept the colors the heads had.") }
         }
-        return (try w.add(files.flatMap(\.models), colors: colors), notes)
+        return (try w.add(files.flatMap(\.models), colors: colors, to: plate), notes)
     }
 
     /// Reads one file, away from the window.
@@ -225,7 +321,7 @@ public final class ToolRunner {
             guard let n = try a.whole("triangles") else { throw Refusal("simplify needs triangles.") }
             let before = workspace.scene[id]!.mesh.triangleCount
             try await workspace.simplify(id, to: n)
-            return "Simplified from \(before) to \(workspace.scene[id]!.mesh.triangleCount) triangles.\n" + lines([id])
+            return "Simplified from \(before) to \(workspace.model(id)?.mesh.triangleCount ?? n) triangles.\n" + lines([id])
         default:
             let kind: SupportBox = name == "block_supports" ? .blocker : .enforcer
             guard let boxes = try a.boxes("boxes") else { throw Refusal("\(name) needs boxes. [] removes them all.") }
@@ -695,28 +791,61 @@ public final class ToolRunner {
 
     // MARK: slicing
 
+    private func sliceAll() async throws -> String {
+        guard slicing.all.count > 0 else { throw Refusal("All plates are empty. Add a model first.") }
+        let started = slicing.startAll()
+        do { try await slicing.waitForAll(patience) } catch { for p in started { slicing.cancel(on: p) }; throw error }
+        return allState() + (slicing.isBusy ? "\nUse get_workspace in a moment to see if the rest is done." : slicing.all.ready.isEmpty ? "" : "\nUse look with sliced and plate to check them, then save_gcode with all.")
+    }
+    /// Each plate that has models, and the totals.
+    private func allState() -> String {
+        let a = slicing.all, p = app.prices
+        var t = workspace.plates.filter { !$0.scene.models.isEmpty }.map { "\(quoted($0.id).prefix(1).uppercased())\(quoted($0.id).dropFirst()): \(sliceState(on: $0.id))" }
+        if !a.ready.isEmpty { t.append("\(a.ready.count) of \(a.count) plates sliced: \(duration(a.printTime)) to print, \(short(a.meters)) m of filament (\(short(a.grams, digits: 1)) g), \(p.text(a.cost(p))) with electricity, all together.") }
+        return t.joined(separator: "\n")
+    }
+
+    private func saveAll(_ a: Arguments) async throws -> String {
+        guard !slicing.isBusy else { throw Refusal("It's still slicing. Use get_workspace to see when it's done.") }
+        let all = slicing.all, slices = all.ready.map(\.slice)
+        guard !slices.isEmpty else { throw Refusal("No plate has a slice that's up to date. Use slice with all first.") }
+        var folder = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Downloads")
+        if let path = try a.text("file") {
+            folder = URL(filePath: (path as NSString).expandingTildeInPath).standardizedFileURL
+            var isFolder: ObjCBool = false
+            guard (path as NSString).expandingTildeInPath.hasPrefix("/"), FileManager.default.fileExists(atPath: folder.path, isDirectory: &isFolder), isFolder.boolValue else { throw Refusal("There's no folder \"\(path)\". With all, file is the full path of a folder that exists.") }
+        }
+        let taken = Export.taken(slices, in: folder)
+        if !taken.isEmpty { try await agreed("Replace \(taken.count == 1 ? "the file “\(taken[0])”" : "\(taken.count) files (\(taken.joined(separator: ", ")))") in \(folder.path)?", yes: "Replace") }
+        let done = await Export.save(slices, pictures: slices.map { app.screenPicture($0) }, in: folder, replace: !taken.isEmpty)
+        guard !done.saved.isEmpty else { throw Refusal(done.failed.joined(separator: "\n")) }
+        let left = all.failed.map { "\(quoted($0.plate)): \($0.why)" } + all.missing.map { "\(quoted($0)): not sliced, or changed since" } + done.failed
+        return "Saved \(done.saved.count == 1 ? "1 file" : "\(done.saved.count) files"):\n" + done.saved.map { "- \(tilde($0.path))" }.joined(separator: "\n") + (left.isEmpty ? "" : "\nNot saved:\n" + left.map { "- \($0)" }.joined(separator: "\n"))
+    }
+
     private func slice() async throws -> String {
+        let plate = workspace.plate.id
         if !slicing.isRunning && !slicing.isCurrent { _ = try workspace.job(); slicing.start() }
-        do { try await slicing.wait(patience) } catch { slicing.cancel(); throw error }
-        if slicing.isRunning { return "Still slicing, \(Int((slicing.progress?.fraction ?? 0) * 100)) % so far. Use get_workspace in a moment to see if it's done." }
-        if let f = slicing.failure { throw Refusal("It couldn't be sliced: \(f)") }
-        guard slicing.last != nil, slicing.isCurrent else { throw Refusal("Slicing was stopped in Strata's window, or the bed changed meanwhile.") }
-        return sliceState() + "\nUse look with sliced to check it, then save_gcode."
+        do { try await slicing.wait(patience, on: plate) } catch { slicing.cancel(on: plate); throw error }
+        if let p = slicing.progress(on: plate) { return "Still slicing, \(Int(p.fraction * 100)) % so far. Use get_workspace in a moment to see if it's done." }
+        if let f = slicing.failure(on: plate) { throw Refusal("It couldn't be sliced: \(f)") }
+        guard slicing.last(on: plate) != nil, slicing.isCurrent(on: plate) else { throw Refusal("Slicing was stopped in Strata's window, or the bed changed meanwhile.") }
+        return sliceState(on: plate) + "\nUse look with sliced to check it, then save_gcode."
     }
 
     private func save(_ a: Arguments) async throws -> String {
         guard !slicing.isRunning else { throw Refusal("It's still slicing. Use get_workspace to see when it's done.") }
         guard let s = slicing.last else { throw Refusal("Nothing is sliced yet. Use slice first.") }
         guard slicing.isCurrent else { throw Refusal("Something changed since the last slice, so that G-code is out of date. Use slice first.") }
-        let (file, there) = try await place(a, name: s.fileName, kind: "gcode")
+        let plate = workspace.plate.id, (file, there) = try await place(a, name: s.fileName, kind: "gcode")
         try await Export.save(s, picture: app.screenPicture(s), to: file, replace: there)
-        return "Saved \(tilde(file.path))\n" + sliceState()
+        return "Saved \(tilde(file.path))\n" + sliceState(on: plate)
     }
 
     private func saveModels(_ a: Arguments) async throws -> String {
         guard !workspace.scene.models.isEmpty else { throw Refusal("The bed is empty. Add a model first.") }
-        let (file, there) = try await place(a, name: Export.projectName(workspace.scene.models), kind: "3mf")
         let models = workspace.scene.models
+        let (file, there) = try await place(a, name: Export.projectName(models), kind: "3mf")
         try await Export.save(models, to: file, replace: there)
         return "Saved \(tilde(file.path))\n" + lines(models.map(\.id)) + (workspace.heads.count > 1 ? "\n" + headsText() : "")
             + "\nThe other slicer keeps its own printer, filaments, colors and settings: pick them there, with the filaments in the same order as the heads here, then slice there."
@@ -753,11 +882,12 @@ public final class ToolRunner {
     }
 
     /// Whether there's G-code for what's on the bed, and what it says.
-    func sliceState() -> String {
-        if slicing.isRunning { return "Slicing: \(Int((slicing.progress?.fraction ?? 0) * 100)) % so far." }
-        if let f = slicing.failure { return "The last try to slice failed: \(f)" }
-        guard let s = slicing.last else { return "Not sliced yet." }
-        guard slicing.isCurrent else { return "The last slice is out of date, because something changed since. Use slice again." }
+    func sliceState(on plate: Int? = nil) -> String {
+        let id = plate ?? workspace.plate.id
+        if let p = slicing.progress(on: id) { return "Slicing: \(Int(p.fraction * 100)) % so far." }
+        if let f = slicing.failure(on: id) { return "The last try to slice failed: \(f)" }
+        guard let s = slicing.last(on: id) else { return "Not sliced yet." }
+        guard slicing.isCurrent(on: id) else { return "The last slice is out of date, because something changed since. Use slice again." }
         let p = app.prices, c = p.cost(grams: s.grams, seconds: s.printTime)
         return "Sliced, up to date: \(duration(s.printTime)) to print, \(short(s.meters)) m of filament (\(short(s.grams, digits: 1)) g), \(p.text(c.total)) with electricity, \(s.layers.count) layers. "
             + (s.warnings.isEmpty ? "No warnings." : "Warnings:\n" + s.warnings.map { "- " + $0 }.joined(separator: "\n"))
@@ -791,17 +921,22 @@ public final class ToolRunner {
         if workspace.scene.selection.contains(m.id) { t += ", selected" }
         return t
     }
-    private func lines(_ ids: [Int]) -> String { (ids.compactMap { workspace.scene[$0] }.map(line) + [problems()]).joined(separator: "\n") }
-    private func problems() -> String {
-        let p = workspace.problems
+    /// On whichever plate they are.
+    private func lines(_ ids: [Int], on plate: Int? = nil) -> String {
+        let home = (plate ?? ids.lazy.compactMap { self.workspace.plate(holding: $0)?.id }.first).flatMap { workspace.plate($0) } ?? workspace.plate
+        return (ids.compactMap { home.scene[$0] }.map(line) + [problems(home.scene)]).joined(separator: "\n")
+    }
+    private func problems(_ scene: Scene? = nil) -> String {
+        let p = Workspace.problems(scene ?? workspace.scene, workspace.printer)
         return p.isEmpty ? "No problems." : "Problems:\n" + p.map { "- " + $0.text }.joined(separator: "\n")
     }
     public func describe() -> String {
         let p = workspace.printer, models = workspace.scene.models
         var t = ["Printer: \(p.name). Print area \(short(p.width)) × \(short(p.depth)) mm, \(short(p.height)) mm high.",
-                 "Profile: \(workspace.profile.name) with \(workspace.setup.material.name), \(short(workspace.setup.material.temp)) °C nozzle, \(short(workspace.setup.material.bedTemp)) °C bed.\(workspace.changedSettings.isEmpty ? "" : " Changed: \(changed()).")"]
+                 "\(workspace.plates.count > 1 ? "Plate \(workspace.number(of: workspace.plate.id))'s profile" : "Profile"): \(workspace.profile.name) with \(workspace.setup.material.name), \(short(workspace.setup.material.temp)) °C nozzle, \(short(workspace.setup.material.bedTemp)) °C bed.\(workspace.changedSettings.isEmpty ? "" : " Changed: \(changed()).")"]
+        if workspace.plates.count > 1 { t.insert(plateList() + "\nFrom here on, about \(quoted(workspace.plate.id)), the open one:", at: 1) }
         if workspace.heads.count > 1 { t.append(headsText()) }
-        if models.isEmpty { t.append("The bed is empty.") } else {
+        if models.isEmpty { t.append(workspace.plates.count > 1 ? "This plate is empty." : "The bed is empty.") } else {
             t.append(models.count == 1 ? "1 model:" : "\(models.count) models:")
             t += models.map(line)
             t.append(problems())

@@ -128,7 +128,7 @@ final class Updater {
     }
 
     /// Not while a slice runs: the slice would be lost.
-    var canRestart: Bool { if case .ready = status { !(model?.slicing.isRunning ?? false) } else { false } }
+    var canRestart: Bool { if case .ready = status { !(model?.slicing.isBusy ?? false) } else { false } }
 
     func restart() {
         guard canRestart else { return }

@@ -14,7 +14,7 @@ My pick, by how often they'd be missed against how much work they are.
 | | What | Where | Why |
 |---|---|---|---|
 | 1 | Seam painting | App | Today it's one choice for the whole print or model |
-| 2 | Several plates, and saving a project as a file | App | Strata keeps one bed, and can't hand it to someone else |
+| 2 | Saving a project as a file | App | Strata has plates since M9a, but can't hand them to someone else |
 | 3 | STEP files | App | What CAD programs export |
 
 ## Files and projects
@@ -22,7 +22,7 @@ My pick, by how often they'd be missed against how much work they are.
 | Orca | Strata | Where |
 |---|---|---|
 | Opens STEP, AMF, SVG, Draco, glTF, FBX and more | STL, OBJ and 3MF | App |
-| Saves the bed, plates and settings as a 3MF project | Restores the last bed by itself. No file to save or share | App |
+| Saves the bed, plates and settings as a 3MF project | Restores the last plates by itself. No file to save or share | App |
 | Exports models as STL, OBJ or 3MF | Exports G-code only | App |
 | Opens a G-code file to look at | Shows only its own slices | App |
 | Reads a project's settings and painting from a 3MF | Reads only the shapes | App |
@@ -32,7 +32,7 @@ My pick, by how often they'd be missed against how much work they are.
 
 | Orca | Strata | Where |
 |---|---|---|
-| Several plates in one project, each with its own settings | One bed | App |
+| Shows all plates side by side | Shows one plate at a time, with a picture of each | App |
 | Cut by a plane at any angle, with dovetails, snaps and connectors placed by hand | Cuts straight across an axis, with pegs or dowels placed by itself | App |
 | Paint seams | One seam position per print or model | App |
 | Paint supports on and off | Blocker and enforcer boxes | App |

@@ -42,7 +42,7 @@ struct MainView: View {
         ZStack {
             if model.workspace.scene.models.isEmpty, model.onboarding == nil { EmptyHint(model: model) }
             if model.dropping { DropHint() }
-            VStack(spacing: 0) { VStack(spacing: Floating.gap) { StatusPills(model: model) }; Spacer() }.padding(.top, Floating.gap).padding(.leading, preview ? Floating.gap : Floating.pastTools).padding(.trailing, Floating.pastSide)
+            VStack(spacing: 0) { VStack(spacing: Floating.gap) { PlateStrip(model: model); StatusPills(model: model) }; Spacer() }.padding(.top, Floating.gap).padding(.leading, preview ? Floating.gap : Floating.pastTools).padding(.trailing, Floating.pastSide)
             if !preview { HStack { ToolRail(model: model).tourSpot(.tools); Spacer() }.padding(.leading, Floating.gap) }
             if preview {
                 // the colors and the layer bar stay at the edge, out of the way of the print
@@ -186,6 +186,7 @@ struct ObjectsPanel: View {
                         Group {
                             StrataButton(icon: .center, kind: .ghost, help: "Center on bed") { model.performOnSelection(.center) }
                             StrataButton(icon: .copy, kind: .ghost, help: "Duplicate  ⌘D") { model.performOnSelection(.duplicate(count: 1)) }
+                            if w.plates.count > 1 { MoveToPlate(model: model) }
                             Spacer()
                             StrataButton(icon: .trash, kind: .ghost, help: "Delete  ⌫") { model.performOnSelection(.remove) }
                         }
@@ -364,6 +365,7 @@ struct StatusPills: View {
                 Text(p.text + (model.problems.count > 1 ? " +\(model.problems.count - 1) more" : "")).lineLimit(1).truncationMode(.middle).help(model.problems.map(\.text).joined(separator: "\n"))
                 if lift { StrataButton("Drop to bed", height: 24) { model.perform(.dropToBed, on: model.problems.filter { [.belowBed, .floating].contains($0.kind) }.flatMap(\.models)) } }
                 if canFix { StrataButton("Arrange", icon: .arrange, height: 24) { model.workspace.select([]); model.perform(.arrange) } }
+                if !model.workspace.leftOver.isEmpty { StrataButton("Move to new plates", icon: .layers, height: 24, help: "What doesn't fit on this bed goes to as many new plates as it needs") { model.spread() } }
             }
         }
     }

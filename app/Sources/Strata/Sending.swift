@@ -30,7 +30,7 @@ extension AppModel {
         }
     }
     func eject(_ card: MemoryCard) {
-        tell("Ejecting \(card.name)… Leave it in.")
+        tell("Ejecting \(card.name)… Leave it in.", stays: true)                // until it's out, which can take a while
         Task {
             do { try await card.eject(); refreshCards(); tell("You can take \(card.name) out now.") } catch { fail(error.localizedDescription) }
         }
@@ -79,7 +79,7 @@ extension AppModel {
             }
             if print {
                 // checked again here, since the window may not have finished its own check
-                guard await workspace.preFlight(sliced: s, current: slicing.isCurrent).verdict != .blocked, slicing.isCurrent else { return fail("Not sent: something blocks this print. The export window says what.") }
+                guard await workspace.preFlight(sliced: s, current: slicing.isCurrent).verdict != .blocked, slicing.isCurrent, slicing.last?.id == s.id else { return fail("Not sent: something blocks this print. The export window says what.") }
                 let new = made.untested ? "\n\nStrata's settings for the \(made.name) haven't been tried on a real one yet." : ""
                 guard await ask("Start printing on \(server.title) right after sending? It's for the \(made.name). Make sure the bed is empty, and stay nearby while it starts.\(new)", yes: "Print", who: "Strata", .careful) else { return }
             }

@@ -139,10 +139,16 @@ final class PretendAnthropic: ChatTransport, @unchecked Sendable {
         case "tab": m.mode = a[1] == "monitor" ? .monitor : .prepare; await rest(400); return "\(m.mode)"
         case "monitor": let s = m.monitor.status; return "\(m.mode) \(m.monitor.trouble ?? s.map { "\($0.state) \($0.file ?? "-") \(Int(($0.progress ?? 0) * 100)) %" } ?? "nothing") camera \(m.monitor.camera != nil)"
         case "nozzles": var p = m.workspace.printer; p.nozzles = a.dropFirst().map { Double($0)! }; return m.attempt { try m.workspace.savePrinter(p) } ? p.nozzles.map { short($0) }.joined(separator: " ") : "refused"
+        case "all":                                                  // all: waits for every plate. all /folder: saves them there
+            while m.slicing.isBusy { await rest(20) }
+            if a.count > 1 { m.saveAll(to: URL(filePath: a[1])); while m.savingToCard, m.question == nil { await rest(20) } } else { await rest(300) }
+            let x = m.slicing.all
+            return "\(x.ready.count) of \(x.count) sliced, \(x.failed.count) failed | \(m.question?.text ?? m.message?.text.replacingOccurrences(of: "\n", with: " / ") ?? "no message")"
+        case "plates": return m.workspace.plates.map { p in "\(m.workspace.title(of: p.id))\(p.id == m.workspace.plate.id ? "*" : ""): \(p.scene.models.count)\(m.slicing.isCurrent(on: p.id) ? " sliced" : "")\(m.plateImages[p.id] == nil ? "" : " pictured")" }.joined(separator: ", ")
         case "shortcuts": return Shortcuts.missing.isEmpty ? "all there" : Shortcuts.missing.joined(separator: ", ")
         case "cards": return m.cards.isEmpty ? "none" : m.cards.map(\.name).joined(separator: ", ")
         case "tocard": guard let c = m.cards.first(where: { $0.name == a[1] }) else { return "no card" }; m.save(to: c); await rest(600); return m.question?.text ?? m.message?.text ?? "no message"
-        case "eject": guard let c = m.cards.first(where: { $0.name == a[1] }) else { return "no card" }; m.eject(c); for _ in 0..<100 where m.message?.text.hasPrefix("Ejecting") != false { await rest(100) }; return m.message?.text ?? "no message"
+        case "eject": guard let c = m.cards.first(where: { $0.name == a[1] }) else { return "no card" }; m.eject(c); for _ in 0..<500 where m.message?.text.hasPrefix("Ejecting") != false { await rest(100) }; return m.message?.text ?? "no message"
         case "server":                                               // server octoPrint 127.0.0.1:5000 key: connects one
             var s = PrintServer(kind: .init(rawValue: a[1])!, name: a[1], address: a[2]); s.user = "maker"; s.printer = a.count > 4 ? a.dropFirst(4).joined(separator: " ") : m.workspace.printer.name
             m.saveServer(s, secret: a[3]); await rest(300); return "\(m.preferences.servers.count) printers"

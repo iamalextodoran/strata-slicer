@@ -40,6 +40,11 @@ public final class Kept: @unchecked Sendable {
         var ranges: [LayerRange] = []
         var heads: [Head]?
         var calibration: Calibration?
+        // Only with several plates. The open one is out here, where an older Strata finds it too, and the others are around it.
+        var name: String?
+        var profile: Profile?
+        var before: [Bed]?, after: [Bed]?
+        var meshes: [UUID] { models.map(\.mesh) + ((before ?? []) + (after ?? [])).flatMap(\.meshes) }
     }
 
     public static let mostRecents = 20
@@ -142,16 +147,25 @@ public final class Kept: @unchecked Sendable {
     private var bedFile: URL { folder.appending(path: "bed.json") }
     private var lastBed: Bed?
 
-    /// Remembers the bed, in the background. Nothing is written if it didn't change.
-    public func keep(_ scene: Scene) {
-        let bed = Bed(models: scene.models.map { m in
-            let c = m.shape.columns
-            return Bed.Item(name: m.name, mesh: m.mesh.id, shape: [c.0, c.1, c.2].flatMap { [$0.x, $0.y, $0.z] }, middle: [m.middle.x, m.middle.y, m.middle.z], blockers: m.blockers.map(\.inModel),
-                            enforcers: m.enforcers.isEmpty ? nil : m.enforcers.map(\.inModel), settings: m.settings.changed.isEmpty ? nil : m.settings,
-                            head: m.head == 0 ? nil : m.head, paint: m.paint.map { Data($0) })
-        }, pauses: scene.pauses, ranges: scene.ranges, heads: scene.heads.isEmpty ? nil : scene.heads, calibration: scene.test)
-        let meshes = scene.models.map(\.mesh)
-        queue.async { [self] in
+    /// Remembers every plate, in the background. Nothing is written if nothing changed.
+    @MainActor public func keep(_ workspace: Workspace) { keep(workspace.table) }
+    func keep(_ table: Table) {
+        func kept(_ p: Plate) -> Bed {
+            let scene = p.scene
+            var bed = Bed(models: scene.models.map { m in
+                let c = m.shape.columns
+                return Bed.Item(name: m.name, mesh: m.mesh.id, shape: [c.0, c.1, c.2].flatMap { [$0.x, $0.y, $0.z] }, middle: [m.middle.x, m.middle.y, m.middle.z], blockers: m.blockers.map(\.inModel),
+                                enforcers: m.enforcers.isEmpty ? nil : m.enforcers.map(\.inModel), settings: m.settings.changed.isEmpty ? nil : m.settings,
+                                head: m.head == 0 ? nil : m.head, paint: m.paint.map { Data($0) })
+            }, pauses: scene.pauses, ranges: scene.ranges, heads: scene.heads.isEmpty ? nil : scene.heads, calibration: scene.test)
+            bed.name = p.name.isEmpty ? nil : p.name
+            if table.plates.count > 1 { bed.profile = scene.profile }
+            return bed
+        }
+        var bed = kept(table.plates[table.open])
+        if table.plates.count > 1 { bed.before = table.plates[..<table.open].map(kept); bed.after = table.plates[(table.open + 1)...].map(kept) }
+        let meshes = table.plates.flatMap { $0.scene.models.map(\.mesh) }
+        queue.async { [self, bed] in
             guard bed != lastBed else { return }
             for m in meshes { write(m) }
             save(bed, "bed.json")
@@ -161,20 +175,28 @@ public final class Kept: @unchecked Sendable {
     }
 
     /// The bed as it was, with the models whose copies are still there.
-    public typealias KeptModel = (name: String, mesh: Mesh, shape: simd_double3x3, middle: SIMD3<Double>, blockers: [Blocker], enforcers: [Blocker], settings: PrintSettings,
-                                  head: Int, paint: [UInt8]?)
-    public func bed() -> (models: [KeptModel], pauses: [Pause], ranges: [LayerRange], heads: [Head], calibration: Calibration?)? {
+    typealias KeptModel = (name: String, mesh: Mesh, shape: simd_double3x3, middle: SIMD3<Double>, blockers: [Blocker], enforcers: [Blocker], settings: PrintSettings,
+                           head: Int, paint: [UInt8]?)
+    typealias KeptPlate = (name: String, profile: Profile?, models: [KeptModel], pauses: [Pause], ranges: [LayerRange], heads: [Head], calibration: Calibration?)
+    func bed() -> (plates: [KeptPlate], open: Int)? {
         guard let bed = try? JSONDecoder().decode(Bed.self, from: Data(contentsOf: bedFile)) else { return nil }
         queue.sync { lastBed = bed }
-        let models = bed.models.compactMap { item -> KeptModel? in
-            guard item.shape.count == 9, item.middle.count == 3, let mesh = read(item.mesh) else { return nil }
-            let s = item.shape
-            return (item.name, mesh, simd_double3x3(columns: (SIMD3(s[0], s[1], s[2]), SIMD3(s[3], s[4], s[5]), SIMD3(s[6], s[7], s[8]))),
-                    SIMD3(item.middle[0], item.middle[1], item.middle[2]), item.blockers.map(Blocker.init), (item.enforcers ?? []).map(Blocker.init),
-                    item.settings.map { PrintSettings($0.changed.filter { Setting.byID[$0.key]?.perModel == true }) } ?? .init(),
-                    min(max(item.head ?? 0, 0), 15), item.paint.map { [UInt8]($0) })
+        // copies of a model share one mesh
+        var meshes: [UUID: Mesh] = [:]
+        func mesh(_ id: UUID) -> Mesh? { if let m = meshes[id] { return m }; meshes[id] = read(id); return meshes[id] }
+        func plate(_ bed: Bed) -> KeptPlate {
+            let models = bed.models.compactMap { item -> KeptModel? in
+                guard item.shape.count == 9, item.middle.count == 3, let mesh = mesh(item.mesh) else { return nil }
+                let s = item.shape
+                return (item.name, mesh, simd_double3x3(columns: (SIMD3(s[0], s[1], s[2]), SIMD3(s[3], s[4], s[5]), SIMD3(s[6], s[7], s[8]))),
+                        SIMD3(item.middle[0], item.middle[1], item.middle[2]), item.blockers.map(Blocker.init), (item.enforcers ?? []).map(Blocker.init),
+                        item.settings.map { PrintSettings($0.changed.filter { Setting.byID[$0.key]?.perModel == true }) } ?? .init(),
+                        min(max(item.head ?? 0, 0), 15), item.paint.map { [UInt8]($0) })
+            }
+            return (String((bed.name ?? "").prefix(60)), bed.profile, models, bed.pauses, bed.ranges, (bed.heads ?? []).filter { Head.isColor($0.color) }.prefix(16).map { $0 }, bed.calibration.flatMap { $0.values.count >= 3 ? $0 : nil })
         }
-        return (models, bed.pauses, bed.ranges, (bed.heads ?? []).filter { Head.isColor($0.color) }.prefix(16).map { $0 }, bed.calibration.flatMap { $0.values.count >= 3 ? $0 : nil })
+        let before = (bed.before ?? []).prefix(Workspace.mostPlates - 1), after = (bed.after ?? []).prefix(Workspace.mostPlates - 1 - before.count)
+        return (before.map(plate) + [plate(bed)] + after.map(plate), before.count)
     }
 
     /// Waits until everything is written. For tests and quitting.
@@ -215,8 +237,8 @@ public final class Kept: @unchecked Sendable {
     /// Deletes copies that neither the recent files nor the bed use.
     private func sweep() {
         var used = Set(recents.flatMap { $0.parts.map(\.mesh) })
-        used.formUnion(lastBed?.models.map(\.mesh) ?? [])
-        if lastBed == nil, let bed = try? JSONDecoder().decode(Bed.self, from: Data(contentsOf: bedFile)) { used.formUnion(bed.models.map(\.mesh)) }
+        used.formUnion(lastBed?.meshes ?? [])
+        if lastBed == nil, let bed = try? JSONDecoder().decode(Bed.self, from: Data(contentsOf: bedFile)) { used.formUnion(bed.meshes) }
         guard let files = try? FileManager.default.contentsOfDirectory(at: meshes, includingPropertiesForKeys: nil) else { return }
         for f in files where f.pathExtension == "mesh" {
             if let id = UUID(uuidString: f.deletingPathExtension().lastPathComponent), !used.contains(id) { try? FileManager.default.removeItem(at: f) }
@@ -229,17 +251,27 @@ extension JSONDecoder {
 }
 
 extension Workspace {
-    /// Puts back the bed from last time. Nothing to undo.
+    /// Puts back the plates from last time. Nothing to undo.
     public func restore(_ kept: Kept) {
-        guard let bed = kept.bed(), !bed.models.isEmpty || !bed.pauses.isEmpty || !bed.ranges.isEmpty else { return }
-        var scene = self.scene
-        scene.models = bed.models.prefix(Self.mostModels).map { item in
-            defer { nextID += 1 }
-            return Model(id: nextID, name: item.name, mesh: item.mesh, shape: item.shape, middle: item.middle, blockers: item.blockers,
-                         enforcers: item.enforcers, settings: item.settings, head: item.head, paint: item.paint)
+        guard let (plates, open) = kept.bed(), plates.count > 1 || !plates[0].models.isEmpty || !plates[0].pauses.isEmpty || !plates[0].ranges.isEmpty else { return }
+        let printer = printer
+        let new = plates.enumerated().map { i, plate in
+            var scene = self.scene
+            // the open plate's profile is in the preferences, like with a single plate
+            if i != open, var p = plate.profile {
+                p.printer = scene.profile.printer
+                if p.settings.problems.isEmpty, (try? library.setup(for: p)) != nil, (try? library.profile(p.name)) != nil { scene.profile = p }
+            }
+            scene.models = plate.models.prefix(Self.mostModels).map { item in
+                defer { nextID += 1 }
+                return Model(id: nextID, name: item.name, mesh: item.mesh, shape: item.shape, middle: item.middle, blockers: item.blockers,
+                             enforcers: item.enforcers, settings: item.settings, head: item.head, paint: item.paint)
+            }
+            scene.pauses = plate.pauses; scene.ranges = plate.ranges; scene.heads = plate.heads; scene.calibration = plate.calibration
+            Self.fit(&scene, heads: printer.heads)
+            return Plate(id: i + 1, name: plate.name, scene: scene)
         }
-        scene.pauses = bed.pauses; scene.ranges = bed.ranges; scene.heads = bed.heads; scene.calibration = bed.calibration
-        Self.fit(&scene, heads: printer.heads)
-        replaceWithoutUndo(scene)
+        nextPlate = new.count + 1
+        replaceWithoutUndo(Table(plates: new, open: open))
     }
 }

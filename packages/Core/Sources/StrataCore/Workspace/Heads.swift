@@ -22,7 +22,7 @@ extension Workspace {
     /// Every head of the printer, with what's loaded in it.
     public var heads: [Head] { Self.heads(scene, printer) }
 
-    nonisolated static func heads(_ scene: Scene, _ p: Printer) -> [Head] {
+    nonisolated public static func heads(_ scene: Scene, _ p: Printer) -> [Head] {
         (0..<max(1, p.heads)).map { i in
             var h = i < scene.heads.count ? scene.heads[i] : Head.standard(i)
             if i == 0 { h.material = nil }

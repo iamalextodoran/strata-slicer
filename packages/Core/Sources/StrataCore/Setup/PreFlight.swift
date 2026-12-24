@@ -32,6 +32,7 @@ extension Workspace {
         for p in problems {
             let blocks = [.outside, .tooTall, .belowBed, .overlap].contains(p.kind)
             let fix: String? = switch p.kind {
+            case .outside where leftOver.isSuperset(of: p.models): "Arrange the bed, or move it to another plate."
             case .outside: "Move it onto the bed, turn it, or make it smaller."
             case .tooTall: "Lay it down another way, or make it smaller."
             case .belowBed, .floating: "Drop it to the bed."

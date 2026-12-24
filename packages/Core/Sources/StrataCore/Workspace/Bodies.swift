@@ -75,13 +75,14 @@ extension Workspace {
 
     /// Fewer triangles, keeping the shape as close as it can.
     public func simplify(_ id: Int, to triangles: Int) async throws {
-        guard let m = scene[id] else { throw Refusal("There's no model \(id).") }
+        guard let m = model(id) else { throw Refusal("There's no model \(id).") }
         guard triangles >= 100 else { throw Refusal("Keep at least 100 triangles.") }
         guard triangles < m.mesh.triangleCount else { throw Refusal("\(m.name) has \(m.mesh.triangleCount) triangles already.") }
         let mesh = m.mesh
         let simpler = await Task.detached(priority: .userInitiated) { Simplify.mesh(mesh, to: triangles) }.value
-        guard let now = scene[id], now.mesh === mesh else { throw Refusal("\(m.name) changed meanwhile, so it wasn't simplified.") }
-        step("Simplify \(m.name)") { scene in
+        // the user may have opened another plate meanwhile
+        guard let there = plate(holding: id), let now = there.scene[id], now.mesh === mesh else { throw Refusal("\(m.name) changed meanwhile, so it wasn't simplified.") }
+        step("Simplify \(m.name)", on: there.id) { scene in
             let i = scene.models.firstIndex { $0.id == id }!
             scene.models[i] = now.with(mesh: simpler, id: id, name: now.name, aligned: true)
         }

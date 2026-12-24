@@ -63,6 +63,13 @@ final class AppModel: AppSide {
     var settingsForSelection = false
     /// The model whose name is being typed in the list.
     var renaming: Int?
+    /// The plate whose name is being typed.
+    var renamingPlate: Int?
+    /// Small pictures of the plates, from above. Only made when there are several.
+    var plateImages: [Int: CGImage] = [:]
+    @ObservationIgnored var plateImagesFor: [Int: PlateImage] = [:]
+    @ObservationIgnored var plateRenderer: Renderer?
+    @ObservationIgnored var plateDrawing: Task<Void, Never>?
     @ObservationIgnored private var lastSelection: Set<Int> = []
     var showsConnect = false { didSet { if showsConnect, !oldValue { MainWindow.stopTyping() } } }
     /// The welcome, while it shows. See Onboarding.swift.
@@ -170,7 +177,7 @@ final class AppModel: AppSide {
         workspace.restore(tools.kept)
         camera = framed(Camera(), workspace.scene.models.isEmpty ? nil : workspace.scene.models.map(\.id))
         applyTheme()
-        watchProblems(); watchPrint(); watchSlice(); watchKeep(); watchCards()
+        watchProblems(); watchPrint(); watchSlice(); watchKeep(); watchCards(); watchPlates()
         if !library.broken.isEmpty { fail(library.broken.joined(separator: "\n")) }
         // until a printer is picked, the welcome shows; after the first part, from the printer on
         if !saved.pickedPrinter { onboarding = saved.seenTips.contains("welcome") ? .printer : .welcome }
@@ -249,8 +256,13 @@ final class AppModel: AppSide {
 
     /// A finished slice opens in the preview, no matter who started it.
     private func watchSlice() {
-        withObservationTracking { _ = slicing.last?.id } onChange: { [weak self] in Task { @MainActor in self?.watchSlice() } }
-        guard let s = slicing.last, s.id != drawn else { return }
+        withObservationTracking { _ = slicing.last?.id; _ = workspace.plate.id } onChange: { [weak self] in Task { @MainActor in self?.watchSlice() } }
+        let moved = drawnPlate != nil && drawnPlate != workspace.plate.id
+        drawnPlate = workspace.plate.id
+        if moved { leftPlate() }
+        guard let s = slicing.last else { if drawn != nil { clearDrawing(); if mode == .preview { mode = .prepare } }; return }
+        guard s.id != drawn else { return }
+        if moved { clearDrawing() }                           // never one plate's lines on another
         drawn = s.id; slicedAt = Date()
         Task {
             let device = renderer.device
@@ -267,9 +279,18 @@ final class AppModel: AppSide {
             if several && !(sawSeveral ?? false) && pathColor == .type { pathColor = .filament }
             if !several && pathColor == .filament { pathColor = .type }
             sawSeveral = several
-            if slicing.isCurrent { mode = .preview }
+            // a finished slice opens the preview, another plate doesn't
+            if slicing.isCurrent, !moved { mode = .preview }
         }
     }
+    private func clearDrawing() { stopPlaying(); drawn = nil; drawing = nil; timeline = nil; points = nil }
+    /// Another plate is open now, so whatever was about the last one ends.
+    private func leftPlate() {
+        tool = nil; renaming = nil; renamingPlate = nil; hoverSide = nil; keepLayers = nil
+        if setups.shown, !setups.isCurrent { setups.dismiss() }
+        if dialog == .export { dialog = nil }
+    }
+    @ObservationIgnored private var drawnPlate: Int?
     @ObservationIgnored private var drawn: UUID?
     @ObservationIgnored private var sawSeveral: Bool?
     /// After adding a pause in the preview, the next slice shows the same layers.
@@ -281,7 +302,7 @@ final class AppModel: AppSide {
     /// Keeps a copy of the bed, so it's there again next time.
     private func watchKeep() {
         withObservationTracking { _ = workspace.scene; _ = workspace.isDragging } onChange: { [weak self] in Task { @MainActor in self?.watchKeep() } }
-        if !workspace.isDragging { tools.kept.keep(workspace.scene) }
+        if !workspace.isDragging { tools.kept.keep(workspace) }
     }
 
     private func watchProblems() {
@@ -499,6 +520,7 @@ final class AppModel: AppSide {
     func open(_ files: [URL]) {
         guard !files.isEmpty else { return }
         opening += 1
+        let plate = workspace.plate.id
         Task {
             // One broken file doesn't keep the others from opening.
             var opened: [ModelFile.Opened] = [], wrong: [String] = []
@@ -506,7 +528,7 @@ final class AppModel: AppSide {
                 do { let read = try await ToolRunner.read(f); opened.append(read); tools.kept.remember(f, read) } catch { wrong.append(error.localizedDescription) }
             }
             opening -= 1
-            await place(opened, wrong)
+            await place(opened, wrong, on: plate)
         }
     }
     /// Counts up when recent files are taken off the list, so the start card shows it.
@@ -521,18 +543,18 @@ final class AppModel: AppSide {
         }
     }
     func open(_ r: Kept.Recent) {
-        do { let opened = try tools.kept.open(r); Task { await place([opened], []) } } catch { fail(error.localizedDescription) }
+        do { let opened = try tools.kept.open(r), plate = workspace.plate.id; Task { await place([opened], [], on: plate) } } catch { fail(error.localizedDescription) }
     }
-    private func place(_ files: [ModelFile.Opened], _ wrong: [String]) async {
+    private func place(_ files: [ModelFile.Opened], _ wrong: [String], on plate: Int) async {
         var wrong = wrong
-        let wasEmpty = workspace.scene.models.isEmpty
+        let wasEmpty = workspace.plate(plate)?.scene.models.isEmpty ?? true
         var ids: [Int] = []
         do {
-            let placed = try await tools.place(files) { q, yes in await self.ask(q, yes: yes, who: "Strata") }
+            let placed = try await tools.place(files, on: plate) { q, yes in await self.ask(q, yes: yes, who: "Strata") }
             ids = placed.ids; wrong += placed.notes
         } catch { wrong.append(error.localizedDescription) }
         if !files.isEmpty { mode = .prepare }
-        if wasEmpty && !files.isEmpty { fit() }
+        if wasEmpty && !files.isEmpty && workspace.plate.id == plate { fit() }
         if !wrong.isEmpty { fail(wrong.joined(separator: "\n")) }
         offerSimpler(ids)
         if !ids.isEmpty { hint(.tools) }
@@ -541,7 +563,7 @@ final class AppModel: AppSide {
     /// Files with millions of triangles slice and draw slowly, and printers can't show that much detail anyway.
     static let manyTriangles = 1_000_000, simplerTriangles = 400_000
     private func offerSimpler(_ ids: [Int]) {
-        let big = ids.compactMap { workspace.scene[$0] }.filter { $0.mesh.triangleCount > Self.manyTriangles }
+        let big = ids.compactMap { workspace.model($0) }.filter { $0.mesh.triangleCount > Self.manyTriangles }
         guard !big.isEmpty else { return }
         Task {
             let names = big.count == 1 ? big[0].name : "\(big.count) models"
@@ -607,11 +629,11 @@ final class AppModel: AppSide {
 
     /// Something went wrong: it stays until it's closed, or something newer comes.
     func fail(_ text: String) { tell(text, isProblem: true) }
-    func tell(_ text: String, show file: URL? = nil, card: MemoryCard? = nil, isProblem: Bool = false) {
+    func tell(_ text: String, show file: URL? = nil, card: MemoryCard? = nil, isProblem: Bool = false, stays: Bool = false) {
         let id = UUID()
         message = (text, id, file, card, isProblem)
         AccessibilityNotification.Announcement(text).post()
-        if isProblem { return }
+        if isProblem || stays { return }
         Task { try? await Task.sleep(for: .seconds(card != nil ? 12 : max(4, Double(text.count) / 14))); if message?.id == id { message = nil } }
     }
     func dismissMessage() { message = nil }

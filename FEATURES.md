@@ -1,18 +1,19 @@
 # What Strata Slicer does
 
-Everything in version 0.13.5. **Not tried yet** marks what hasn't been used with a real printer or service.
+Everything in version 0.14.0. **Not tried yet** marks what hasn't been used with a real printer or service.
 
 Strata's G-code is checked by automated tests and by Strata itself, and one test print is recorded on a real printer: a 20 mm PLA cube on an Ender-3 V2, which came out well. Watch your first one.
 
 ## Models
 
-- Opens STL, 3MF and OBJ, up to 200 models on one bed.
+- Opens STL, 3MF and OBJ, up to 200 models on each plate.
+- Up to 36 plates, each with its own profile, filaments and slice. What doesn't fit on the bed moves to new plates with one click. Slice and save one plate, or all of them in one go, with the time, filament and cost of each and in total.
 - 3MF files from Bambu Studio and OrcaSlicer bring the head of each part, the colors, and painting that covers whole triangles. Finer brush strokes are left out, and Strata says so.
 - Move, rotate, scale, mirror, lay flat, duplicate and arrange, by mouse, keys or typed numbers.
 - Merge models, split one into its separate parts, replace one with a newer file, or simplify one with too many triangles.
 - Cut a model in two, straight across or upright, with pegs or loose dowels that Strata places. The fit is not tried yet on a real print.
 - Undo and redo, up to 100 steps. Saved files, profiles and printers aren't part of it.
-- The bed comes back after a restart. The last 20 files open again even if the originals are gone.
+- Every plate comes back after a restart. The last 20 files open again even if the originals are gone.
 
 ## Getting it ready
 
@@ -59,7 +60,7 @@ Strata's G-code is checked by automated tests and by Strata itself, and one test
 
 ## AI
 
-- 22 tools for AI apps on this Mac that can use local MCP servers. Set up for Claude Code, the Claude app and Codex. Whole sessions with Claude Code and Codex are not tried yet.
+- 23 tools for AI apps on this Mac that can use local MCP servers. Set up for Claude Code, the Claude app and Codex. Whole sessions with Claude Code and Codex are not tried yet.
 - An AI can open and change models, suggest, compare, change settings, slice, look at the result, and save G-code or 3MF files.
 - It has to ask you in Strata before it replaces a file, or changes or deletes a saved profile, printer or filament. No answer in a minute is a no.
 - It can't send anything to a printer, or save a slice that's out of date.
@@ -81,4 +82,4 @@ Strata's G-code is checked by automated tests and by Strata itself, and one test
 
 ## Not in Strata
 
-One bed at a time, no project files to save, no STEP files, no seam painting, and English only. The full comparison is in [ORCA-GAPS.md](ORCA-GAPS.md). You need a Mac with Apple silicon and macOS 26.
+No project files to save, no STEP files, no seam painting, and English only. The full comparison is in [ORCA-GAPS.md](ORCA-GAPS.md). You need a Mac with Apple silicon and macOS 26.

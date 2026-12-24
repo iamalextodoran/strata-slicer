@@ -215,14 +215,63 @@ def shaping():
     c.quit(); a.quit()
 
 
+def plates():
+    """Several beds in one window: parts spread over them, one slice each, and all of it back after a restart."""
+    print('Plates')
+    part = TMP + '/tile.stl'
+    with open(part, 'wb') as f:                               # 50 × 60 × 4 mm, so 12 fit on 220 × 220
+        c = [(x, y, z) for z in (0, 4) for x, y in ((0, 0), (50, 0), (50, 60), (0, 60))]
+        t = [(0, 2, 1), (0, 3, 2), (4, 5, 6), (4, 6, 7), (0, 1, 5), (0, 5, 4), (1, 2, 6), (1, 6, 5), (2, 3, 7), (2, 7, 6), (3, 0, 4), (3, 4, 7)]
+        f.write(b' ' * 80 + struct.pack('<I', len(t)))
+        for v in t: f.write(struct.pack('<12fH', 0, 0, 0, *[k for i in v for k in c[i]], 0))
+    a = App(theme='light', aiControl=True); a('size 1280 820'); a.picture('plates-empty'); a(f'open {part}'); c = AI(a.home)
+    r, t = c.tool('edit_models', action='duplicate', count=29); check('30 parts, and some stand outside', '30 models' in a.state and '1 plate' not in a.state, a.state[:300])
+    c.tool('edit_models', action='arrange', models=list(range(1, 31))); a('wait 400'); a.picture('plates-left-over')
+    r, t = c.tool('manage_plates', action='spread'); a('wait 1200'); p = a('plates')
+    check('spread over 3 plates, with pictures', p == 'Plate 1*: 12 pictured, Plate 2: 12 pictured, Plate 3: 6 pictured' and 'No problems' in t, f'{p}\n    {t}'); a.picture('plates')
+    a('menu z'); check('one ⌘Z puts them back', a('plates').startswith('Plate 1*: 30') and ',' not in a('plates'), a('plates')); a('menu shift+z')
+    a('menu r'); one = a('sliced'); check('slices plate 1', '12 models' in a.state and 'layers' in one, one); a.picture('plates-preview')
+    a('menu ]', 'wait 600'); s = a.state; check('⌘] opens the next, not sliced, in Prepare', 'plate 2 (open)' in s and 'Not sliced yet' in s and 'mode prepare' in s, s)
+    a('menu ]', 'menu r'); two = a('sliced'); check('slices plate 3 too', 'layers' in two and one.split(',')[1] != two.split(',')[1], two)
+    a('menu [', 'menu [', 'wait 500'); again = a('sliced'); check('and plate 1 still has its own slice', again.split(',')[:2] == one.split(',')[:2] and a('plates').count('sliced') == 2, f'{again} {a("plates")}')
+    a.picture('plates-back'); a('key esc')
+    r, t = c.tool('change_settings', plate=2, changes=['infill=40']); check("an AI changes plate 2's settings only", 'plate 2' in t and 'Plate 2*' in a('plates') and a('plates').count('sliced') == 2, f'{t} {a("plates")}')
+    r, t = c.tool('manage_plates', action='rename', plate=2, name='Lids'); check('gives it a name', 'Lids' in a('plates'), t)
+    before = a('plates').replace(' sliced', ''); a('menu ,', 'wait 200', 'menu ]'); check('no shortcut opens a plate behind a dialog', a('plates').replace(' sliced', '') == before, a('plates')); a('key esc')
+    a('wait 300'); r = a('unnamed'); check('VoiceOver has a name for every control', r.endswith('without a name: none'), r)
+    c.quit(); a.quit(); a = App(home=a.home); a('size 1280 820', 'wait 900'); s = a.state
+    check('all there after a restart', a('plates') == before and 'infill 40' in s, f'{a("plates")}\n    {before}\n    {s}')
+    a('menu ]', 'click 743 115'); check("the open plate's name has a list", a('list') == 'Rename, Duplicate, Move left, Delete', a('list')); a('pick Rename', 'wait 300'); a.picture('plates-rename')
+    a('type Boxes', 'key return', 'wait 300'); check('and typing gives it a name', a('plates').endswith('Boxes*: 6 pictured'), a('plates'))
+    a('size 1040 640', 'wait 300'); a.picture('plates-small'); a.quit()
+    a = App(home=a.home, theme='dark'); a('size 1280 820', 'theme dark', 'wait 900'); a.picture('plates-dark'); a.quit()
+
+
+def every_plate():
+    """All plates sliced and saved in one go, with one that can't be."""
+    print('All plates at once')
+    a = App(theme='light', aiControl=True); a('size 1280 820', f'open {model}'); c = AI(a.home); out = TMP + '/all'; os.makedirs(out)
+    for _ in range(4): c.tool('manage_plates', action='duplicate', plate=1)
+    c.tool('edit_models', action='move', x_mm=500, plate=3); c.tool('manage_plates', action='open', plate=1); c.quit(); a('wait 5500')
+    a('menu shift+r', 'wait 150'); a.picture('all-running'); r = a('all'); check('slices four of five, and says why not the fifth', r.startswith('4 of 5 sliced, 1 failed') and 'Plate 3: ' in r, r); a.picture('all-sliced')
+    r = a(f'all {out}'); n = sorted(os.listdir(out)); check('saves the four, and names the one left out', 'Saved 4 files to all, without Plate 3' in r and [x[-13:] for x in n] == [f'_plate{i}.gcode' for i in (1, 2, 4, 5)], f'{r} {n}')
+    check('each a whole print', all(gcode(f'{out}/{x}')[2] > 5000 for x in n)); a.picture('all-saved')
+    before = [os.stat(f'{out}/{x}').st_mtime_ns for x in n]; r = a(f'all {out}'); a.picture('all-replace'); a('answer no', 'wait 300')
+    check('asks once before replacing them', '4 of these files are in all already' in r and before == [os.stat(f'{out}/{x}').st_mtime_ns for x in n], r)
+    a('key esc', 'wait 200'); a.picture('all-prepare'); a('size 1040 640', 'wait 300'); a.picture('all-small'); a('key \t', 'wait 300'); a.picture('all-small-preview'); a('size 1280 820')
+    r = a('unnamed'); check('VoiceOver has a name for every control', r.endswith('without a name: none'), r); a.quit()
+
+
 model = TMP + '/mushroom.stl'
 mushroom(model)
 try:
-    if ONLY: {'calibration': calibration, 'shaping': shaping, 'limits': limits, 'guidelines': guidelines}[ONLY](); print(f'{len(failed)} failed'); sys.exit(bool(failed))
+    if ONLY: {'calibration': calibration, 'shaping': shaping, 'limits': limits, 'guidelines': guidelines, 'plates': plates, 'every_plate': every_plate}[ONLY](); print(f'{len(failed)} failed'); sys.exit(bool(failed))
     calibration()
     shaping()
     limits()
     guidelines()
+    plates()
+    every_plate()
 
     print('By hand')
     a = App(theme='light', showsSettings=False)
@@ -409,7 +458,7 @@ try:
         a(f"server octoPrint 127.0.0.1:{port} right Creality K1"); r = a("send octoPrint print"); check("won't send G-code to another printer", r.startswith("Not sent"), r)
         check("keys aren't in the preferences", 'right' not in open(a.home + '/preferences.json').read())
         a('dialog export', 'wait 500'); a.picture('destinations'); a('dialog server'); a.picture('server'); a('dialog none')
-        r = a(f'eject {card}'); check('ejects it', 'take' in r and card not in a('cards') and not os.path.exists(f'/Volumes/{card}'), r)
+        start = time.time(); r = a(f'eject {card}'); print(f'  ejecting took {time.time() - start:.1f} s'); check('ejects it', 'take' in r and card not in a('cards') and not os.path.exists(f'/Volumes/{card}'), r)
     finally:
         if servers: servers.kill()
         if os.path.exists(f'/Volumes/{card}'): subprocess.run(['hdiutil', 'detach', '-quiet', '-force', f'/Volumes/{card}'])
@@ -498,7 +547,7 @@ try:
     c.quit(); a.quit()
     a = App(theme='dark', aiControl=True); a('size 1280 820')
     for v in ['2024-11-05', '2025-03-26', '2025-06-18', '2025-11-25']:
-        c = AI(a.home, v); ok = c.hello['protocolVersion'] == v and len(c.ask('tools/list')['tools']) == 22 and 'bed is empty' in c.tool('get_workspace')[1]
+        c = AI(a.home, v); ok = c.hello['protocolVersion'] == v and len(c.ask('tools/list')['tools']) == 23 and 'bed is empty' in c.tool('get_workspace')[1]
         check(f'protocol {v}', ok and c.quit() == 0, c.hello)
     c = AI(a.home)
     r, t = c.tool('add_models', files=[model]); check('opens a model', '100 × 100 × 70' in t and 'mushroom' in a.state, t)

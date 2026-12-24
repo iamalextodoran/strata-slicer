@@ -29,6 +29,7 @@ struct SliceCard: View {
                         StrataButton(s.last == nil ? "Slice" : "Slice again", icon: .slice, kind: .primary, height: 34, help: "Slice  ⌘R") { model.slice() }.wide().disabled(empty)
                     }
                 }
+                if model.workspace.plates.count(where: { !$0.scene.models.isEmpty }) > 1 { AllPlatesPart(model: model) }
             }
             .padding(12)
         }
@@ -96,6 +97,10 @@ struct SaveButtons: View {
     private func others() -> [DropdownList.Item] {
         var items = model.cards.dropFirst().enumerated().map { i, c in DropdownList.Item(id: i, title: "Save to \(c.name)", icon: .save) { model.save(to: c) } }
         if !model.cards.isEmpty { items.append(.init(id: 100, title: "Save G-code…", icon: .open) { model.chooseExport() }) }
+        if model.slicing.all.ready.count > 1 {
+            if let c = model.cards.first { items.append(.init(id: 103, title: "Save all plates to \(c.name)", icon: .layers) { model.saveAll(to: c.folder, card: c) }) }
+            items.append(.init(id: 104, title: "Save all plates…", icon: .layers) { model.chooseExportAll() })
+        }
         items.append(.init(id: 101, title: model.preferences.servers.isEmpty ? "Check and export…" : "Export or send…", icon: .export) { model.showExport() })
         items.append(.init(id: 102, title: "For another slicer (3MF)…", icon: .export) { model.chooseProjectExport() })
         return items

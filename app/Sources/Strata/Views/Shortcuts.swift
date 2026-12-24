@@ -12,7 +12,7 @@ enum Shortcuts {
     static func columns(heads: Int) -> [[Section]] {
         [[
             Section(title: "Print", icon: .slice, lines: [
-                l("Open files", "⌘O"), l("Suggest setups", "⌘K"), l("Slice", "⌘R"), l("Check and export", "⌘E"), l("Save to SD card", "⇧⌘E"),
+                l("Open files", "⌘O"), l("Suggest setups", "⌘K"), l("Slice", "⌘R"), l("Slice all plates", "⇧⌘R"), l("Check and export", "⌘E"), l("Save to SD card", "⇧⌘E"),
             ]),
             Section(title: "Tools", icon: .move, lines: Tool.allCases.filter { $0 != .paint || heads > 1 }.map { Line(what: $0.title, keys: [$0.key]) }),
             Section(title: "Print settings", icon: .sidebar, lines: [
@@ -25,6 +25,7 @@ enum Shortcuts {
                 l("Copy", "⌥ drag"), l("Duplicate", "⌘D"), l("Delete", "⌫"), l("Arrange", "A"), l("Mirror", "M"), l("Merge", "⌘G"), l("Split into parts", "⇧⌘G"),
                 l("Rename, in the list", "Double-click"),
             ] + (heads > 1 ? [l("Print with a head", "1", "–", "\(min(9, heads))")] : [])),
+            Section(title: "Plates", icon: .layers, lines: [l("Add one", "⇧⌘N"), l("Next", "⌘]"), l("Previous", "⌘[")]),
             Section(title: "Undo", icon: .undo, lines: [l("Undo", "⌘Z"), l("Redo", "⇧⌘Z")]),
         ], [
             Section(title: "View", icon: .eye, lines: [

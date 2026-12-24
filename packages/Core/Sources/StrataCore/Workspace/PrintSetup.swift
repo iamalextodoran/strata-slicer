@@ -88,9 +88,12 @@ extension Workspace {
     }
     public func use(printer name: String) throws {
         let new = try library.printer(name)
-        step("Use \(new.name)") { scene in
-            scene.profile.printer = new.name
-            Self.fit(&scene, heads: new.heads)
+        // one printer for all plates
+        stepAll("Use \(new.name)") { t in
+            for i in t.plates.indices {
+                t.plates[i].scene.profile.printer = new.name
+                Self.fit(&t.plates[i].scene, heads: new.heads)
+            }
         }
     }
 
@@ -107,41 +110,48 @@ extension Workspace {
     public func deleteProfile(_ name: String) throws {
         let had = try library.profile(name).name
         try library.remove(profile: had)
-        if (try? library.profile(had)) == nil, scene.profile.name == had { rename(profile: library.profiles[0].name) }
+        if (try? library.profile(had)) == nil { rename(profile: had, to: library.profiles[0].name) }
     }
     public func savePrinter(_ p: Printer) throws {
         var p = p
         p.name = try Library.cleanName(p.name)
         var s = setup
         // Too thick for a smaller nozzle: half its size suits any of them.
-        let own = p.name == s.printer.name, smallest = headsUsed.union([0]).filter { $0 < max(1, p.heads) }.map(p.nozzle(head:)).min() ?? p.nozzle
-        let thinner = !own ? [] : ["layerHeight", "firstLayerHeight"].filter { s.settings.number($0) > smallest * 0.8 + 1e-9 }, half = SettingValue.number((smallest * 50).rounded() / 100)
-        for id in thinner { s.settings[id] = half }
+        let own = p.name == s.printer.name
+        func thinner(_ scene: Scene) -> [String: SettingValue] {
+            let settings = Self.setup(scene.profile, library).settings, smallest = Self.headsUsed(scene.models).union([0]).filter { $0 < max(1, p.heads) }.map(p.nozzle(head:)).min() ?? p.nozzle
+            return Dictionary(uniqueKeysWithValues: ["layerHeight", "firstLayerHeight"].filter { settings.number($0) > smallest * 0.8 + 1e-9 }.map { ($0, .number((smallest * 50).rounded() / 100)) })
+        }
+        if own { for (id, v) in thinner(scene) { s.settings[id] = v } }
         let middle = Placement(x: p.width / 2, y: p.depth / 2, z: 0)
         let test = SliceJob(objects: [PrintObject(name: "Test", mesh: .box(1, 1, 1), placement: middle)], printer: p, material: s.material, settings: s.settings)
         guard test.problems.isEmpty else { throw Refusal(test.problems.joined(separator: "\n")) }
         for (name, code) in [("start", p.startGcode), ("end", p.endGcode), ("pause", p.pauseGcode), ("filament change", p.filamentGcode), ("head change", p.headGcode), ("layer", p.layerGcode), ("pressure advance", [p.advanceGcode ?? ""])] {
             if let hot = GCodeCheck.tooHot(code, p) { throw Refusal("The \(name) G-code asks for too much heat: \(hot)") }
         }
+        let thin = own ? table.plates.map { thinner($0.scene) } : []
         try library.save(p)
         guard own else { return }
-        var fitted = scene
-        for id in thinner { fitted.profile.settings[id] = half }
-        Self.fit(&fitted, heads: p.heads)
-        if fitted != scene { step("Fit the Nozzle") { $0 = fitted } }
+        var fitted = table
+        for i in fitted.plates.indices {
+            for (id, v) in thin[i] { fitted.plates[i].scene.profile.settings[id] = v }
+            Self.fit(&fitted.plates[i].scene, heads: p.heads)
+        }
+        if fitted != table { stepAll("Fit the Nozzle") { $0 = fitted } }
     }
     public func deletePrinter(_ name: String) throws {
         let had = try library.printer(name).name
         if library.origin(printer: had) == .own && library.printers.count == 1 { throw Refusal("This is the only printer.") }
         try library.remove(printer: had)
-        if (try? library.printer(had)) == nil, scene.profile.printer == had { step("Use \(library.fallbackPrinter.name)") { $0.profile.printer = library.fallbackPrinter.name } }
+        if (try? library.printer(had)) == nil, scene.profile.printer == had { stepAll("Use \(library.fallbackPrinter.name)") { t in for i in t.plates.indices { t.plates[i].scene.profile.printer = library.fallbackPrinter.name } } }
     }
 
     /// The print as it is now, ready for an engine.
-    public func job() throws -> SliceJob {
-        guard !scene.models.isEmpty else { throw Refusal("The bed is empty. Add a model first.") }
-        try checkTest()
-        let s = setup
+    public func job(on plate: Int? = nil) throws -> SliceJob {
+        let scene = plate.flatMap { self.plate($0) }?.scene ?? scene
+        guard !scene.models.isEmpty else { throw Refusal(table.plates.count > 1 ? "This plate is empty. Add a model first." : "The bed is empty. Add a model first.") }
+        try checkTest(scene)
+        let s = Self.setup(scene.profile, library)
         return Self.job(scene.models, scene, s, library, gap)
     }
 

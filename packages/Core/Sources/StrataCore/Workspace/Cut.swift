@@ -409,11 +409,12 @@ extension Workspace {
     public func cut(_ id: Int, _ cut: Cut) async throws -> (ids: [Int], plan: Cut.Plan) {
         guard let m = scene[id] else { throw Refusal("There's no model \(id).") }
         let r = try await Task.detached(priority: .userInitiated) { try Cut.run(cut, on: m) }.value
-        guard scene[id] == m else { throw Refusal("\(m.name) changed meanwhile, so it wasn't cut.") }
+        // the user may have opened another plate meanwhile
+        guard let there = plate(holding: id), there.scene[id] == m else { throw Refusal("\(m.name) changed meanwhile, so it wasn't cut.") }
         let pins = r.dowel == nil ? 0 : r.plan.spots.count
-        guard scene.models.count - 1 + r.pieces.count + pins <= Self.mostModels else { throw Refusal("The bed can hold \(Self.mostModels) models at most.") }
+        guard there.scene.models.count - 1 + r.pieces.count + pins <= Self.mostModels else { throw Refusal("The bed can hold \(Self.mostModels) models at most.") }
         var ids: [Int] = []
-        step("Cut \(m.name)") { scene in
+        step("Cut \(m.name)", on: there.id) { scene in
             var new: [Model] = []
             for piece in r.pieces {
                 var p = Model(id: nextID, name: r.pieces.count == 1 ? m.name : "\(m.name) \(piece.above ? "B" : "A")", mesh: piece.mesh)
