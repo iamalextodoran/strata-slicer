@@ -13,12 +13,17 @@ public final class Kept: @unchecked Sendable {
         public var parts: [Part]
         /// The filaments' colors that came with it, by head from 0.
         var colors: [Int: String]?
+        /// The names of its plates and how big that bed was, if it has several.
+        var plates: [String]?, bed: [Double]?
+        /// A project: it opens from its file, because the copies only have its models.
+        public var isProject: Bool?
         public var id: String { path }
         public struct Part: Codable, Sendable, Equatable {
             public var name: String, mesh: UUID, triangles: Int
             var head: Int?
             /// Its painting, as how many triangles in a row, then with what, and so on.
             var paint: [Int]?
+            var plate: Int?, spot: [Double]?
         }
         public var triangles: Int { parts.reduce(0) { $0 + $1.triangles } }
     }
@@ -71,8 +76,10 @@ public final class Kept: @unchecked Sendable {
     public func remember(_ url: URL, _ opened: ModelFile.Opened) {
         let parts = opened.models
         guard !parts.isEmpty else { return }
-        let r = Recent(name: url.lastPathComponent, path: url.path, opened: Date(), parts: parts.map { Recent.Part(name: $0.name, mesh: $0.mesh.id, triangles: $0.mesh.triangleCount, head: $0.head == 0 ? nil : $0.head, paint: $0.paint.map(Self.packed)) },
+        var r = Recent(name: url.lastPathComponent, path: url.path, opened: Date(), parts: parts.map { Recent.Part(name: $0.name, mesh: $0.mesh.id, triangles: $0.mesh.triangleCount, head: $0.head == 0 ? nil : $0.head, paint: $0.paint.map(Self.packed), plate: $0.plate == 0 ? nil : $0.plate, spot: $0.spot.map { [$0.x, $0.y] }) },
                        colors: opened.colors.isEmpty ? nil : opened.colors)
+        if !opened.plates.isEmpty { r.plates = opened.plates; r.bed = [opened.bed.x, opened.bed.y] }
+        if opened.project != nil { r.isProject = true }
         lock.withLock {
             recentList.removeAll { $0.path == r.path }
             recentList.insert(r, at: 0)
@@ -89,10 +96,14 @@ public final class Kept: @unchecked Sendable {
     /// The models of a recent file, from Strata's own copy.
     public func open(_ r: Recent) throws -> ModelFile.Opened {
         queue.sync {}                      // a copy that's still being written
-        return .init(file: r.name, models: try r.parts.map { p in
+        var opened = ModelFile.Opened(file: r.name, models: try r.parts.map { p in
             guard let m = read(p.mesh) else { throw Refusal("Strata's copy of \(r.name) is gone. Open the file itself.") }
-            return .init(name: p.name, mesh: m, head: min(max(p.head ?? 0, 0), 63), paint: p.paint.flatMap { Self.unpacked($0, count: m.triangleCount) })
+            var c = ModelFile.Content(name: p.name, mesh: m, head: min(max(p.head ?? 0, 0), 63), paint: p.paint.flatMap { Self.unpacked($0, count: m.triangleCount) })
+            if let all = r.plates { c.plate = min(max(p.plate ?? 0, 0), max(0, all.count - 1)); if let s = p.spot, s.count == 2 { c.spot = SIMD2(s[0], s[1]) } }
+            return c
         }, colors: r.colors ?? [:])
+        if let all = r.plates, let b = r.bed, b.count == 2 { opened.plates = all; opened.bed = SIMD2(b[0], b[1]) }
+        return opened
     }
 
     private static func packed(_ paint: [UInt8]) -> [Int] {
@@ -150,18 +161,8 @@ public final class Kept: @unchecked Sendable {
     /// Remembers every plate, in the background. Nothing is written if nothing changed.
     @MainActor public func keep(_ workspace: Workspace) { keep(workspace.table) }
     func keep(_ table: Table) {
-        func kept(_ p: Plate) -> Bed {
-            let scene = p.scene
-            var bed = Bed(models: scene.models.map { m in
-                let c = m.shape.columns
-                return Bed.Item(name: m.name, mesh: m.mesh.id, shape: [c.0, c.1, c.2].flatMap { [$0.x, $0.y, $0.z] }, middle: [m.middle.x, m.middle.y, m.middle.z], blockers: m.blockers.map(\.inModel),
-                                enforcers: m.enforcers.isEmpty ? nil : m.enforcers.map(\.inModel), settings: m.settings.changed.isEmpty ? nil : m.settings,
-                                head: m.head == 0 ? nil : m.head, paint: m.paint.map { Data($0) })
-            }, pauses: scene.pauses, ranges: scene.ranges, heads: scene.heads.isEmpty ? nil : scene.heads, calibration: scene.test)
-            bed.name = p.name.isEmpty ? nil : p.name
-            if table.plates.count > 1 { bed.profile = scene.profile }
-            return bed
-        }
+        let several = table.plates.count > 1
+        func kept(_ p: Plate) -> Bed { Self.record(p, profile: several) }
         var bed = kept(table.plates[table.open])
         if table.plates.count > 1 { bed.before = table.plates[..<table.open].map(kept); bed.after = table.plates[(table.open + 1)...].map(kept) }
         let meshes = table.plates.flatMap { $0.scene.models.map(\.mesh) }
@@ -184,19 +185,34 @@ public final class Kept: @unchecked Sendable {
         // copies of a model share one mesh
         var meshes: [UUID: Mesh] = [:]
         func mesh(_ id: UUID) -> Mesh? { if let m = meshes[id] { return m }; meshes[id] = read(id); return meshes[id] }
-        func plate(_ bed: Bed) -> KeptPlate {
-            let models = bed.models.compactMap { item -> KeptModel? in
-                guard item.shape.count == 9, item.middle.count == 3, let mesh = mesh(item.mesh) else { return nil }
-                let s = item.shape
-                return (item.name, mesh, simd_double3x3(columns: (SIMD3(s[0], s[1], s[2]), SIMD3(s[3], s[4], s[5]), SIMD3(s[6], s[7], s[8]))),
-                        SIMD3(item.middle[0], item.middle[1], item.middle[2]), item.blockers.map(Blocker.init), (item.enforcers ?? []).map(Blocker.init),
-                        item.settings.map { PrintSettings($0.changed.filter { Setting.byID[$0.key]?.perModel == true }) } ?? .init(),
-                        min(max(item.head ?? 0, 0), 15), item.paint.map { [UInt8]($0) })
-            }
-            return (String((bed.name ?? "").prefix(60)), bed.profile, models, bed.pauses, bed.ranges, (bed.heads ?? []).filter { Head.isColor($0.color) }.prefix(16).map { $0 }, bed.calibration.flatMap { $0.values.count >= 3 ? $0 : nil })
-        }
+        func plate(_ bed: Bed) -> KeptPlate { Self.plate(bed, mesh: mesh) }
         let before = (bed.before ?? []).prefix(Workspace.mostPlates - 1), after = (bed.after ?? []).prefix(Workspace.mostPlates - 1 - before.count)
         return (before.map(plate) + [plate(bed)] + after.map(plate), before.count)
+    }
+
+    /// A plate as it's written down, and back.
+    static func record(_ p: Plate, profile: Bool) -> Bed {
+        let scene = p.scene
+        var bed = Bed(models: scene.models.map { m in
+            let c = m.shape.columns
+            return Bed.Item(name: m.name, mesh: m.mesh.id, shape: [c.0, c.1, c.2].flatMap { [$0.x, $0.y, $0.z] }, middle: [m.middle.x, m.middle.y, m.middle.z], blockers: m.blockers.map(\.inModel),
+                            enforcers: m.enforcers.isEmpty ? nil : m.enforcers.map(\.inModel), settings: m.settings.changed.isEmpty ? nil : m.settings,
+                            head: m.head == 0 ? nil : m.head, paint: m.paint.map { Data($0) })
+        }, pauses: scene.pauses, ranges: scene.ranges, heads: scene.heads.isEmpty ? nil : scene.heads, calibration: scene.test)
+        bed.name = p.name.isEmpty ? nil : p.name
+        if profile { bed.profile = scene.profile }
+        return bed
+    }
+    static func plate(_ bed: Bed, mesh: (UUID) -> Mesh?) -> KeptPlate {
+        let models = bed.models.compactMap { item -> KeptModel? in
+            guard item.shape.count == 9, item.middle.count == 3, let mesh = mesh(item.mesh) else { return nil }
+            let s = item.shape
+            return (item.name, mesh, simd_double3x3(columns: (SIMD3(s[0], s[1], s[2]), SIMD3(s[3], s[4], s[5]), SIMD3(s[6], s[7], s[8]))),
+                    SIMD3(item.middle[0], item.middle[1], item.middle[2]), item.blockers.map(Blocker.init), (item.enforcers ?? []).map(Blocker.init),
+                    item.settings.map { PrintSettings($0.changed.filter { Setting.byID[$0.key]?.perModel == true }) } ?? .init(),
+                    min(max(item.head ?? 0, 0), 15), item.paint.map { [UInt8]($0) })
+        }
+        return (String((bed.name ?? "").prefix(60)), bed.profile, models, bed.pauses, bed.ranges, (bed.heads ?? []).filter { Head.isColor($0.color) }.prefix(16).map { $0 }, bed.calibration.flatMap { $0.values.count >= 3 ? $0 : nil })
     }
 
     /// Waits until everything is written. For tests and quitting.
@@ -215,16 +231,22 @@ public final class Kept: @unchecked Sendable {
         let url = file(m.id)
         if FileManager.default.fileExists(atPath: url.path) { return }
         try? FileManager.default.createDirectory(at: meshes, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try? Self.data(m).write(to: url, options: .atomic)
+    }
+    static func data(_ m: Mesh) -> Data {
         var data = Data("STRM".utf8)
         withUnsafeBytes(of: UInt32(m.vertices.count).littleEndian) { data.append(contentsOf: $0) }
         withUnsafeBytes(of: UInt32(m.indices.count).littleEndian) { data.append(contentsOf: $0) }
         m.vertices.withUnsafeBytes { data.append(contentsOf: $0) }
         m.indices.withUnsafeBytes { data.append(contentsOf: $0) }
-        try? data.write(to: url, options: .atomic)
+        return data
     }
 
     private func read(_ id: UUID) -> Mesh? {
-        guard let data = try? Data(contentsOf: file(id), options: .alwaysMapped), data.count >= 12, data.prefix(4) == Data("STRM".utf8) else { return nil }
+        (try? Data(contentsOf: file(id), options: .alwaysMapped)).flatMap { Self.mesh($0, id: id) }
+    }
+    static func mesh(_ data: Data, id: UUID = UUID()) -> Mesh? {
+        guard data.count >= 12, data.prefix(4) == Data("STRM".utf8) else { return nil }
         let nv = Int(data.subdata(in: 4..<8).withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) }), ni = Int(data.subdata(in: 8..<12).withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) })
         guard nv % 3 == 0, ni % 3 == 0, data.count == 12 + nv * 4 + ni * 4 else { return nil }
         var vertices = [Float](repeating: 0, count: nv), indices = [UInt32](repeating: 0, count: ni)
@@ -255,23 +277,28 @@ extension Workspace {
     public func restore(_ kept: Kept) {
         guard let (plates, open) = kept.bed(), plates.count > 1 || !plates[0].models.isEmpty || !plates[0].pauses.isEmpty || !plates[0].ranges.isEmpty else { return }
         let printer = printer
-        let new = plates.enumerated().map { i, plate in
-            var scene = self.scene
-            // the open plate's profile is in the preferences, like with a single plate
-            if i != open, var p = plate.profile {
-                p.printer = scene.profile.printer
-                if p.settings.problems.isEmpty, (try? library.setup(for: p)) != nil, (try? library.profile(p.name)) != nil { scene.profile = p }
-            }
-            scene.models = plate.models.prefix(Self.mostModels).map { item in
-                defer { nextID += 1 }
-                return Model(id: nextID, name: item.name, mesh: item.mesh, shape: item.shape, middle: item.middle, blockers: item.blockers,
-                             enforcers: item.enforcers, settings: item.settings, head: item.head, paint: item.paint)
-            }
-            scene.pauses = plate.pauses; scene.ranges = plate.ranges; scene.heads = plate.heads; scene.calibration = plate.calibration
-            Self.fit(&scene, heads: printer.heads)
-            return Plate(id: i + 1, name: plate.name, scene: scene)
+        nextPlate = 1
+        // the open plate's profile is in the preferences, like with a single plate
+        let new = plates.enumerated().map { i, p in
+            var profile = i == open ? nil : p.profile
+            profile?.printer = scene.profile.printer
+            if let p = profile, !p.settings.problems.isEmpty || (try? library.setup(for: p)) == nil || (try? library.profile(p.name)) == nil { profile = nil }
+            return made(p, profile: profile ?? scene.profile, printer)
         }
-        nextPlate = new.count + 1
         replaceWithoutUndo(Table(plates: new, open: open))
+    }
+
+    /// A plate from its record, with new numbers for it and its models.
+    func made(_ kept: Kept.KeptPlate, profile: Profile, _ printer: Printer) -> Plate {
+        var scene = Scene(profile: profile)
+        scene.models = kept.models.prefix(Self.mostModels).map { item in
+            defer { nextID += 1 }
+            return Model(id: nextID, name: item.name, mesh: item.mesh, shape: item.shape, middle: item.middle, blockers: item.blockers,
+                         enforcers: item.enforcers, settings: item.settings, head: item.head, paint: item.paint)
+        }
+        scene.pauses = kept.pauses; scene.ranges = kept.ranges; scene.heads = kept.heads; scene.calibration = kept.calibration
+        Self.fit(&scene, heads: printer.heads)
+        defer { nextPlate += 1 }
+        return Plate(id: nextPlate, name: kept.name, scene: scene)
     }
 }

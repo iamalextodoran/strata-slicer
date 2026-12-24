@@ -139,6 +139,13 @@ final class PretendAnthropic: ChatTransport, @unchecked Sendable {
         case "tab": m.mode = a[1] == "monitor" ? .monitor : .prepare; await rest(400); return "\(m.mode)"
         case "monitor": let s = m.monitor.status; return "\(m.mode) \(m.monitor.trouble ?? s.map { "\($0.state) \($0.file ?? "-") \(Int(($0.progress ?? 0) * 100)) %" } ?? "nothing") camera \(m.monitor.camera != nil)"
         case "nozzles": var p = m.workspace.printer; p.nozzles = a.dropFirst().map { Double($0)! }; return m.attempt { try m.workspace.savePrinter(p) } ? p.nozzles.map { short($0) }.joined(separator: " ") : "refused"
+        case "project":                                              // project save|open|export /file, or which one is open
+            if a.count > 2 {
+                let f = URL(filePath: a.dropFirst(2).joined(separator: " "))
+                switch a[1] { case "save": m.write(project: f); case "export": m.exportProject(to: f); default: m.open([f]) }
+                await rest(200); while m.opening > 0 { await rest(20) }; await rest(300)
+            }
+            return "\(m.projectTitle ?? "none") | \(m.message?.text.replacingOccurrences(of: "\n", with: " / ") ?? "no message")"
         case "all":                                                  // all: waits for every plate. all /folder: saves them there
             while m.slicing.isBusy { await rest(20) }
             if a.count > 1 { m.saveAll(to: URL(filePath: a[1])); while m.savingToCard, m.question == nil { await rest(20) } } else { await rest(300) }

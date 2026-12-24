@@ -43,7 +43,7 @@ extension Workspace {
     }
     private func room(for n: Int = 1) throws { guard table.plates.count + n <= Self.mostPlates else { throw Refusal("\(Self.mostPlates) plates at most.") } }
     /// An empty plate that prints the way another one does.
-    private func empty(like s: Scene) -> Plate {
+    func empty(like s: Scene) -> Plate {
         defer { nextPlate += 1 }
         var new = Scene(profile: s.profile)
         new.heads = s.heads

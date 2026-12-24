@@ -149,7 +149,7 @@ struct ProfileBar: View {
                     if now.isChanged { Circle().fill(Color.accent).frame(width: 6, height: 6).help("Changed since it was picked") }
                 }
                 StrataButton(icon: .reset, kind: .ghost, height: 28, help: "Reset to the profile") { model.resetSettings() }.disabled(!now.isChanged)
-                StrataButton(icon: .save, kind: .ghost, height: 28, help: "Save the profile  ⌘S") { model.saveProfile() }.disabled(!now.isChanged)
+                StrataButton(icon: .save, kind: .ghost, height: 28, help: "Save the profile  ⌥⌘S") { model.saveProfile() }.disabled(!now.isChanged)
             }
             Dropdown(label: "Material", items: materials) { IconView(.material, size: 13).foregroundStyle(Color.muted); Text(now.setup.material.name).lineLimit(1) }
             if model.workspace.heads.count > 1 { HeadsRow(model: model).tourSpot(.heads) }

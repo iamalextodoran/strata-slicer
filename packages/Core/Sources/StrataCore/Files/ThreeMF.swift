@@ -22,7 +22,10 @@ public enum ThreeMF {
 
         let root = try part(main)
         var vertices: [Float] = [], indices: [UInt32] = []
-        let saved = zip.file("Metadata/model_settings.config").map(Self.heads) ?? [:]
+        let config = zip.file("Metadata/model_settings.config"), saved = config.map(Self.heads) ?? [:], plates = config.map(Self.plates) ?? []
+        let bed = zip.file("Metadata/project_settings.config").flatMap(Self.bed) ?? SIMD2.zero
+        /// How many times each object was there so far.
+        var copies: [Int: Int] = [:]
         /// The heads of one model's parts, by part, in the order they're listed. Two parts with the same shape can share a number.
         var partHeads: [Int: [Int?]] = [:]
         /// The model's triangles so far: which head, and how many.
@@ -56,7 +59,10 @@ public enum ThreeMF {
 
         let unit = simd_double4x4(diagonal: SIMD4(root.millimeters, root.millimeters, root.millimeters, 1))
         var found: [ModelFile.Content] = []
-        for item in root.items where item.printable {
+        for item in root.items {
+            let copy = copies[item.object, default: 0]
+            copies[item.object] = copy + 1
+            guard item.printable else { continue }
             vertices = []; indices = []; runs = []
             let path = item.path ?? main, config = saved[item.object]
             partHeads = config?.parts ?? [:]
@@ -64,11 +70,51 @@ public enum ThreeMF {
             if indices.isEmpty { continue }
             guard vertices.allSatisfy(\.isFinite) else { throw Refusal("\(name) has broken coordinates.") }
             let head = runs[0].head
-            found.append(.init(name: try part(path).objects[item.object]?.name ?? "", mesh: Mesh(vertices: vertices, indices: indices), head: head, paint: Model.joinedPaint(head: head, runs)))
+            let mesh = Mesh(vertices: vertices, indices: indices)
+            var new = ModelFile.Content(name: try part(path).objects[item.object]?.name ?? "", mesh: mesh, head: head, paint: Model.joinedPaint(head: head, runs))
+            if plates.count > 1 {
+                new.plate = plates.firstIndex { $0.items.contains { $0.object == item.object && $0.copy == copy } } ?? 0
+                if bed.min() > 0 { let c = mesh.bounds.center, o = origin(plate: new.plate, of: plates.count, bed: bed); new.spot = SIMD2(c.x - o.x, c.y - o.y) }
+            }
+            found.append(new)
         }
         guard !found.isEmpty else { throw Refusal("\(name) has no models in it.") }
-        return .init(file: name, models: found, colors: zip.file("Metadata/project_settings.config").map(Self.colors) ?? [:],
+        var opened = ModelFile.Opened(file: name, models: found, colors: zip.file("Metadata/project_settings.config").map(Self.colors) ?? [:],
                      notes: finer ? ["Some of the painting in \(name) was made with a fine brush, which Strata can't read. Those spots print with the model's head."] : [])
+        if Set(found.map(\.plate)).count > 1 { opened.plates = plates.map(\.name); opened.bed = bed } else { for i in opened.models.indices { opened.models[i].plate = 0; opened.models[i].spot = nil } }
+        do { opened.project = try Project.read(zip, name: name) } catch { opened.notes.append(error.localizedDescription) }
+        return opened
+    }
+
+    /// The plates of a file from another slicer, and which copy of which object stands on each.
+    private static func plates(_ config: Data) -> [(name: String, items: [(object: Int, copy: Int)])] {
+        var all: [(name: String, items: [(object: Int, copy: Int)])] = [], inPlate = false, inItem = false
+        XML.walk(config) { tag, a in
+            switch tag {
+            case "plate": all.append(("", [])); inPlate = true; inItem = false
+            case "object", "assemble": inPlate = false
+            case "model_instance": inItem = inPlate; if inPlate { all[all.count - 1].items.append((-1, 0)) }
+            case "metadata" where inPlate:
+                let p = all.count - 1, value = a["value"] ?? ""
+                if inItem {
+                    let i = all[p].items.count - 1
+                    if a["key"] == "object_id" { all[p].items[i].object = Int(value) ?? -1 }
+                    if a["key"] == "instance_id" { all[p].items[i].copy = Int(value) ?? 0 }
+                } else if a["key"] == "plater_name" { all[p].name = String(ModelFile.safe(value.isEmpty ? " " : value).prefix(60)); if value.trimmingCharacters(in: .whitespaces).isEmpty { all[p].name = "" } }
+            default: break
+            }
+            return true
+        }
+        return all
+    }
+
+    /// How big the bed is that the file was made for, from its corners like "256x256".
+    private static func bed(_ config: Data) -> SIMD2<Double>? {
+        guard let all = (try? JSONSerialization.jsonObject(with: config)) as? [String: Any], let corners = all["printable_area"] as? [String] else { return nil }
+        let points = corners.compactMap { c -> SIMD2<Double>? in let n = c.split(separator: "x").compactMap { Double($0) }; return n.count == 2 && n.allSatisfy(\.isFinite) ? SIMD2(n[0], n[1]) : nil }
+        guard points.count > 2 else { return nil }
+        let size = SIMD2(points.map(\.x).max()! - points.map(\.x).min()!, points.map(\.y).max()! - points.map(\.y).min()!)
+        return size.min() > 1 && size.max() < 5000 ? size : nil
     }
 
     /// Which head each object and its parts print with, from 0. The file counts from 1, and 0 there means like the object.

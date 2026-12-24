@@ -124,7 +124,9 @@ Press **?** in Strata for all of them, and **H** for short animated tutorials.
 | Pause or change filament before a layer | the buttons under the layer bar |
 | Search the settings | / |
 | Show or hide the settings | ⌘\\ |
-| Save the profile | ⌘S, or ⇧⌘S for a new one |
+| Save the project | ⌘S, or ⇧⌘S for a new file |
+| Start over | ⌘N |
+| Save the profile | ⌥⌘S |
 | Stop the AI | ⌘. |
 | Chat with Claude | ⌘J |
 

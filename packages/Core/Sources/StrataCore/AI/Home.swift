@@ -37,6 +37,8 @@ public struct Preferences: Codable, Sendable, Equatable {
     public var pickedPrinter = false
     /// Printers that take prints over the network. Their keys are in the Keychain.
     public var servers: [PrintServer] = []
+    /// The project file that's open.
+    public var project: String?
     public init() {}
 
     public init(from d: Decoder) throws {
@@ -54,6 +56,7 @@ public struct Preferences: Codable, Sendable, Equatable {
         colorsOpen = (try? c.decode(Bool.self, forKey: .colorsOpen)) ?? false
         pickedPrinter = (try? c.decode(Bool.self, forKey: .pickedPrinter)) ?? true
         servers = (try? c.decode([PrintServer].self, forKey: .servers)) ?? []
+        project = try? c.decode(String.self, forKey: .project)
     }
     private static var file: URL { Home.folder.appending(path: "preferences.json") }
     public static func load() -> Preferences { (try? JSONDecoder().decode(Preferences.self, from: Data(contentsOf: file))) ?? Preferences() }

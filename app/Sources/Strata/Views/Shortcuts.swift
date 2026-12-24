@@ -16,7 +16,7 @@ enum Shortcuts {
             ]),
             Section(title: "Tools", icon: .move, lines: Tool.allCases.filter { $0 != .paint || heads > 1 }.map { Line(what: $0.title, keys: [$0.key]) }),
             Section(title: "Print settings", icon: .sidebar, lines: [
-                l("Show or hide", "⌘\\"), l("Search", "/"), l("Save the profile", "⌘S"), l("Save as a new one", "⇧⌘S"),
+                l("Show or hide", "⌘\\"), l("Search", "/"), l("Save the profile", "⌥⌘S"),
             ]),
             Section(title: "AI", icon: .ai, lines: [l("Chat with Claude", "⌘J"), l("Stop the AI", "⌘.")]),
         ], [

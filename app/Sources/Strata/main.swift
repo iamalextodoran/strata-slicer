@@ -136,14 +136,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         developer.watch(developerItems, in: bar.items[0].submenu!)
         let recent = NSMenuItem(title: "Open Recent", action: nil, keyEquivalent: "")
         recent.submenu = NSMenu(title: "Open Recent"); recent.submenu!.delegate = recentMenu
-        menu("File", [item("Open…", "o") { [unowned self] in model.chooseFiles() }, recent, line(),
+        let any = { [unowned self] in !model.workspace.isEmpty }
+        menu("File", [item("New Project", "n", can: { [unowned self] in any() || model.workspace.plates.count > 1 }) { [unowned self] in model.newProject() },
+                      item("Open…", "o") { [unowned self] in model.chooseFiles() }, recent, line(),
+                      item("Save Project", "s", can: any, name: { [unowned self] in model.projectTitle.map { "Save “\($0)”" } ?? "Save Project…" }) { [unowned self] in model.saveProject() },
+                      item("Save Project As…", "S", [.command, .shift], can: any) { [unowned self] in model.saveProjectAs() }, line(),
                       item("Slice", "r", can: some) { [unowned self] in model.slice() },
                       item("Slice All Plates", "R", [.command, .shift], can: { [unowned self] in model.canSliceAll }) { [unowned self] in model.sliceAll() },
                       item("Stop Slicing", anytime: true, can: { [unowned self] in model.slicing.isBusy }) { [unowned self] in if model.slicing.isRunning { model.slicing.cancel() } else { model.slicing.cancelAll() } },
                       item("Save G-code…", can: { [unowned self] in model.sliceIsCurrent && !model.slicing.isRunning }) { [unowned self] in model.chooseExport() },
                       item("Save All G-code…", can: { [unowned self] in model.slicing.all.ready.count > 1 && !model.slicing.isBusy }) { [unowned self] in model.chooseExportAll() },
                       item("Check and Export…", "e", can: { [unowned self] in model.sliceIsCurrent && !model.slicing.isRunning }) { [unowned self] in model.showExport() },
-                      item("Export for Another Slicer…", can: some) { [unowned self] in model.chooseProjectExport() },
+                      item("Export for Another Slicer…", can: any) { [unowned self] in model.chooseProjectExport() },
                       item("Save to SD Card", "E", [.command, .shift], can: { [unowned self] in model.sliceIsCurrent && !model.slicing.isRunning && !model.savingToCard && !model.cards.isEmpty }, name: { [unowned self] in model.cards.first.map { "Save to \($0.name)" } ?? "Save to SD Card" }) { [unowned self] in if let c = model.cards.first { model.save(to: c) } },
                       item("Connect a Printer…") { [unowned self] in model.editServer(nil) }, line(), plain("Close Window", #selector(NSWindow.performClose(_:)), "w")])
         menu("Edit", [
@@ -181,8 +185,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         menu("Print", [
             item("Suggest Setups", "k", can: some) { [unowned self] in model.suggest() },
             item("Chat with Claude", "j") { [unowned self] in model.showsChat.toggle() }, line(),
-            item("Save Profile", "s", can: { [unowned self] in model.now.isChanged }) { [unowned self] in model.saveProfile() },
-            item("Save Profile As…", "S", [.command, .shift]) { [unowned self] in model.dialog = .saveProfile },
+            item("Save Profile", "s", [.command, .option], can: { [unowned self] in model.now.isChanged }) { [unowned self] in model.saveProfile() },
+            item("Save Profile As…") { [unowned self] in model.dialog = .saveProfile },
             item("Reset to the Profile", can: { [unowned self] in model.now.isChanged }) { [unowned self] in model.resetSettings() }, line(),
             item("Calibrate a Filament…") { [unowned self] in model.dialog = .calibrate },
             item("Printer…") { [unowned self] in model.dialog = .printer },

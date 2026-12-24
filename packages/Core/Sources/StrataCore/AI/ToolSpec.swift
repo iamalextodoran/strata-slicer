@@ -136,13 +136,16 @@ public struct ToolSpec: Sendable {
             reorder: plate, position
             move_models: models, and to_plate, or a new plate without it
             spread: plate, or the open one. What stands outside the bed goes to free spots on it, and what doesn't fit to as many new plates as it takes. With many copies: duplicate them, then spread
+            new_project: nothing else. An empty plate instead of all of them
+            open_project: file, a project that save_3mf saved. It takes the place of everything that's here
             """, inputs: [
-            Input("action", .choice(["list", "open", "add", "duplicate", "delete", "rename", "reorder", "move_models", "spread"]), required: true, "What to do."),
+            Input("action", .choice(["list", "open", "add", "duplicate", "delete", "rename", "reorder", "move_models", "spread", "new_project", "open_project"]), required: true, "What to do."),
             Input("plate", .whole, "The plate's number, from 1."),
             Input("name", .text, "For add and rename."),
             Input("position", .whole, "For reorder: where it goes, from 1."),
             Input("models", .wholes, "For move_models: model numbers, all from one plate."),
             Input("to_plate", .whole, "For move_models."),
+            Input("file", .text, "For open_project: the full path."),
         ], readOnly: false),
         ToolSpec(name: "analyze_models", title: "Measure models", summary: "For each model: its size and volume, and for the way it lies now and the best other ways: how much hangs in the air and would need supports, how much lies on the bed, whether it stands steady, and thin walls. Changes nothing.", inputs: [
             models,
@@ -244,8 +247,9 @@ public struct ToolSpec: Sendable {
             Input("file", .text, "A full path to a .gcode file, or a folder. Leave out to save in Downloads, under a name that says what's inside."),
             Input("all", .yesNo, "true saves a file for every plate that's sliced, with its number in the name. file is a folder then."),
         ], readOnly: false),
-        ToolSpec(name: "save_3mf", title: "Save for another slicer", summary: "Saves the models on the bed as a 3MF that other slicers open: where they stand, the head of each and the painting. For checking or printing with another slicer, or for someone who has one. No G-code, printer, filament, print settings, layer changes or support boxes in it, so the other slicer keeps its own and slices by itself. Needs no slice. If the file exists already, Strata asks the user.", inputs: [
+        ToolSpec(name: "save_3mf", title: "Save a project, or for another slicer", summary: "Saves the models of all plates, or of one, as a 3MF that other slicers open: where they stand, the head of each and the painting. With project, everything else goes in too, and Strata opens it again as it was. Without it, it's for checking or printing with another slicer, or for someone who has one. The other slicer keeps its own printer, filament and settings, and slices by itself. Needs no slice. If the file exists already, Strata asks the user.", inputs: [
             Input("file", .text, "A full path to a .3mf file, or a folder. Leave out to save in Downloads, under the model's name."),
+            Input("project", .yesNo, "true saves all plates with their profiles, settings, filaments, support boxes and layer changes, to go on with later."),
         ], readOnly: false),
         ToolSpec(name: "undo", title: "Undo or redo", summary: "Takes back the last change, yours or the user's. Says what it was.", inputs: [
             Input("steps", .whole, "How many. Standard: 1."),

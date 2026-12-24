@@ -303,6 +303,7 @@ final class AppModel: AppSide {
     private func watchKeep() {
         withObservationTracking { _ = workspace.scene; _ = workspace.isDragging } onChange: { [weak self] in Task { @MainActor in self?.watchKeep() } }
         if !workspace.isDragging { tools.kept.keep(workspace) }
+        if project != nil, workspace.isEmpty { project = nil }                 // what comes next is something new
     }
 
     private func watchProblems() {
@@ -374,18 +375,19 @@ final class AppModel: AppSide {
     }
     /// The models with their heads and painting, for another slicer.
     func chooseProjectExport() {
-        let models = workspace.scene.models
+        let models = workspace.plates.flatMap(\.scene.models)
         guard !models.isEmpty else { return }
         let p = NSSavePanel()
         p.nameFieldStringValue = Export.projectName(models)
         p.allowedContentTypes = [.init(filenameExtension: "3mf") ?? .data]
         p.canCreateDirectories = true
-        p.message = "Models, heads and painting. The other slicer keeps its own printer and settings."
-        p.begin { [weak self] r in if r == .OK, let u = p.url { self?.exportProject(models, to: u) } }
+        p.message = "The models of every plate, with their heads and painting. The other slicer keeps its own printer and settings."
+        p.begin { [weak self] r in if r == .OK, let u = p.url { self?.exportProject(to: u) } }
     }
-    func exportProject(_ models: [Model], to file: URL) {
+    func exportProject(to file: URL) {
+        let now = workspace.snapshot
         Task {
-            do { try await Export.save(models, to: file, replace: true); tell("Saved \(file.lastPathComponent)", show: file) }
+            do { try await Export.save(models: now, to: file, replace: true); tell("Saved \(file.lastPathComponent)", show: file) }
             catch { fail(error.localizedDescription) }
         }
     }
@@ -528,6 +530,8 @@ final class AppModel: AppSide {
                 do { let read = try await ToolRunner.read(f); opened.append(read); tools.kept.remember(f, read) } catch { wrong.append(error.localizedDescription) }
             }
             opening -= 1
+            // one project takes the place of what's here. Together with other files, its models are added like theirs.
+            if files.count == 1, let p = opened.first?.project { return open(p, from: files[0]) }
             await place(opened, wrong, on: plate)
         }
     }
@@ -543,6 +547,10 @@ final class AppModel: AppSide {
         }
     }
     func open(_ r: Kept.Recent) {
+        if r.isProject == true {
+            if FileManager.default.fileExists(atPath: r.path) { return open([URL(filePath: r.path)]) }
+            tell("\(r.name) isn't there anymore. These are its models, without the settings.")
+        }
         do { let opened = try tools.kept.open(r), plate = workspace.plate.id; Task { await place([opened], [], on: plate) } } catch { fail(error.localizedDescription) }
     }
     private func place(_ files: [ModelFile.Opened], _ wrong: [String], on plate: Int) async {
@@ -623,7 +631,7 @@ final class AppModel: AppSide {
         let p = NSOpenPanel()
         p.allowsMultipleSelection = true
         p.allowedContentTypes = FileKinds.types
-        p.message = "Pick STL, 3MF or OBJ files"
+        p.message = "Pick STL, 3MF or OBJ files, or a project"
         p.begin { [weak self] r in if r == .OK { self?.open(p.urls) } }
     }
 

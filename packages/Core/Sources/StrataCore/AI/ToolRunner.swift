@@ -63,7 +63,10 @@ public final class ToolRunner {
     }
 
     /// `all` means every plate here. Elsewhere it means something else.
-    private static func isForAll(_ a: Arguments) throws -> Bool { ["slice", "cancel_slice", "save_gcode"].contains(a.tool.name) ? try a.yesNo("all") ?? false : false }
+    private static func isForAll(_ a: Arguments) throws -> Bool {
+        if a.tool.name == "save_3mf" { return !a.has("plate") }            // without a plate it saves them all
+        return ["slice", "cancel_slice", "save_gcode"].contains(a.tool.name) ? try a.yesNo("all") ?? false : false
+    }
 
     /// Opens the plate a tool should work on: the one it names, or the one its models are on. The rest of the tool never has to think about plates.
     private func open(plateFor tool: ToolSpec, _ values: [String: JSON]) throws -> Arguments {
@@ -83,7 +86,7 @@ public final class ToolRunner {
             self.told = w.plate.id
             throw Refusal("Nothing was done: \(quoted(w.plate.id)) is open now, not the one from before. Say which one you mean with plate.")
         }
-        return all.without("plate")
+        return tool.name == "save_3mf" ? all : all.without("plate")
     }
     /// The plate with this number.
     private func plate(_ n: Int) throws -> Int {
@@ -101,7 +104,7 @@ public final class ToolRunner {
         case "layer_changes": return [.text(try layerChanges(a))]
         case "set_head_filament": return [.text(try setHeadFilament(a))]
         case "calibrate": return [.text(try await calibrate(a))]
-        case "manage_plates": return [.text(try plates(a))]
+        case "manage_plates": return [.text(try await plates(a))]
         case "recent_files": return [.text(try await recent(a))]
         case "analyze_models": return [.text(try await analyze(a))]
         case "suggest_setups": return [.text(try await suggest(a))]
@@ -130,9 +133,9 @@ public final class ToolRunner {
 
     // MARK: the tools
 
-    private func plates(_ a: Arguments) throws -> String {
+    private func plates(_ a: Arguments) async throws -> String {
         let w = workspace, action = try a.choice("action")!
-        let uses = ["list": [String](), "open": ["plate"], "add": ["name"], "duplicate": ["plate"], "delete": ["plate"], "rename": ["plate", "name"], "reorder": ["plate", "position"], "move_models": ["models", "to_plate"], "spread": ["plate"]][action]!
+        let uses = ["list": [String](), "open": ["plate"], "add": ["name"], "duplicate": ["plate"], "delete": ["plate"], "rename": ["plate", "name"], "reorder": ["plate", "position"], "move_models": ["models", "to_plate"], "spread": ["plate"], "new_project": [], "open_project": ["file"]][action]!
         for i in a.tool.inputs where a.has(i.name) && !(uses + ["action"]).contains(i.name) {
             throw Refusal("\(action) doesn't use \(i.name).\(uses.isEmpty ? "" : " It uses: \(uses.joined(separator: ", ")).")")
         }
@@ -163,6 +166,17 @@ public final class ToolRunner {
             if let n = try a.whole("plate") { w.open(plate: try plate(n)) }
             let new = try w.spread()
             return (new.isEmpty ? "Everything fits on this plate after all." : "Moved what didn't fit to \(new.count == 1 ? "a new plate" : "\(new.count) new plates").") + "\n" + plateList() + "\n" + problems()
+        case "new_project": w.startOver(); return "Everything is gone from the plates. undo brings it back.\n" + describe()
+        case "open_project":
+            guard let path = try a.text("file") else { throw Refusal("open_project needs file.") }
+            let full = (path as NSString).expandingTildeInPath
+            guard full.hasPrefix("/") else { throw Refusal("\"\(path)\" isn't a full path. Give one like /Users/me/Documents/boxes.3mf.") }
+            let f = URL(filePath: full).standardizedFileURL, opened = try await Self.read(f)
+            guard let p = opened.project else { throw Refusal((opened.notes + ["\(opened.file) isn't a project that Strata saved. Use add_models for its models."]).joined(separator: "\n")) }
+            try Task.checkCancellation()
+            let notes = w.open(p, name: opened.file)
+            kept.remember(f, opened)
+            return (["Opened \(opened.file). undo brings back what was there."] + notes + [plateList(), describe()]).joined(separator: "\n")
         default: return plateList()
         }
     }
@@ -249,7 +263,8 @@ public final class ToolRunner {
             try Task.checkCancellation()
             if !yes { colors = [:]; notes.append("The user kept the colors the heads had.") }
         }
-        return (try w.add(files.flatMap(\.models), colors: colors, to: plate), notes)
+        if files.contains(where: { $0.plates.count > 1 }) { notes.append("Each plate in the file is a plate here.") }
+        return (try w.add(files, colors: colors, to: plate), notes)
     }
 
     /// Reads one file, away from the window.
@@ -843,7 +858,16 @@ public final class ToolRunner {
     }
 
     private func saveModels(_ a: Arguments) async throws -> String {
-        guard !workspace.scene.models.isEmpty else { throw Refusal("The bed is empty. Add a model first.") }
+        let full = workspace.plates.filter { !$0.scene.models.isEmpty }, isProject = try a.yesNo("project") ?? false
+        guard !full.isEmpty else { throw Refusal("The bed is empty. Add a model first.") }
+        if isProject || full.count > 1 && !a.has("plate") {
+            if isProject && a.has("plate") { throw Refusal("A project always has every plate. Leave plate out.") }
+            let now = workspace.snapshot, n = workspace.plates.count
+            let (file, there) = try await place(a, name: Export.projectName(full.flatMap(\.scene.models)), kind: "3mf")
+            if isProject { try await Export.save(project: now, to: file, replace: there) } else { try await Export.save(models: now, to: file, replace: there) }
+            return "Saved \(tilde(file.path)) with \(isProject ? "\(n == 1 ? "the plate" : "all \(n) plates") and their settings. manage_plates opens it again with open_project." : "\(full.count) plates. The other slicer keeps its own printer, filaments, colors and settings.")"
+        }
+        guard !workspace.scene.models.isEmpty else { throw Refusal("This plate is empty. Add a model first.") }
         let models = workspace.scene.models
         let (file, there) = try await place(a, name: Export.projectName(models), kind: "3mf")
         try await Export.save(models, to: file, replace: there)

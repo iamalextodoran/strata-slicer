@@ -47,7 +47,7 @@ public enum Export {
         return (models.count > 1 ? "\(first) + \(models.count - 1)" : first) + ".3mf"
     }
 
-    private static func write(to file: URL, replace: Bool, _ content: (FileHandle) throws -> Void) throws {
+    static func write(to file: URL, replace: Bool, _ content: (FileHandle) throws -> Void) throws {
         let m = FileManager.default, folder = file.deletingLastPathComponent()
         var isFolder: ObjCBool = false
         guard m.fileExists(atPath: folder.path, isDirectory: &isFolder), isFolder.boolValue else { throw Refusal("There's no folder \(folder.path).") }

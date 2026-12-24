@@ -9,6 +9,8 @@ public enum ModelFile {
         public var name: String, mesh: Mesh
         /// The head it prints with, from 0, and its painted triangles, like a `Model`'s.
         public var head = 0, paint: [UInt8]?
+        /// The plate it was on, from 0, and where its middle was on that bed, in files with several.
+        var plate = 0, spot: SIMD2<Double>?
         public init(name: String, mesh: Mesh, head: Int = 0, paint: [UInt8]? = nil) { self.name = name; self.mesh = mesh; self.head = head; self.paint = paint }
 
         /// The heads it needs, from 0.
@@ -31,6 +33,10 @@ public enum ModelFile {
         public var colors: [Int: String] = [:]
         /// What couldn't stay as it was in the file.
         public var notes: [String] = []
+        /// The names of the plates, if the models are on more than one, and how big that bed was.
+        var plates: [String] = [], bed = SIMD2<Double>.zero
+        /// Everything else, if Strata saved it.
+        public internal(set) var project: Project?
         public init(file: String, models: [Content], colors: [Int: String] = [:], notes: [String] = []) { self.file = file; self.models = models; self.colors = colors; self.notes = notes }
         var heads: Set<Int> { models.reduce(into: []) { $0.formUnion($1.heads) } }
     }

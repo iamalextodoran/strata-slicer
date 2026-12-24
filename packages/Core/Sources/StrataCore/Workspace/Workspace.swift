@@ -89,17 +89,64 @@ public final class Workspace {
                 ids.append(m.id)
                 scene.models.append(m)
             }
-            if !colors.isEmpty {
-                let had = Self.heads(scene, printer)
-                var all = had
-                for (i, c) in colors where all.indices.contains(i) && Head.isColor(c) { all[i].color = c.uppercased() }
-                if all != had { scene.heads = all }
-            }
+            scene.heads = Self.colored(scene, printer, colors) ?? scene.heads
             // keeps what's already there where it is
             Arrange.place(Set(ids), in: &scene, around: scene.models.map(\.id).filter { !ids.contains($0) }, width: printer.width, depth: printer.depth, gap: gap)
             scene.selection = Set(ids)
         }
         return ids
+    }
+
+    /// Puts opened files on the bed, as one undo step. A file with several plates keeps them: the first goes on this plate if it's empty, the others on new ones.
+    @discardableResult
+    func add(_ files: [ModelFile.Opened], colors: [Int: String], to plate: Int) throws -> [Int] {
+        let loose = files.filter { $0.plates.isEmpty }.flatMap(\.models)
+        var sheets: [(name: String, models: [ModelFile.Content], bed: SIMD2<Double>)] = []
+        for f in files where !f.plates.isEmpty { for i in f.plates.indices { let m = f.models.filter { $0.plate == i }; if !m.isEmpty { sheets.append((f.plates[i], m, f.bed)) } } }
+        guard !sheets.isEmpty else { return try add(loose, colors: colors, to: plate) }
+        let isFree = loose.isEmpty && self.plate(plate)?.scene.models.isEmpty != false, new = sheets.count - (isFree ? 1 : 0), p = printer
+        guard table.plates.count + new <= Self.mostPlates else { throw Refusal("That makes \(table.plates.count + new) plates. \(Self.mostPlates) at most.") }
+        guard (sheets.map(\.models.count).max() ?? 0) <= Self.mostModels, (self.plate(plate)?.scene.models.count ?? 0) + loose.count <= Self.mostModels else { throw Refusal("A plate can hold \(Self.mostModels) models at most.") }
+        var ids: [Int] = []
+        func put(_ new: [ModelFile.Content], in scene: inout Scene, bed: SIMD2<Double>) {
+            let old = scene.models.map(\.id), first = scene.models.count
+            for item in new.map({ $0.fitted(heads: p.heads) }) {
+                var m = Model(id: nextID, name: item.name, mesh: item.mesh)
+                m.head = item.head; m.paint = item.paint
+                nextID += 1; ids.append(m.id)
+                scene.models.append(m)
+            }
+            scene.heads = Self.colored(scene, p, colors) ?? scene.heads
+            // where they stood in the file, if that works on this bed
+            if old.isEmpty, bed.min() > 0, new.allSatisfy({ $0.spot != nil }) {
+                var moved = scene
+                for (i, item) in new.enumerated() {
+                    let c = moved.models[first + i].bounds.center, to = item.spot! + (SIMD2(p.width, p.depth) - bed) / 2
+                    moved.models[first + i].move(by: SIMD3(to.x - c.x, to.y - c.y, 0))
+                }
+                if moved.models.allSatisfy({ $0.bounds.min.x >= -0.005 && $0.bounds.min.y >= -0.005 && $0.bounds.max.x <= p.width + 0.005 && $0.bounds.max.y <= p.depth + 0.005 }) { scene = moved; return }
+            }
+            Arrange.place(Set(scene.models.map(\.id)).subtracting(old), in: &scene, around: old, width: p.width, depth: p.depth, gap: gap)
+        }
+        let count = sheets.reduce(loose.count) { $0 + $1.models.count }
+        stepAll("Add \(count) Models") { t in
+            let at = t.plates.firstIndex { $0.id == plate } ?? t.open
+            if !loose.isEmpty { put(loose, in: &t.plates[at].scene, bed: .zero) }
+            for (n, s) in sheets.enumerated() {
+                var i = at
+                if n > 0 || !isFree { i = t.plates.count; t.plates.append(empty(like: t.plates[at].scene)) }
+                if !s.name.isEmpty { t.plates[i].name = s.name }
+                put(s.models, in: &t.plates[i].scene, bed: s.bed)
+            }
+        }
+        return ids
+    }
+    /// The heads with these colors, by head from 0. nil if nothing changes.
+    nonisolated static func colored(_ scene: Scene, _ printer: Printer, _ colors: [Int: String]) -> [Head]? {
+        let had = heads(scene, printer)
+        var all = had
+        for (i, c) in colors where all.indices.contains(i) && Head.isColor(c) { all[i].color = c.uppercased() }
+        return all == had ? nil : all
     }
 
     public func select(_ ids: Set<Int>) {
