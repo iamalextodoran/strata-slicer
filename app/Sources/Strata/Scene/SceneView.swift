@@ -80,6 +80,15 @@ final class SceneView: NSView, CALayerDelegate {
         let l = displayLink(target: self, selector: #selector(tick))
         l.add(to: .main, forMode: .common)
         link = l
+        #if CHECKS
+        // macOS stops the display link while the screen is locked or off. The checks go on with a clock of their own.
+        Task { [weak self, weak l] in
+            while let l, let self, self.link === l {
+                if window?.occlusionState.contains(.visible) == false, !l.isPaused { tick() }
+                try? await Task.sleep(for: .milliseconds(16))
+            }
+        }
+        #endif
         resize()
         window?.makeFirstResponder(self)
     }

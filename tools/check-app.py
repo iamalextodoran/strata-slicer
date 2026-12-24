@@ -372,7 +372,7 @@ try:
     a('release 200 700'); check('an open one again', a('pointer') == 'open hand'); a('space up'); check('and the arrow when Space is let go', a('pointer') == 'arrow' and a.camera == before)
     a('menu 0', 'wait 400', 'click 200 700'); check('a click on nothing lets go', 'on the bed, selected' not in a.state, a.state)
     a('click 640 340'); check('a click picks', 'on the bed, selected' in a.state, a.state)
-    a('click 34 338'); check('tool buttons', 'tool move' in a.state, a.state); a.picture('move')
+    a('click 34 316'); check('tool buttons', 'tool move' in a.state, a.state); a.picture('move')
     a('key esc'); check('Esc closes the tool', 'tool none' in a.state, a.state)
     a('key r', 'drag 728 436 700 380'); check('the rotate handle', 'turned' in a.state, a.state); a('menu z')
     a('key s', 'click 1110 242', 'type 50', 'key return'); check('typing a size', '50 × 50 × 35' in a.state, a.state); a.picture('scale')
