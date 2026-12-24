@@ -5,7 +5,9 @@ import UniformTypeIdentifiers
 
 enum FileKinds {
     static let types = ModelFile.kinds.compactMap { UTType(filenameExtension: $0) }
-    static func accepts(_ u: URL) -> Bool { ModelFile.kinds.contains(u.pathExtension.lowercased()) }
+    /// What Open takes: models, and also G-code to look at and profiles.
+    static let openable = types + (ReadGCode.kinds + [ProfileFile.ending]).compactMap { UTType(filenameExtension: $0) }
+    static func accepts(_ u: URL) -> Bool { let k = u.pathExtension.lowercased(); return ModelFile.kinds.contains(k) || ReadGCode.kinds.contains(k) || k == ProfileFile.ending }
 }
 
 enum PNG {

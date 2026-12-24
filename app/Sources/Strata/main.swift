@@ -149,6 +149,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                       item("Check and Export…", "e", can: { [unowned self] in model.sliceIsCurrent && !model.slicing.isRunning }) { [unowned self] in model.showExport() },
                       item("Export for Another Slicer…", can: any) { [unowned self] in model.chooseProjectExport() },
                       item("Save to SD Card", "E", [.command, .shift], can: { [unowned self] in model.sliceIsCurrent && !model.slicing.isRunning && !model.savingToCard && !model.cards.isEmpty }, name: { [unowned self] in model.cards.first.map { "Save to \($0.name)" } ?? "Save to SD Card" }) { [unowned self] in if let c = model.cards.first { model.save(to: c) } },
+                      submenu("Profile", [item("Import…") { [unowned self] in model.chooseProfileImport() }, item("Export…") { [unowned self] in model.chooseProfileExport() }]),
                       item("Connect a Printer…") { [unowned self] in model.editServer(nil) }, line(), plain("Close Window", #selector(NSWindow.performClose(_:)), "w")])
         menu("Edit", [
             // while a number is being typed, undo is about the typing
@@ -163,6 +164,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             for v in variants { actions.append(item(v.title, key, can: k == .arrange ? some : picked) { [unowned self] in if typing() == nil || key.isEmpty { model.performOnSelection(v.action) } }) }
         }
         actions += [line(),
+            submenu("Add Shape", BasicShape.allCases.map { s in item(s.title) { [unowned self] in model.add(s) } }),
             item("Merge", "g", can: { [unowned self] in model.mode == .prepare && model.workspace.scene.selection.count > 1 }) { [unowned self] in model.mergeSelection() },
             item("Split into Parts", "G", [.command, .shift], can: picked) { [unowned self] in model.splitSelection() },
             item("Replace with File…", can: { [unowned self] in model.mode == .prepare && model.workspace.selected.count == 1 }) { [unowned self] in model.chooseReplacement() },

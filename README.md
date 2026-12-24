@@ -39,7 +39,7 @@ quit, or right away with **Restart to update**. Never during a slice. **Strata S
 1. The first time, Strata asks which printer you have: pick it, or type in the size of one that isn't listed. The rest of the
    welcome (filaments, a short tour, connecting an AI) can be skipped, and **Help > Welcome to Strata** brings it back. Change
    the printer later in **Print > Printer…**, or **Duplicate** it as a new one.
-2. Drop an STL, 3MF or OBJ on the window.
+2. Drop an STL, 3MF, OBJ or STEP file on the window.
 3. **Suggest** (⌘K) shows three ways to print it for a goal (balanced, strong, looks or fast), with real times and grams. **Use this** sets
    everything in one step, and ⌘Z takes it back.
 4. **Slice** (⌘R), look through the layers, then **Save to** your SD card (⇧⌘E) and **Eject**. Without a card or USB

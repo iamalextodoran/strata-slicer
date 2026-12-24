@@ -8,7 +8,7 @@ struct SliceCard: View {
     let model: AppModel
     var body: some View {
         let s = model.slicing, empty = model.workspace.scene.models.isEmpty, current = model.sliceIsCurrent
-        Card {
+        if let g = model.viewing { FileCard(model: model, g: g) } else { Card {
             VStack(alignment: .leading, spacing: 10) {
                 if let p = s.progress {
                     HStack { Text(p.stage == .preparing ? "Preparing" : p.stage == .slicing ? "Slicing" : "Writing G-code").font(.system(size: 13, weight: .semibold)); Spacer(); Text("\(Int(p.fraction * 100)) %").monospacedDigit().foregroundStyle(Color.muted) }
@@ -32,7 +32,7 @@ struct SliceCard: View {
                 if model.workspace.plates.count(where: { !$0.scene.models.isEmpty }) > 1 { AllPlatesPart(model: model) }
             }
             .padding(12)
-        }
+        } }
     }
     struct Numbers: View {
         let r: Sliced, prices: Prices
@@ -62,6 +62,33 @@ struct SliceCard: View {
             HStack(spacing: 8) { IconView(i, size: 14).foregroundStyle(Color.muted); Text(title).foregroundStyle(Color.muted); Spacer(); Text(value).fontWeight(big ? .semibold : .medium).monospacedDigit() }.font(.system(size: big ? 13 : 12))
         }
     }
+}
+
+/// A G-code file that's only looked at.
+struct FileCard: View {
+    let model: AppModel, g: ReadGCode
+    var body: some View {
+        Card {
+            VStack(alignment: .leading, spacing: 7) {
+                HStack(spacing: 8) { IconView(.eye, size: 14).foregroundStyle(Color.accent); Text(g.name).font(.system(size: 13, weight: .semibold)).lineLimit(1).truncationMode(.middle) }.help(g.name)
+                Text(g.maker.map { "Made with \($0). Your bed hasn't changed." } ?? "Only to look at. Your bed hasn't changed.").font(.system(size: 11)).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
+                row("Time", (g.timeIsCounted ? "about " : "") + duration(g.time)).help(g.timeIsCounted ? "Counted from its moves. The printer takes longer." : "As the file says")
+                row("Filament", "\(short(g.filament / 1000, digits: 2)) m")
+                row("Layers", "\(g.layers.count)")
+                row("Size", "\(short(g.bounds.size.x, digits: 0)) × \(short(g.bounds.size.y, digits: 0)) × \(short(g.bounds.max.z, digits: 1)) mm")
+                if g.heads.count > 1 { row("Heads", g.heads.sorted().map { "\($0 + 1)" }.joined(separator: ", ")) }
+                if let r = model.viewingReport, let first = (r.dangers + r.warnings).first {
+                    HStack(alignment: .top, spacing: 7) {
+                        IconView(.warning, size: 13).foregroundStyle(r.dangers.isEmpty ? Color.accentText : .danger)
+                        Text("On your \(model.workspace.printer.name): \(first)").font(.system(size: 11)).lineLimit(5).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                StrataButton("Close", icon: .close, height: 32) { model.closeGCode() }.wide().padding(.top, 3)
+            }
+            .padding(12)
+        }
+    }
+    private func row(_ title: String, _ value: String) -> some View { HStack { Text(title).foregroundStyle(Color.muted); Spacer(); Text(value).fontWeight(.medium).monospacedDigit() }.font(.system(size: 12)) }
 }
 
 extension StrataButton {
@@ -116,7 +143,7 @@ struct Legend: View {
                 VStack(alignment: .leading, spacing: 0) {
                     let open = model.preferences.colorsOpen
                     HStack(spacing: 6) {
-                        let several = (model.slicing.last?.filaments.count ?? 0) > 1
+                        let several = (model.shownSlice?.filaments.count ?? 0) > 1
                         Dropdown(label: "Colors", height: 26, items: { PathColor.allCases.filter { $0 != .filament || several }.enumerated().map { i, c in .init(id: i, title: c.title, icon: nil, picked: c == model.pathColor) { model.pathColor = c } } }) { Text(model.pathColor.title).fontWeight(.medium) }
                         StrataButton(icon: .right, kind: .ghost, height: 26, on: open, help: open ? "Fold the colors away" : "What the colors mean") { withAnimation(.snappy) { model.preferences.colorsOpen.toggle() } }
                             .rotationEffect(.degrees(open ? 90 : 0))
@@ -137,7 +164,7 @@ struct Legend: View {
                             .padding(.horizontal, 8).padding(.bottom, 7)
                         } else if model.pathColor == .filament {
                             HStack(spacing: 4) {
-                                ForEach(model.slicing.last?.filaments ?? [], id: \.head) { f in
+                                ForEach(model.shownSlice?.filaments ?? [], id: \.head) { f in
                                     RoundedRectangle(cornerRadius: 2.5).fill(Color(filament: f.material.color, head: f.head)).frame(width: 10, height: 10).padding(2).help("Head \(f.head + 1): \(f.material.name)")
                                 }
                             }
@@ -155,7 +182,7 @@ struct Legend: View {
                             Kind(color: Color(hex: Feature.travel.color.hex), title: "Travel", value: "", on: model.showsTravel) { model.showsTravel.toggle() }.help("Moves without printing")
                         }
                         .padding(4)
-                    } else if model.pathColor == .filament, let s = model.slicing.last {
+                    } else if model.pathColor == .filament, let s = model.shownSlice {
                         VStack(spacing: 0) {
                             ForEach(s.filaments, id: \.head) { f in
                                 Kind(color: Color(filament: f.material.color, head: f.head), title: "Head \(f.head + 1) · \(f.material.name)", value: "\(short(f.grams, digits: 1)) g", on: true) {}
@@ -229,7 +256,7 @@ struct LayerBar: View {
                             Capsule().fill(Color.accent).frame(width: 4, height: max(4, y(lo) - y(hi))).offset(y: y(hi))
                             // pauses and filament changes, at the layer they come before
                             ForEach(model.workspace.scene.pauses, id: \.z) { p in
-                                if let l = model.slicing.last.flatMap({ Workspace.layer(of: p, in: $0.layers) }) {
+                                if let l = model.shownSlice.flatMap({ Workspace.layer(of: p, in: $0.layers) }) {
                                     Capsule().fill(p.kind == .pause ? Color.accent : Color.good).frame(width: 18, height: 3).offset(y: y(l - 1) - 1.5)
                                         .help("\(p.kind == .pause ? "Pause" : "Filament change") before layer \(l)")
                                 }
@@ -253,9 +280,9 @@ struct LayerBar: View {
                     StrataButton(icon: .layer, kind: .ghost, height: 26, on: single, help: single ? "Show all layers below" : "Only this layer") { model.layers = single ? 0...hi : hi...hi }
                     let here = model.pause(before: hi + 1)
                     StrataButton(icon: .pause, kind: .ghost, height: 26, on: here?.kind == .pause, help: here?.kind == .pause ? "Take away the pause before layer \(hi + 1)" : "Pause before layer \(hi + 1), to drop something in") { model.pause(.pause) }
-                        .disabled(hi == 0 || !model.sliceIsCurrent || here?.kind == .filament)
+                        .disabled(hi == 0 || model.viewing != nil || !model.sliceIsCurrent || here?.kind == .filament)
                     StrataButton(icon: .filament, kind: .ghost, height: 26, on: here?.kind == .filament, help: here?.kind == .filament ? "Take away the filament change before layer \(hi + 1)" : "Change filament before layer \(hi + 1)") { model.pause(.filament) }
-                        .disabled(hi == 0 || !model.sliceIsCurrent || here?.kind == .pause)
+                        .disabled(hi == 0 || model.viewing != nil || !model.sliceIsCurrent || here?.kind == .pause)
                 }
                 .padding(.vertical, 8).padding(.horizontal, 4)
             }

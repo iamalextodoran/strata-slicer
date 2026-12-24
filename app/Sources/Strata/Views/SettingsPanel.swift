@@ -159,6 +159,8 @@ struct ProfileBar: View {
         let now = model.now, l = model.workspace.library
         var items = now.profiles.enumerated().map { i, n in DropdownList.Item(id: i, title: n, detail: (try? l.profile(n))?.note ?? "Your own", icon: nil, picked: n == now.profile.name) { model.attempt { try model.workspace.use(profile: n) } } }
         items.append(.init(id: 1000, title: "Save as…", icon: .add, line: true) { model.dialog = .saveProfile })
+        items.append(.init(id: 1002, title: "Import…", icon: .open) { model.chooseProfileImport() })
+        items.append(.init(id: 1003, title: "Export…", icon: .export) { model.chooseProfileExport() })
         if now.origin != .builtIn { items.append(.init(id: 1001, title: now.origin == .own ? "Delete \(now.profile.name)" : "Restore the original", icon: now.origin == .own ? .trash : .reset, danger: now.origin == .own) { model.deleteProfile() }) }
         return items
     }

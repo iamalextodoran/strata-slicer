@@ -3,7 +3,7 @@ import Foundation
 
 /// Opens any kind of model file.
 public enum ModelFile {
-    public static let kinds = ["stl", "obj", "3mf"]
+    public static let kinds = ["stl", "obj", "3mf", "step", "stp"]
 
     public struct Content: Sendable {
         public var name: String, mesh: Mesh
@@ -48,7 +48,7 @@ public enum ModelFile {
     /// One or more models. Slow for big files, so don't call it where the window is drawn.
     public static func open(_ url: URL) throws -> Opened {
         let file = url.lastPathComponent, kind = url.pathExtension.lowercased()
-        guard kinds.contains(kind) else { throw Refusal("\(file) isn't a model Strata can open. It opens STL, 3MF and OBJ files.") }
+        guard kinds.contains(kind) else { throw Refusal("\(file) isn't a model Strata can open. It opens STL, 3MF, OBJ and STEP files.") }
         var isFolder: ObjCBool = false
         guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isFolder), !isFolder.boolValue else { throw Refusal("There's no file \(url.path).") }
         let name = safe((file as NSString).deletingPathExtension)
@@ -57,6 +57,7 @@ public enum ModelFile {
         var opened = switch kind {
         case "stl": Opened(file: file, models: [Content(name: name, mesh: try STL.read(data, name: file))])
         case "obj": Opened(file: file, models: [Content(name: name, mesh: try OBJ.read(data, name: file))])
+        case "step", "stp": Opened(file: file, models: try STEP.read(url, name: file, title: name))
         default: try ThreeMF.open(data, name: file)
         }
         for i in opened.models.indices { opened.models[i].name = opened.models[i].name.isEmpty ? name : safe(opened.models[i].name) }

@@ -12,7 +12,7 @@ enum Shortcuts {
     static func columns(heads: Int) -> [[Section]] {
         [[
             Section(title: "Print", icon: .slice, lines: [
-                l("Open files", "⌘O"), l("Suggest setups", "⌘K"), l("Slice", "⌘R"), l("Slice all plates", "⇧⌘R"), l("Check and export", "⌘E"), l("Save to SD card", "⇧⌘E"),
+                l("Open files", "⌘O"), l("New project", "⌘N"), l("Save the project", "⌘S"), l("Save it as another", "⇧⌘S"), l("Suggest setups", "⌘K"), l("Slice", "⌘R"), l("Slice all plates", "⇧⌘R"), l("Check and export", "⌘E"), l("Save to SD card", "⇧⌘E"),
             ]),
             Section(title: "Tools", icon: .move, lines: Tool.allCases.map { Line(what: $0.title, keys: [$0.key]) }),
             Section(title: "Print settings", icon: .sidebar, lines: [

@@ -1,5 +1,6 @@
 // strata-engine: Orca's slicing engine behind Strata's protocol (packages/EngineKit/PROTOCOL.md).
 // This folder is the only place in Strata that knows Orca.
+#include "cad.hpp"
 #include "settings.hpp"
 #include "slicer.hpp"
 #include "libslic3r/Utils.hpp"
@@ -37,7 +38,7 @@ static std::filesystem::path resources() {
     return std::filesystem::canonical(path).parent_path() / "strata-engine-resources";
 }
 
-int main() {
+int main(int argc, char **argv) {
     // Orca prints to stdout here and there. Only our messages may go there.
     s_output = dup(STDOUT_FILENO);
     dup2(STDERR_FILENO, STDOUT_FILENO);
@@ -45,6 +46,8 @@ int main() {
     Slic3r::set_logging_level(1);
     Slic3r::set_resources_dir(resources().string());
     Slic3r::set_temporary_dir(std::filesystem::temp_directory_path().string());
+
+    if (argc == 4 && std::string(argv[1]) == "read-cad") return read_cad(argv[2], argv[3]);
 
     Slicer slicer;
     std::mutex mutex;

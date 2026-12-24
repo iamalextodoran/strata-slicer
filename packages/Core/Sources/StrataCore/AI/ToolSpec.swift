@@ -75,8 +75,10 @@ public struct ToolSpec: Sendable {
             Input("layer", .whole, "With sliced: shows the print up to this layer, so you can look inside. 1 is the first."),
             Input("color_by", .choice(PathColor.allCases.map(\.rawValue)), "With sliced: what the colors mean. Standard: type, like walls, infill and supports."),
         ], readOnly: true),
-        ToolSpec(name: "add_models", title: "Open model files", summary: "Opens STL, 3MF or OBJ files from this Mac and puts them on free spots on the bed. The new models are selected. A 3MF saved by another slicer keeps the head of each part and its filament colors; Strata asks the user before replacing colors they set.", inputs: [
-            Input("files", .texts, required: true, "Full paths, like /Users/me/Downloads/bracket.stl or ~/Downloads/bracket.stl."),
+        ToolSpec(name: "add_models", title: "Open model files", summary: "Opens STL, 3MF, OBJ or STEP files from this Mac and puts them on free spots on the bed, or adds a simple shape. The new models are selected. A 3MF saved by another slicer keeps the head of each part and its filament colors; Strata asks the user before replacing colors they set.", inputs: [
+            Input("files", .texts, "Full paths, like /Users/me/Downloads/bracket.stl or ~/Downloads/bracket.stl."),
+            Input("shape", .choice(BasicShape.allCases.map(\.rawValue)), "Instead of files: a simple shape. A wedge is low in front and high at the back."),
+            Input("x_mm", .number, "The shape's width. Standard: 20."), Input("y_mm", .number, "Its depth. Standard: 20."), Input("z_mm", .number, "Its height. Standard: 20."),
         ], readOnly: false),
         ToolSpec(name: "edit_models", title: "Move, turn, resize or remove models", summary: """
             Changes models on the bed, as one step the user can undo. Models always turn and resize in place. The actions, and what each one needs:
@@ -98,8 +100,8 @@ public struct ToolSpec: Sendable {
             model_settings: changes for these models only, like more walls on the part that takes load. name= goes back to the print's value, [] resets all
             set_head: head, the one they print with. What's painted stays painted
             paint: head, and where on one model: from_mm and to_mm, point, facing, or all. Only one of these. The shape stays the same. Inside, a painted top is that color for as many layers as topLayers, an underside for bottomLayers, a bit narrower each layer, even past the end of a height range; deeper is the model's own head. A height range colors walls and infill right through. Painting with the model's own head takes painting away
-            paint also places the seam and supports, with what and mark instead of head. A seam goes on every layer, so paint an edge or side from bottom to top, like facing back. Supports marked here grow even with supports off, marked avoid never
-            clear_paint: what, if not the color. All of it prints with the model's head again
+            paint can also place the seam or supports: what and mark instead of head. Paint a seam from bottom to top, like facing back
+            clear_paint: what, if not the color
             """, inputs: [
             Input("action", .choice(Action.Kind.allCases.map(\.rawValue) + ["select", "merge", "split", "cut", "replace", "simplify", "block_supports", "enforce_supports", "model_settings", "set_head", "paint", "clear_paint"]), required: true, "What to do."),
             models,
@@ -116,7 +118,7 @@ public struct ToolSpec: Sendable {
             Input("gap_mm", .number, "For cut: space around each connector in its hole. Standard: 0.15."),
             Input("keep", .choice(Cut.Keep.allCases.map(\.rawValue)), "For cut: which side to keep. below is towards 0. Standard: both."),
             Input("cut_side_down", .yesNo, "For cut: turn the pieces to stand on the cut. A piece with pegs stays as it is. Standard: false."),
-            Input("file", .text, "For replace: full path of the new STL, 3MF or OBJ file."),
+            Input("file", .text, "For replace: full path of the new STL, 3MF, OBJ or STEP file."),
             Input("triangles", .whole, "For simplify: how many to keep."),
             Input("boxes", .boxes, "For block_supports and enforce_supports: every box of that kind on the model, replacing the ones it has. x and y are the middle of a box, z its bottom, all on the bed like positions in get_workspace; width, depth and height in mm. A box must reach into the part that hangs. Blockers only count while supports are on."),
             Input("head", .whole, "For set_head and paint: the head, from 1. get_workspace lists them."),
@@ -126,7 +128,7 @@ public struct ToolSpec: Sendable {
             Input("facing", .choice(Facing.allCases.map(\.rawValue)), "For paint: every side that faces this way."),
             Input("all", .yesNo, "For paint: true for the whole model. With color, it then prints with that head, and other painting is gone."),
             Input("what", .choice(["color", "seam", "supports"]), "For paint and clear_paint. Standard: color."),
-            Input("mark", .choice(["here", "avoid", "clear"]), "For paint with seam or supports. clear takes the painting away there."),
+            Input("mark", .choice(["here", "avoid", "clear"]), "For paint with seam or supports. Supports marked here grow even with supports off. clear takes the painting away there."),
             Input("changes", .texts, "For model_settings: a list of name=value, like [\"walls=5\", \"infill=40\"]. Names from find_settings. These can't differ per model: \(Setting.all.filter { !$0.perModel }.map(\.id).joined(separator: ", "))."),
         ], readOnly: false),
         ToolSpec(name: "manage_plates", title: "Work with several plates", summary: """
@@ -222,9 +224,12 @@ public struct ToolSpec: Sendable {
             save_new: keeps the settings as they are now as a new profile called name
             save: puts them in the current profile. Strata asks the user first
             delete: deletes the one called name, or puts a built-in one back to how it was. Strata asks the user first
+            export: writes the one called name to a file, with its printer and filament, for another Mac
+            import: adds the one in file. Nothing the user has is changed
             """, inputs: [
-            Input("action", .choice(["list", "use", "save_new", "save", "delete"]), required: true, "What to do."),
+            Input("action", .choice(["list", "use", "save_new", "save", "delete", "export", "import"]), required: true, "What to do."),
             Input("name", .text, "The profile's name."),
+            Input("file", .text, "For export and import: the full path. export leaves it in Downloads without one."),
         ], readOnly: false),
         ToolSpec(name: "manage_printers", title: "Switch or change printers", summary: """
             The actions:

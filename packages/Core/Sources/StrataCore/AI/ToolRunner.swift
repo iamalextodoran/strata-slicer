@@ -227,6 +227,12 @@ public final class ToolRunner {
 
     private func add(_ a: Arguments) async throws -> String {
         let paths = try a.texts("files") ?? []
+        if let shape = try a.choice("shape").flatMap(BasicShape.init(rawValue:)) {
+            guard paths.isEmpty else { throw Refusal("Give files or a shape, not both.") }
+            let id = try workspace.add(shape, size: SIMD3(try a.number("x_mm") ?? 20, try a.number("y_mm") ?? 20, try a.number("z_mm") ?? 20))
+            return "Added a \(shape.rawValue).\n" + lines([id])
+        }
+        if a.has("x_mm") || a.has("y_mm") || a.has("z_mm") { throw Refusal("x_mm, y_mm and z_mm are for a shape. Files keep their size; edit_models changes it.") }
         guard !paths.isEmpty, paths.count <= 50 else { throw Refusal("Give between 1 and 50 files.") }
         let files = try paths.map { p -> URL in
             let full = (p as NSString).expandingTildeInPath
@@ -727,7 +733,18 @@ public final class ToolRunner {
     private func profiles(_ a: Arguments) async throws -> String {
         let w = workspace, name = try a.text("name")
         func need() throws -> String { guard let name else { throw Refusal("Say the profile's name. There is: \(w.library.profiles.map(\.name).joined(separator: ", ")).") }; return name }
-        switch try a.choice("action")! {
+        let action = try a.choice("action")!
+        if a.has("file"), !["export", "import"].contains(action) { throw Refusal("file is for export and import.") }
+        switch action {
+        case "export":
+            let p = try w.library.profile(name ?? w.profile.name)
+            let (file, there) = try await place(a, name: p.name + "." + ProfileFile.ending, kind: ProfileFile.ending)
+            try Export.write(to: file, replace: there) { try $0.write(contentsOf: ProfileFile(p, w.library).data()) }
+            return "Saved \(p.name) as \(file.path)." + (p.name == w.profile.name && w.profileIsChanged ? " The unsaved changes aren't in it." : "")
+        case "import":
+            guard let path = try a.text("file") else { throw Refusal("import needs file, a full path.") }
+            let r = try w.add(ProfileFile.open(try self.file(path)))
+            return "Added the profile \(r.profile)." + (r.printer.map { " Its printer \($0) is new here, so the user should check its G-code before printing." } ?? "") + (r.material.map { " Its filament \($0) is new here." } ?? "") + " Switch to it with use."
         case "use":
             try w.use(profile: try need())
             return "Now using \(w.profile.name)." + "\n" + sliceState()

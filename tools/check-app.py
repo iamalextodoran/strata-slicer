@@ -282,10 +282,69 @@ def projects():
     a = App(theme='dark'); a('size 1040 640', f'project open {f}', 'wait 300'); a.picture('project-small'); a.quit()
 
 
+def step_box(path, x, y, z):
+    """A box as a CAD program saves it."""
+    l = []
+    def add(t): l.append(f'#{len(l) + 1}={t};'); return f'#{len(l)}'
+    def pt(p): return '(' + ','.join(f'{float(v)}' for v in p) + ')'
+    def way(p): return add(f"DIRECTION('',{pt(p)})")
+    mm = add('(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.))'); rad = add('(NAMED_UNIT(*)PLANE_ANGLE_UNIT()SI_UNIT($,.RADIAN.))'); sr = add('(NAMED_UNIT(*)SI_UNIT($,.STERADIAN.)SOLID_ANGLE_UNIT())')
+    ctx = add(f"(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNIT_ASSIGNED_CONTEXT(({mm},{rad},{sr}))REPRESENTATION_CONTEXT('',''))"); app = add("APPLICATION_CONTEXT('design')")
+    c = [(i & 1 and x, i & 2 and y, i & 4 and z) for i in range(8)]; p = [add(f"CARTESIAN_POINT('',{pt(q)})") for q in c]; v = [add(f"VERTEX_POINT('',{q})") for q in p]; edges = {}
+    def edge(a, b):
+        k = (min(a, b), max(a, b))
+        if k not in edges:
+            d = [c[k[1]][i] - c[k[0]][i] for i in range(3)]; n = sum(q * q for q in d) ** 0.5; w = way([q / n for q in d]); u = add(f"VECTOR('',{w},1.)"); line = add(f"LINE('',{p[k[0]]},{u})")
+            edges[k] = add(f"EDGE_CURVE('',{v[k[0]]},{v[k[1]]},{line},.T.)")
+        return add(f"ORIENTED_EDGE('',*,*,{edges[k]},{'.T.' if a < b else '.F.'})")
+    faces = []
+    for q, n in [((0, 2, 3, 1), (0, 0, -1)), ((4, 5, 7, 6), (0, 0, 1)), ((0, 1, 5, 4), (0, -1, 0)), ((2, 6, 7, 3), (0, 1, 0)), ((0, 4, 6, 2), (-1, 0, 0)), ((1, 3, 7, 5), (1, 0, 0))]:
+        e = [edge(q[i], q[(i + 1) % 4]) for i in range(4)]; loop = add(f"EDGE_LOOP('',({','.join(e)}))"); bound = add(f"FACE_BOUND('',{loop},.T.)"); a, b = way(n), way((0, 1, 0) if n[0] else (1, 0, 0))
+        at = add(f"AXIS2_PLACEMENT_3D('',{p[q[0]]},{a},{b})"); plane = add(f"PLANE('',{at})"); faces.append(add(f"ADVANCED_FACE('',({bound}),{plane},.T.)"))
+    shell = add(f"CLOSED_SHELL('',({','.join(faces)}))"); solid = add(f"MANIFOLD_SOLID_BREP('box',{shell})"); a, b = way((0, 0, 1)), way((1, 0, 0)); at = add(f"AXIS2_PLACEMENT_3D('',{p[0]},{a},{b})")
+    shape = add(f"ADVANCED_BREP_SHAPE_REPRESENTATION('',({at},{solid}),{ctx})"); pc = add(f"PRODUCT_CONTEXT('',{app},'mechanical')"); dc = add(f"PRODUCT_DEFINITION_CONTEXT('part definition',{app},'design')")
+    pr = add(f"PRODUCT('box','box','',({pc}))"); fo = add(f"PRODUCT_DEFINITION_FORMATION('','',{pr})"); d = add(f"PRODUCT_DEFINITION('design','',{fo},{dc})"); ds = add(f"PRODUCT_DEFINITION_SHAPE('','',{d})"); add(f'SHAPE_DEFINITION_REPRESENTATION({ds},{shape})')
+    open(path, 'w').write("ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION((''),'2;1');\nFILE_NAME('','',(''),(''),'','','');\nFILE_SCHEMA(('AUTOMOTIVE_DESIGN'));\nENDSEC;\nDATA;\n" + '\n'.join(l) + '\nENDSEC;\nEND-ISO-10303-21;\n')
+
+
+def brushes():
+    """Painting where the seam and supports go, on a printer with one head."""
+    print('Seam and supports')
+    a = App(theme='light', aiControl=True); a('size 1280 820', f'open {model}'); c = AI(a.home)
+    a('key p'); check('P is the brush with one head too', 'tool paint' in a.state, a.state); a.picture('brush-seam')
+    a('drag 760 330 760 400'); s = a.state; check('a drag paints the seam, as one step', 'seam painted: here' in s and 'undo takes back: Paint the Seam' in s, s); a.picture('brush-seam-painted')
+    a('brush supports', 'drag 720 470 800 470'); s = a.state; check('and where supports grow', 'supports painted: here' in s and 'Paint Supports' in s, s)
+    a('brush supports 2', 'drag 700 330 730 330'); s = a.state; check('and where they never do', 'supports painted: here and avoid' in s, s); a.picture('brush-supports')
+    r = a('unnamed'); check('VoiceOver has a name for every control', r.endswith('without a name: none'), r)
+    a('menu z', 'menu z'); s = a.state; check('undo takes back a stroke at a time', 'supports painted' not in s and 'seam painted' in s, s)
+    c.tool('edit_models', action='clear_paint', what='seam'); r, t = c.tool('edit_models', action='paint', what='supports', mark='here', facing='down', degrees=60); check('an AI paints supports', 'Painted the supports on' in t, t)
+    a('key esc', 'menu r'); r = a('sliced'); check('and they print with supports off', 'support' in str(c.tool('slice')).lower() and 'Sliced, up to date' in a.state, r + a.state); a.picture('brush-sliced')
+    c.quit(); a.quit(); a = App(theme='dark'); a('size 1040 640', f'open {model}', 'key p', 'brush supports'); a.picture('brush-small'); a.quit()
+
+
+def files():
+    """STEP files, shapes, profiles as files, and G-code to look at."""
+    print('More files')
+    a = App(theme='light', aiControl=True); a('size 1280 820'); c = AI(a.home); step_box(TMP + '/Plate.step', 50, 30, 8)
+    a(f'open {TMP}/Plate.step'); s = a.state; check('opens a STEP file from CAD', '"Plate": 50 × 30 × 8 mm' in s and 'No problems' in s, s); a.picture('step')
+    open(TMP + '/bad.step', 'w').write('hello'); a(f'open {TMP}/bad.step'); check('and says when it is not one', "bad.step isn't a STEP file" in a.state, a.state); a('key esc')
+    for n in ['cylinder', 'sphere', 'cone', 'tube', 'wedge', 'box']: a(f'shape {n}')
+    s = a.state; check('adds shapes', '"Tube": 20 × 20 × 20 mm' in s and '7 models' in s and 'No problems' in s, s); a.picture('shapes')
+    r, t = c.tool('add_models', shape='cylinder', x_mm=8, y_mm=8, z_mm=40); check('an AI too', 'Added a cylinder' in t and '8 × 8 × 40 mm' in t, t)
+    f = TMP + '/Mine.strataprofile'; a(f'exportprofile {f}'); d = json.load(open(f)) if os.path.exists(f) else {}; check('a profile goes into a file with its printer', d.get('printer', {}).get('name') == 'Ender-3 V2' and 'material' in d, str(d)[:200])
+    d['profile']['name'] = 'From a Friend'; d['profile']['settings']['walls'] = 6; json.dump(d, open(f, 'w')); a(f'open {f}'); check('and comes back from one', 'Profile: From a Friend' in a.state, a.state); a.picture('profile-added')
+    a('menu r'); a('sliced'); g = TMP + '/Look.gcode'; a(f'export {g}'); a('menu n', 'wait 400', f'open {g}', 'wait 800'); r = a('file')
+    check('opens G-code to look at', r.startswith('Look.gcode ') and 'mode preview' in r and 'The bed is empty' in a.state, r + a.state); a.picture('gcode-file')
+    a('key down', 'key down', 'wait 200'); check('its layers are there', re.search(r'layers 1-\d+', a.state), a.state); r = a('unnamed'); check('VoiceOver has a name for every control', r.endswith('without a name: none'), r)
+    r = a('closefile'); check('closing it goes back to the bed', r == 'true prepare', r); a.picture('gcode-closed')
+    open(TMP + '/no.gcode', 'w').write('G28\n'); a(f'open {TMP}/no.gcode'); check('one with no print in it is refused', 'has no printing in it' in a.state, a.state)
+    c.quit(); a.quit()
+
+
 model = TMP + '/mushroom.stl'
 mushroom(model)
 try:
-    if ONLY: {'calibration': calibration, 'shaping': shaping, 'limits': limits, 'guidelines': guidelines, 'plates': plates, 'every_plate': every_plate, 'projects': projects}[ONLY](); print(f'{len(failed)} failed'); sys.exit(bool(failed))
+    if ONLY: {'calibration': calibration, 'shaping': shaping, 'limits': limits, 'guidelines': guidelines, 'plates': plates, 'every_plate': every_plate, 'projects': projects, 'brushes': brushes, 'files': files}[ONLY](); print(f'{len(failed)} failed'); sys.exit(bool(failed))
     calibration()
     shaping()
     limits()
@@ -293,6 +352,8 @@ try:
     plates()
     every_plate()
     projects()
+    brushes()
+    files()
 
     print('By hand')
     a = App(theme='light', showsSettings=False)
@@ -420,7 +481,7 @@ try:
     r = a(f'export {out}'); lines, top, moves = gcode(out)
     check('saves G-code the printer understands', 'Saved' in r and lines[0] == ';FLAVOR:Marlin' and 'thumbnail begin 200x200' in '\n'.join(lines[:20]) and 70 < top <= 80.1 and moves > 100000, f'{r} {lines[:3]} {top} {moves}')
     a('key tab', 'click 34 263'); check('a change makes it outdated', 'mode prepare' in a.state and 'up to date' not in a.state, a.state)
-    a('menu shift+s', 'type Mine', 'key return'); check('saves a profile', 'Profile: Mine' in a.state and 'changed []' in a.state, a.state)
+    a('menu alt+s', 'type Mine', 'key return'); check('saves a profile', 'Profile: Mine' in a.state and 'changed []' in a.state, a.state)
     home = a.home; a.quit()
     a = App(home=home); a('size 1280 820'); check('remembers the profile and the bed after a restart', 'Profile: Mine' in a.state and '1 model:' in a.state, a.state)
     a('menu r', 'wait 60'); r = a('stop'); t = a.state

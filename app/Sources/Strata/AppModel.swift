@@ -98,10 +98,16 @@ final class AppModel: AppSide {
     // MARK: the print
 
     enum Mode { case prepare, preview, monitor }
-    var mode = Mode.prepare { didSet { if mode != oldValue { tool = nil; hoverPart = nil; hoverSide = nil; stopPlaying() } } }
+    var mode = Mode.prepare { didSet { if mode != oldValue { tool = nil; hoverPart = nil; hoverSide = nil; stopPlaying(); if mode != .preview, viewing != nil { closeGCode() } } } }
     /// The settings as they are now. A copy, so that dragging a model doesn't make the settings panel work.
     private(set) var now: PrintNow
     private(set) var sliceIsCurrent = false
+    /// A G-code file that's open to look at, in place of the slice.
+    private(set) var viewing: ReadGCode?
+    /// What could hurt this printer in it.
+    private(set) var viewingReport: GCodeCheck.Report?
+    /// The slice in the preview. nil while it shows a file.
+    var shownSlice: Sliced? { viewing == nil ? slicing.last : nil }
     /// The lines of the last slice.
     private(set) var drawing: PathDrawing?
     /// Which layers are shown, from 0.
@@ -239,10 +245,10 @@ final class AppModel: AppSide {
     /// The heads' filament colors, as the bed shows them.
     var headColors: [RGBA] { workspace.heads.enumerated().map { i, h in RGBA(hex: h.color) ?? RGBA(hex: Head.standard(i).color)! } }
     /// The same, as they were for the last slice.
-    var slicedColors: [RGBA] { (slicing.last?.materials ?? []).enumerated().map { i, m in m.color.flatMap { RGBA(hex: $0) } ?? RGBA(hex: Head.standard(i).color)! } }
+    var slicedColors: [RGBA] { (shownSlice?.materials ?? []).enumerated().map { i, m in m.color.flatMap { RGBA(hex: $0) } ?? RGBA(hex: Head.standard(i).color)! } }
     private func picture(of v: PathView) -> Render.Picture {
-        let p = slicing.last?.setup.printer ?? workspace.printer
-        var r = Render.Picture(bed: SIMD3(p.width, p.depth, p.height), items: (slicing.last?.models ?? []).map { .init(id: $0.id, mesh: $0.mesh, placement: $0.placement) }, look: isDark ? .dark : .light)
+        let p = shownSlice?.setup.printer ?? workspace.printer
+        var r = Render.Picture(bed: SIMD3(p.width, p.depth, p.height), items: (shownSlice?.models ?? []).map { .init(id: $0.id, mesh: $0.mesh, placement: $0.placement) }, look: isDark ? .dark : .light)
         var v = v
         if v.palette.isEmpty { v.palette = slicedColors }
         r.path = v
@@ -267,6 +273,10 @@ final class AppModel: AppSide {
         let moved = drawnPlate != nil && drawnPlate != workspace.plate.id
         drawnPlate = workspace.plate.id
         if moved { leftPlate() }
+        if viewing != nil { viewing = nil; viewingReport = nil; clearDrawing() }
+        showSlice(moved: moved)
+    }
+    private func showSlice(moved: Bool) {
         guard let s = slicing.last else { if drawn != nil { clearDrawing(); if mode == .preview { mode = .prepare } }; return }
         guard s.id != drawn else { return }
         if moved { clearDrawing() }                           // never one plate's lines on another
@@ -274,7 +284,7 @@ final class AppModel: AppSide {
         Task {
             let device = renderer.device
             let d = await Task.detached(priority: .userInitiated) { PathDrawing(s.result.path, layers: s.layers, device: device) }.value
-            guard slicing.last?.id == s.id, let d else { return }
+            guard viewing == nil, slicing.last?.id == s.id, let d else { return }
             let keep = keepLayers
             keepLayers = nil
             stopPlaying()
@@ -289,6 +299,34 @@ final class AppModel: AppSide {
             // a finished slice opens the preview, another plate doesn't
             if slicing.isCurrent, !moved { mode = .preview }
         }
+    }
+    /// Shows a G-code file as it would print. Nothing on the bed changes.
+    func look(at file: URL) {
+        opening += 1
+        let device = renderer.device, printer = workspace.printer
+        Task {
+            defer { opening -= 1 }
+            do {
+                let (g, d, t, r) = try await Task.detached(priority: .userInitiated) {
+                    let g = try ReadGCode.open(file)
+                    guard let d = PathDrawing(g.path, layers: g.layers, device: device) else { throw Refusal("\(g.name) has no printing in it.") }
+                    return (g, d, Timeline(path: g.path, layers: g.layers), try GCodeCheck.scan(file, printer))
+                }.value
+                stopPlaying()
+                viewing = g; viewingReport = r; drawn = nil; drawing = d; points = nil; timeline = t; layers = 0...d.layers.count - 1; hiddenKinds = []
+                if pathColor == .filament { pathColor = .type }
+                sawSeveral = nil
+                mode = .preview
+            } catch { fail(error.localizedDescription) }
+        }
+    }
+    /// Back to what's on the bed.
+    func closeGCode() {
+        guard viewing != nil else { return }
+        viewing = nil; viewingReport = nil
+        clearDrawing()
+        if mode == .preview { mode = .prepare }
+        showSlice(moved: true)
     }
     private func clearDrawing() { stopPlaying(); drawn = nil; drawing = nil; timeline = nil; points = nil }
     /// Another plate is open now, so whatever was about the last one ends.
@@ -529,6 +567,9 @@ final class AppModel: AppSide {
     }
 
     func open(_ files: [URL]) {
+        for f in files where f.pathExtension.lowercased() == ProfileFile.ending { addProfile(from: f) }
+        if let g = files.first(where: { ReadGCode.kinds.contains($0.pathExtension.lowercased()) }) { look(at: g) }
+        let files = files.filter { ModelFile.kinds.contains($0.pathExtension.lowercased()) }
         guard !files.isEmpty else { return }
         opening += 1
         let plate = workspace.plate.id
@@ -621,7 +662,7 @@ final class AppModel: AppSide {
 
     /// A pause or filament change before the top layer shown, sliced again right away.
     func pause(_ kind: Pause.Kind) {
-        guard let s = slicing.last, sliceIsCurrent, let d = drawing else { return }
+        guard let s = shownSlice, sliceIsCurrent, let d = drawing else { return }
         let top = min(layers.upperBound, d.layers.count - 1) + 1
         if let p = pause(before: top) {
             attempt { try workspace.removePause(near: p.z) }
@@ -633,14 +674,14 @@ final class AppModel: AppSide {
     }
     /// The pause that happens before this layer of the last slice (from 1).
     func pause(before layer: Int) -> Pause? {
-        guard let s = slicing.last else { return nil }
+        guard let s = shownSlice else { return nil }
         return workspace.scene.pauses.first { Workspace.layer(of: $0, in: s.layers) == layer }
     }
     func chooseFiles() {
         let p = NSOpenPanel()
         p.allowsMultipleSelection = true
-        p.allowedContentTypes = FileKinds.types
-        p.message = "Pick STL, 3MF or OBJ files, or a project"
+        p.allowedContentTypes = FileKinds.openable
+        p.message = "Pick STL, 3MF, OBJ or STEP files, a project, G-code to look at, or a profile"
         p.begin { [weak self] r in if r == .OK { self?.open(p.urls) } }
     }
 

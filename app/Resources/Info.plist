@@ -11,7 +11,11 @@
 			<array>
 				<string>stl</string>
 				<string>3mf</string>
+				<string>step</string>
+				<string>stp</string>
 				<string>obj</string>
+				<string>gcode</string>
+				<string>strataprofile</string>
 			</array>
 			<key>CFBundleTypeName</key>
 			<string>3D model</string>

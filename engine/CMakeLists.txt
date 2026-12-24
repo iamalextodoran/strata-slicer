@@ -72,7 +72,7 @@ endforeach ()
 add_subdirectory(${ORCA}/src/libslic3r orca/libslic3r EXCLUDE_FROM_ALL)
 
 # The engine Strata runs
-add_executable(strata-engine orca/main.cpp orca/slicer.cpp orca/settings.cpp nanosvg.cpp)
+add_executable(strata-engine orca/main.cpp orca/slicer.cpp orca/settings.cpp orca/cad.cpp nanosvg.cpp)
 target_link_libraries(strata-engine PRIVATE libslic3r boost_libs)
 add_custom_command(TARGET strata-engine POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory ${ORCA}/resources/info $<TARGET_FILE_DIR:strata-engine>/strata-engine-resources/info)

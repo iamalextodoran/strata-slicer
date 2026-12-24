@@ -40,7 +40,7 @@ struct MainView: View {
         // With both side panels open, the bar goes above the view buttons and gets shorter.
         let narrow = g.size.width < 880
         ZStack {
-            if model.workspace.scene.models.isEmpty, model.onboarding == nil { EmptyHint(model: model) }
+            if model.workspace.scene.models.isEmpty, model.onboarding == nil, !preview { EmptyHint(model: model) }
             if model.dropping { DropHint() }
             VStack(spacing: 0) { VStack(spacing: Floating.gap) { PlateStrip(model: model); StatusPills(model: model) }; Spacer() }.padding(.top, Floating.gap).padding(.leading, preview ? Floating.gap : Floating.pastTools).padding(.trailing, Floating.pastSide)
             if !preview { HStack { ToolRail(model: model).tourSpot(.tools); Spacer() }.padding(.leading, Floating.gap) }
@@ -164,6 +164,10 @@ struct ToolRail: View {
 
 struct ObjectsPanel: View {
     let model: AppModel
+    @State private var frame = CGRect.zero
+    private var add: [DropdownList.Item] {
+        [.init(id: 0, title: "Open files…", icon: .open) { model.chooseFiles() }] + BasicShape.allCases.enumerated().map { i, s in .init(id: i + 1, title: s.title, detail: i == 0 ? "20 mm, and Scale changes it" : nil, icon: nil, line: i == 0) { model.add(s) } }
+    }
     var body: some View {
         let w = model.workspace, models = w.scene.models, bad = Set(model.problems.flatMap(\.models))
         Card {
@@ -173,7 +177,8 @@ struct ObjectsPanel: View {
                     Text("Models").font(.system(size: 13, weight: .semibold)).accessibilityAddTraits(.isHeader)
                     if !models.isEmpty { Text("\(models.count)").font(.system(size: 11, weight: .medium)).foregroundStyle(Color.muted).padding(.horizontal, 6).frame(height: 18).background(Capsule().fill(Color.surface2)) }
                     Spacer()
-                    StrataButton(icon: .add, kind: .ghost, height: 24, help: "Add models") { model.chooseFiles() }
+                    StrataButton(icon: .add, kind: .ghost, height: 24, help: "Add models or shapes") { DropdownList.shared.show(add, under: frame) }
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
                 }
                 .padding(.leading, 12).padding(.trailing, 6).frame(height: 38)
                 if !models.isEmpty {
@@ -295,7 +300,7 @@ struct EmptyHint: View {
             VStack(spacing: 10) {
                 Logo().frame(width: 44, height: 44)
                 Text("Drop a model here").font(.system(size: 17, weight: .semibold))
-                Text("STL, 3MF or OBJ. Or ask your AI to open one.").font(.system(size: 12)).foregroundStyle(Color.muted)
+                Text("STL, 3MF, OBJ or STEP. Or ask your AI to open one.").font(.system(size: 12)).foregroundStyle(Color.muted)
                 HStack(spacing: 8) {
                     StrataButton("Choose files", icon: .open, kind: .primary, height: 32) { model.chooseFiles() }
                     if !model.ai.isOn { StrataButton("Connect an AI", icon: .ai, height: 32) { model.showsConnect = true } }
