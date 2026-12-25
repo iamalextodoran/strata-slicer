@@ -80,35 +80,38 @@ extension Workspace {
         guard heads.indices.contains(head) else { throw Refusal("\(printer.name) has \(heads.count == 1 ? "one head" : "\(heads.count) heads"), not \(head + 1).") }
     }
 
-    /// Paints part of a model, as one step: what's between two heights on the bed, what faces one way, or both. Returns how many triangles changed.
+    /// Paints part of a model, as one step: what's between two heights on the bed, what faces one way, the flat face at a point, what's
+    /// within half a `width` of a line, or where several of those agree. Returns how many triangles changed.
     @discardableResult
-    public func paint(_ id: Int, with brush: Brush, from: Double? = nil, to: Double? = nil, facing: Facing? = nil, within degrees: Double = 30) throws -> Int {
+    public func paint(_ id: Int, with brush: Brush, from: Double? = nil, to: Double? = nil, facing: Facing? = nil, within degrees: Double = 30,
+                      faceAt point: SIMD3<Double>? = nil, along line: [SIMD3<Double>]? = nil, width: Double = 4) throws -> Int {
         guard var m = scene[id] else { throw Refusal("There's no model \(id).") }
         try check(brush)
-        guard from != nil || to != nil || facing != nil else { throw Refusal("Say where: between two heights, the sides facing one way, or both. To paint all of it, say all.") }
+        guard from != nil || to != nil || facing != nil || point != nil || line != nil else { throw Refusal("Say where: between two heights, the sides facing one way, a flat face, or along a line. To paint all of it, say all.") }
         if let from, let to, !(to > from) { throw Refusal("The top must be above the bottom.") }
         guard (1...90).contains(degrees) else { throw Refusal("The angle must be 1 to 90°.") }
+        guard (0.4...100).contains(width) else { throw Refusal("The line must be 0.4 to 100 mm wide.") }
+        guard line == nil || point == nil else { throw Refusal("Paint a flat face or along a line, not both.") }
+        func words(_ p: SIMD3<Double>) -> String { "x \(short(p.x)) y \(short(p.y)) z \(short(p.z))" }
+        if let p = m.firstOff(point.map { [$0] } ?? line ?? [], by: line == nil ? 0.5 : max(0.5, width / 2)) {
+            guard let c = m.closest(to: p) else { throw Refusal("\(m.name) has no surface.") }
+            throw Refusal("\(m.name) has no surface at \(words(p)). The closest is at \(words(c)), \(short(simd_distance(c, p))) mm away.")
+        }
         // cut exactly at the heights, or a band would take whole sides with it
         m = m.cut(at: [from, to].compactMap { $0 })
+        if line != nil { m = refined(m, detail: min(2, max(0.4, width / 4))) }
         let cosine = cos(degrees * .pi / 180)
-        var chosen = m.triangles(from: from ?? -.infinity, to: to ?? .infinity)
-        if let facing { chosen = chosen.filter { simd_dot(m.normal(ofTriangle: $0), facing.vector) >= cosine } }
-        guard !chosen.isEmpty else {
-            throw Refusal(facing == nil ? "Nothing of \(m.name) is between those heights. It goes from \(short(m.bounds.min.z)) to \(short(m.bounds.max.z)) mm above the bed." : "No side of \(m.name) there faces \(facing!.rawValue).")
+        var chosen = from == nil && to == nil ? Array(0..<m.mesh.triangleCount) : m.triangles(from: from ?? -.infinity, to: to ?? .infinity)
+        guard !chosen.isEmpty else { throw Refusal("Nothing of \(m.name) is between those heights. It goes from \(short(m.bounds.min.z)) to \(short(m.bounds.max.z)) mm above the bed.") }
+        if let point, let face = m.flatFace(at: point) { let on = Set(face.triangles); chosen = chosen.filter(on.contains) }
+        if let line { chosen = chosen.filter(m.near(line, width / 2)) }
+        if let facing {
+            let before = chosen.count
+            chosen = chosen.filter { simd_dot(m.normal(ofTriangle: $0), facing.vector) >= cosine }
+            if chosen.isEmpty, before > 0 { throw Refusal("No side of \(m.name) there faces \(facing.rawValue).") }
         }
+        guard !chosen.isEmpty else { throw Refusal("Nothing of \(m.name) is in all of those places at once.") }
         return try paint(m, triangles: chosen, with: brush)
-    }
-
-    /// Paints the flat face at a point on the bed, as one step. Returns how many triangles changed.
-    @discardableResult
-    public func paint(_ id: Int, with brush: Brush, faceAt point: SIMD3<Double>) throws -> Int {
-        guard let m = scene[id] else { throw Refusal("There's no model \(id).") }
-        try check(brush)
-        func words(_ p: SIMD3<Double>) -> String { "x \(short(p.x)) y \(short(p.y)) z \(short(p.z))" }
-        guard let face = m.flatFace(at: point) else { throw Refusal("\(m.name) has no surface.") }
-        let off = simd_distance(face.closest, point)
-        guard off <= 0.5 else { throw Refusal("\(m.name) has no surface at \(words(point)). The closest is at \(words(face.closest)), \(short(off)) mm away.") }
-        return try paint(m, triangles: face.triangles, with: brush)
     }
 
     /// Paints all of a model, as one step. With a head, it then simply prints with that one, so no other has to be ready for it.

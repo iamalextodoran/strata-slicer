@@ -5,7 +5,7 @@ placement and settings, shows you why, and you approve the print. Every control 
 
 Status: M0 and M1 are done. M2 to M6 are built and tested, except for live sessions with Claude Code and Codex (M2), two of the three
 real prints on the Ender-3 V2 (M3), runs of the AI test set with real AI apps (M4), a week of real use instead of Kiri (M5), and
-someone else installing it and printing (M6). 0.6.0, 0.7.0 (M7), 0.7.1, 0.7.2, 0.7.3, 0.8.0 (M8a and most of M8b), 0.8.1 (the welcome), 0.8.2 (the installer window), 0.9.0 (SD cards and sending to printers), 0.10.0 (calibration, cutting and layers that follow the shape), 0.11.0 (tutorials, the Monitor and nozzles per head), 0.12.0 (heads and exact painting for AIs, heads from 3MF files), 0.13.0 (export for another slicer, exact places to cut), 0.13.1 (printer safety, clear warnings, no OpenSSL), 0.13.2 (says why a model on its tip can't be sliced), 0.13.3 (shows the printer's acceleration limit, a clearer update check), 0.13.4 (follows Apple's Mac guidelines), 0.13.5 (a simpler About, rounder corners) and 0.14.0 (several plates, sliced and saved together), 0.15.0 (project files), 0.16.0 (seam and support painting, STEP files, profiles as files, G-code to look at, and shapes) are out on GitHub; M8 hasn't been printed yet. The chat
+someone else installing it and printing (M6). 0.6.0, 0.7.0 (M7), 0.7.1, 0.7.2, 0.7.3, 0.8.0 (M8a and most of M8b), 0.8.1 (the welcome), 0.8.2 (the installer window), 0.9.0 (SD cards and sending to printers), 0.10.0 (calibration, cutting and layers that follow the shape), 0.11.0 (tutorials, the Monitor and nozzles per head), 0.12.0 (heads and exact painting for AIs, heads from 3MF files), 0.13.0 (export for another slicer, exact places to cut), 0.13.1 (printer safety, clear warnings, no OpenSSL), 0.13.2 (says why a model on its tip can't be sliced), 0.13.3 (shows the printer's acceleration limit, a clearer update check), 0.13.4 (follows Apple's Mac guidelines), 0.13.5 (a simpler About, rounder corners) and 0.14.0 (several plates, sliced and saved together), 0.15.0 (project files), 0.16.0 (seam and support painting, STEP files, profiles as files, G-code to look at, and shapes), 0.17.0 (AI tools that reach what the buttons do) are out on GitHub; M8 hasn't been printed yet. The chat
 hasn't talked to the real API yet. Sending and the Monitor have only been tried with pretend print servers. Last updated 2026-12-24.
 
 ## 1. What we decided
@@ -694,6 +694,20 @@ Built and tested, not tried on a real print yet:
 - **Profiles as files** (`.strataprofile`), with their printer and filament. What comes in is checked like something typed by hand,
   gets a number if its name is taken, and never replaces anything.
 - **Shapes:** box, cylinder, sphere, cone, tube and wedge.
+
+### M11: AI tools that reach what the buttons do (0.17.0)
+
+Compared with the app, an AI couldn't see or do six things. Now it can:
+
+- **See paint:** `look` with `painted` shows the seam in blue, supports in green, and red where neither goes.
+- **Find faces:** `analyze_models` with `faces` lists the 12 biggest flat ones, each with its area, direction, extent and a point on it. `paint` and
+  `lay_flat` take that point.
+- **Paint precisely:** heights, `facing`, `point` and `line` work together, and paint only where all of them agree.
+- **Read G-code:** `open_gcode` opens a file from any slicer in the window, and `look` with `gcode` shows its layers.
+- **Where the time goes:** each slice says what share of the printing time every kind of line takes.
+- **Rename models and delete filaments.** Strata asks before a filament goes.
+
+Still off limits on purpose: sending to a printer, controlling a print, and switching AI control on.
 
 ## 8. Updates and releases
 

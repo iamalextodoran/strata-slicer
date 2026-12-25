@@ -11,6 +11,11 @@ public struct LookRequest: Sendable, Equatable {
     public var zoom = 1.0
     /// The printed lines instead of the models, up to this layer (from 1, nil for all).
     public var sliced = false, layer: Int?, color = PathColor.type
+    /// The lines of the G-code file that's open to look at, instead of the slice's.
+    public var gcode = false
+    /// Where this was painted, instead of the models' own look.
+    public var painted: Painted?
+    public enum Painted: String, Sendable, CaseIterable { case seam, supports }
 }
 public struct Snapshot: Sendable {
     public var png: Data, turn: Double, tilt: Double
@@ -27,6 +32,11 @@ public enum ToolContent: Sendable, Equatable { case text(String), png(Data) }
     /// Asks the user in Strata's own window. false when they say no, or nothing for a while.
     func ask(_ question: String, yes: String) async -> Bool
     var prices: Prices { get }
+    /// Opens a G-code file to look at in the window, next to the bed, which stays as it is.
+    func show(gcode: URL) async throws -> (file: ReadGCode, report: GCodeCheck.Report)
+    /// The one that's open.
+    var viewing: ReadGCode? { get }
+    func closeGCode()
 }
 
 /// Does what the AI asks for, with the same actions the buttons use.
@@ -106,6 +116,7 @@ public final class ToolRunner {
         case "calibrate": return [.text(try await calibrate(a))]
         case "manage_plates": return [.text(try await plates(a))]
         case "recent_files": return [.text(try await recent(a))]
+        case "open_gcode": return [.text(try await openGCode(a))]
         case "analyze_models": return [.text(try await analyze(a))]
         case "suggest_setups": return [.text(try await suggest(a))]
         case "compare_setups": return [.text(try await compare(a))]
@@ -201,7 +212,19 @@ public final class ToolRunner {
             if let t = r.tilt, abs(t) > 90 { throw Refusal("tilt_degrees has to be between -90 and 90.") }
             r.view = nil; r.turn = r.turn ?? 0; r.tilt = r.tilt ?? 30
         } else if r.view == nil { r.view = "home" }
-        r.sliced = try a.yesNo("sliced") ?? (a.has("layer") || a.has("color_by"))
+        r.painted = try a.choice("painted").flatMap(LookRequest.Painted.init(rawValue:)); r.gcode = try a.yesNo("gcode") ?? false
+        r.sliced = try a.yesNo("sliced") ?? (!r.gcode && (a.has("layer") || a.has("color_by")))
+        if r.painted != nil, r.sliced || r.gcode { throw Refusal("painted is about the models. Leave out sliced, gcode, layer and color_by.") }
+        if r.gcode {
+            if r.sliced { throw Refusal("Use sliced for the last slice or gcode for the open file, not both.") }
+            if !r.models.isEmpty { throw Refusal("A G-code file has no models. Leave out models.") }
+            guard let g = app.viewing else { throw Refusal("No G-code file is open. Use open_gcode first.") }
+            r.layer = try a.whole("layer")
+            if let l = r.layer, !(1...g.layers.count ~= l) { throw Refusal("layer has to be between 1 and \(g.layers.count).") }
+            r.color = try a.choice("color_by").flatMap(PathColor.init(rawValue:)) ?? .type
+            let shot = try app.snapshot(r)
+            return [.png(shot.png), .text("The G-code file \(ModelFile.safe(g.name)), seen \(Self.direction(shot.turn, shot.tilt)). \(r.layer.map { "Up to layer \($0) of \(g.layers.count), z \(short(g.layers[$0 - 1].z)) mm. " } ?? "")\(Self.legend(r.color))")]
+        }
         if r.sliced {
             guard let s = slicing.last else { throw Refusal("Nothing is sliced yet. Use slice first.") }
             r.layer = try a.whole("layer")
@@ -210,8 +233,33 @@ public final class ToolRunner {
             let shot = try app.snapshot(r)
             return [.png(shot.png), .text("The sliced print, seen \(Self.direction(shot.turn, shot.tilt)). \(r.layer.map { "Up to layer \($0) of \(s.layers.count), z \(short(s.layers[$0 - 1].z)) mm. " } ?? "")\(Self.legend(r.color))\n\(sliceState())")]
         }
+        if let p = r.painted {
+            let shown = r.models.isEmpty ? workspace.scene.models : r.models.compactMap { workspace.scene[$0] }
+            guard shown.contains(where: { (p == .seam ? $0.seam : $0.supportPaint) != nil }) else { throw Refusal("No \(p == .seam ? "seam is" : "supports are") painted there. Use paint in edit_models with what=\(p.rawValue).") }
+            let shot = try app.snapshot(r)
+            return [.png(shot.png), .text("Seen \(Self.direction(shot.turn, shot.tilt)). \(p == .seam ? "Blue is where the seam goes" : "Green is where supports grow"), red where \(p == .seam ? "it doesn't" : "they never do"), and gray isn't painted.\n\(describe())")]
+        }
         let shot = try app.snapshot(r)
         return [.png(shot.png), .text("Seen \(Self.direction(shot.turn, shot.tilt)). Selected models are orange, others gray, and anything the printer can't reach has red stripes.\n\(describe())")]
+    }
+
+    private func openGCode(_ a: Arguments) async throws -> String {
+        if try a.yesNo("close") == true {
+            guard !a.has("file") else { throw Refusal("Use file or close, not both.") }
+            guard app.viewing != nil else { throw Refusal("No G-code file is open.") }
+            app.closeGCode()
+            return "Closed. The bed is as it was."
+        }
+        guard let path = try a.text("file") else { throw Refusal("open_gcode needs file, a full path, or close.") }
+        let url = try file(path)
+        guard ReadGCode.kinds.contains(url.pathExtension.lowercased()) else { throw Refusal("open_gcode opens .\(ReadGCode.kinds.joined(separator: ", .")) files. For models, use add_models.") }
+        let (g, r) = try await app.show(gcode: url), s = g.bounds.size, p = workspace.printer.name
+        let shares = await Task.detached { g.shares }.value
+        var t = ["\(ModelFile.safe(g.name))\(g.maker.map { ", made with \(ModelFile.safe($0))" } ?? ""): \(g.timeIsCounted ? "about \(duration(g.time)) to print, counted from its moves, so the printer takes longer" : "\(duration(g.time)) to print"), \(short(g.filament / 1000)) m of filament, \(g.layers.count) layers, \(short(s.x)) × \(short(s.y)) mm and \(short(g.bounds.max.z)) mm high."]
+        if !shares.isEmpty { t.append("Printing time by kind of line, without travel: \(TimeShare.text(shares)).") }
+        if g.heads.count > 1 { t.append("Heads: \(g.heads.sorted().map { "\($0 + 1)" }.joined(separator: ", ")).") }
+        t.append(r.dangers.isEmpty && r.warnings.isEmpty ? "Nothing in it goes past \(p)'s limits." : "On \(p):\n" + (r.dangers.map { "- DANGER: " + $0 } + r.warnings.map { "- " + $0 }).joined(separator: "\n"))
+        return t.joined(separator: "\n") + "\nIt's only to look at, and the bed hasn't changed. Use look with gcode to see it, and open_gcode with close when you're done."
     }
 
     /// "from the front left, 32° from above", and which way the bed runs in the picture.
@@ -424,6 +472,14 @@ public final class ToolRunner {
             if let ids, ids.isEmpty { throw Refusal("models is empty. Give model numbers, or leave it out.") }
             return try color(name, a, ids)
         }
+        if name == "rename" {
+            for i in a.tool.inputs where a.has(i.name) && !["action", "models", "name"].contains(i.name) { throw Refusal("rename doesn't use \(i.name). It uses: name.") }
+            guard let new = try a.text("name")?.trimmingCharacters(in: .whitespacesAndNewlines), !new.isEmpty else { throw Refusal("rename needs name.") }
+            let list = try workspace.targets(nil, ids)
+            guard list.count == 1 else { throw Refusal("rename works on one model at a time. Say which in models.") }
+            try workspace.rename(model: list[0], to: new)
+            return "Done.\n" + lines(list)
+        }
         if name == "select" {
             let ids = ids ?? []
             for id in ids where workspace.scene[id] == nil { throw Refusal("There's no model \(id). Use get_workspace for the numbers.") }
@@ -462,12 +518,17 @@ public final class ToolRunner {
         case .moveBy: try only("x_mm", "y_mm", "z_mm"); let v = try xyz(); return .moveBy(x: v.x ?? 0, y: v.y ?? 0, z: v.z ?? 0)
         case .turn: try only("axis", "degrees"); return .turn(try need(axis(), "axis: x, y or z"), degrees: try need(a.number("degrees"), "degrees"))
         case .layFlat:
-            try only("side")
-            let side = try need(a.choice("side"), "side: front, back, left, right, top or bottom")
-            let facing: SIMD3<Double> = switch side { case "front": [0, -1, 0]; case "back": [0, 1, 0]; case "left": [-1, 0, 0]; case "right": [1, 0, 0]; case "top": [0, 0, 1]; default: [0, 0, -1] }
+            try only("side", "point")
+            if a.has("side") && a.has("point") { throw Refusal("Use side or point, not both.") }
             let list = ids ?? (w.scene.selection.isEmpty ? w.scene.models.map(\.id) : w.scene.selection.sorted())
             guard list.count == 1 else { throw Refusal("lay_flat works on one model at a time. Say which in models.") }
             guard let m = w.scene[list[0]] else { throw Refusal("There's no model \(list[0]). Use get_workspace for the numbers.") }
+            if let point = try a.point("point") {
+                guard let c = m.closest(to: point), simd_distance(c, point) <= 0.5, let t = m.flatFace(at: point)?.triangles.first else { throw Refusal("\(m.name) has no surface there. analyze_models with faces lists its flat faces, each with a point.") }
+                return .layFlat(facing: m.normal(ofTriangle: t))
+            }
+            let side = try need(a.choice("side"), "side (front, back, left, right, top or bottom) or point")
+            let facing: SIMD3<Double> = switch side { case "front": [0, -1, 0]; case "back": [0, 1, 0]; case "left": [-1, 0, 0]; case "right": [1, 0, 0]; case "top": [0, 0, 1]; default: [0, 0, -1] }
             guard let flat = m.flatSide(facing: facing) else { throw Refusal("\(m.name) has no flat area on its \(side). Use turn instead, then look.") }
             return .layFlat(facing: flat)
         case .scale:
@@ -584,7 +645,7 @@ public final class ToolRunner {
 
     /// set_head, paint and clear_paint.
     private func color(_ name: String, _ a: Arguments, _ ids: [Int]?) throws -> String {
-        let uses = ["set_head": ["head"], "paint": ["head", "what", "mark", "from_mm", "to_mm", "point", "facing", "degrees", "all"], "clear_paint": ["what"]][name]!
+        let uses = ["set_head": ["head"], "paint": ["head", "what", "mark", "from_mm", "to_mm", "point", "line", "width_mm", "facing", "degrees", "all"], "clear_paint": ["what"]][name]!
         for i in a.tool.inputs where a.has(i.name) && !(uses + ["action", "models"]).contains(i.name) {
             throw Refusal("\(name) doesn't use \(i.name). \(uses.isEmpty ? "It needs nothing else." : "It uses: \(uses.joined(separator: ", ")).")")
         }
@@ -613,13 +674,15 @@ public final class ToolRunner {
             }
             guard list.count == 1 else { throw Refusal("paint works on one model at a time. Say which in models.") }
             let id = list[0], from = try a.number("from_mm"), to = try a.number("to_mm"), point = try a.point("point"), facing = try a.choice("facing").flatMap(Facing.init(rawValue:)), all = try a.yesNo("all") ?? false
-            guard [from != nil || to != nil, point != nil, facing != nil, all].filter({ $0 }).count == 1 else { throw Refusal("paint needs exactly one of these: from_mm and to_mm, point, facing, or all: true.") }
+            let line = try a.points("line"), some = from != nil || to != nil || point != nil || facing != nil || line != nil
+            guard some != all else { throw Refusal(all ? "all paints the whole model. Leave it out to paint only a part." : "paint needs a place: from_mm and to_mm, facing, point, line, several of those together, or all: true.") }
+            if a.has("width_mm") && line == nil { throw Refusal("width_mm only goes with line.") }
             if a.has("degrees") && facing == nil { throw Refusal("degrees only goes with facing.") }
-            let n = if let point { try w.paint(id, with: brush, faceAt: point) } else if all { try w.paintAll(id, with: brush) }
-                else { try w.paint(id, with: brush, from: from, to: to, facing: facing, within: try a.number("degrees") ?? 30) }
+            let n = all ? try w.paintAll(id, with: brush)
+                : try w.paint(id, with: brush, from: from, to: to, facing: facing, within: try a.number("degrees") ?? 30, faceAt: point, along: line, width: try a.number("width_mm") ?? 4)
             guard case .head = brush else {
                 let off = what == "supports" && brush == .supports(.avoid) && w.scene[id]!.asksForSupports == false && !w.setup.settings.isOn("supports")
-                return done(n == 0 ? "Nothing changed: it's painted like that already." : "Painted the \(what) on \(n) triangles." + (off ? " Supports are off, so there's nothing to avoid yet." : ""))
+                return done(n == 0 ? "Nothing changed: it's painted like that already." : "Painted the \(what) on \(n) triangles." + (off ? " Supports are off, so there's nothing to avoid yet." : "") + (n == 0 ? "" : " look with painted=\(what) shows where."))
             }
             return done(n == 0 ? "Nothing changed: that prints with head \(h + 1) already." : w.scene[id]!.head == h && !all ? "That prints with the model's own head \(h + 1) again." : "Painted with head \(h + 1).")
         }
@@ -649,6 +712,7 @@ public final class ToolRunner {
     }
     private func analyze(_ a: Arguments) async throws -> String {
         guard !workspace.scene.models.isEmpty else { throw Refusal("The bed is empty. Add a model first.") }
+        if try a.yesNo("faces") == true { return try await faces(try workspace.targets(nil, try ids(a) ?? workspace.scene.models.map(\.id))) }
         let analyses = await workspace.analyze(try ids(a))
         return analyses.sorted { $0.key < $1.key }.map { id, x in
             func way(_ o: Analysis.Option, _ name: String) -> String {
@@ -667,6 +731,26 @@ public final class ToolRunner {
             if x.thinArea > x.area * 0.02 { lines.append("- Has walls thinner than two lines (\(short(2 * workspace.lineWidth)) mm), \(short(x.thinArea / x.area * 100, digits: 0)) % of its surface.") }
             return lines.joined(separator: "\n")
         }.joined(separator: "\n") + "\nUse suggest_setups with the user's goal to get complete setups."
+    }
+    /// The flat faces of these models, with a point on each for `paint` and `lay_flat`.
+    private func faces(_ ids: [Int]) async throws -> String {
+        guard ids.count <= 5 else { throw Refusal("That's \(ids.count) models. Ask for the faces of up to 5 at a time.") }
+        var t: [String] = []
+        for m in ids.compactMap({ workspace.scene[$0] }) {
+            let (faces, count) = await Task.detached { m.flatFaces() }.value
+            t.append("\(m.id) \"\(m.name)\": " + (count == 0 ? "no flat face of 1 mm² or more." : "\(count == 1 ? "1 flat face" : "\(count) flat faces")\(count > faces.count ? ", the \(faces.count) biggest" : ""):"))
+            t += faces.map { f in
+                func span(_ k: Int) -> String { let (a, b) = (f.bounds.min[k], f.bounds.max[k]); return b - a < 0.005 ? short(a) : "\(short(a)) to \(short(b))" }
+                return "- \(short(f.area, digits: 0)) mm², \(Self.way(f.normal)), x \(span(0)), y \(span(1)), z \(span(2)). A point on it: {\"x\": \(short(f.point.x)), \"y\": \(short(f.point.y)), \"z\": \(short(f.point.z))}"
+            }
+        }
+        return t.joined(separator: "\n") + "\nRound sides show up as many narrow faces. Give a point to paint or lay_flat in edit_models. Moving or turning a model changes these."
+    }
+    /// "faces up", or "faces up and right (x 0.71 y 0 z 0.71)".
+    static func way(_ n: SIMD3<Double>) -> String {
+        if let f = Facing.allCases.first(where: { simd_dot($0.vector, n) > cos(.pi / 180) }) { return "faces \(f.rawValue)" }
+        let near = Facing.allCases.filter { simd_dot($0.vector, n) > 0.2 }.sorted { simd_dot($0.vector, n) > simd_dot($1.vector, n) }.map(\.rawValue)
+        return "faces \(near.joined(separator: " and ")) (x \(short(n.x)) y \(short(n.y)) z \(short(n.z)))"
     }
     private func suggest(_ a: Arguments) async throws -> String {
         let goal = Goal(rawValue: try a.choice("goal") ?? "balanced") ?? .balanced
@@ -766,6 +850,14 @@ public final class ToolRunner {
             try await agreed(restore ? "Put the profile “\(p.name)” back to how it came with Strata?" : "Delete the profile “\(p.name)”? This can't be undone.", yes: restore ? "Put it back" : "Delete")
             try w.deleteProfile(p.name)
             return restore ? "\(p.name) is as it came with Strata again." : "Deleted \(p.name)."
+        case "delete_filament":
+            guard let name else { throw Refusal("Say the filament's name. There is: \(w.library.materials.map(\.name).joined(separator: ", ")).") }
+            let m = try w.library.material(name).name, origin = w.library.origin(material: m)
+            if origin == .builtIn { throw Refusal("\(m) comes with Strata, so it can't be deleted.") }
+            let restore = origin == .changed
+            try await agreed(restore ? "Put the filament “\(m)” back to how it came with Strata?" : "Delete the filament “\(m)”? This can't be undone.", yes: restore ? "Put it back" : "Delete")
+            try w.deleteMaterial(m)
+            return (restore ? "\(m) is as it came with Strata again." : "Deleted \(m).") + " Now using \(w.profile.name) with \(w.setup.material.name).\n" + sliceState()
         default:
             return w.library.profiles.map { p in
                 let s = p.settings
@@ -946,6 +1038,7 @@ public final class ToolRunner {
         let p = app.prices, c = p.cost(grams: s.grams, seconds: s.printTime)
         return "Sliced, up to date: \(duration(s.printTime)) to print, \(short(s.meters)) m of filament (\(short(s.grams, digits: 1)) g), \(p.text(c.total)) with electricity, \(s.layers.count) layers. "
             + (s.warnings.isEmpty ? "No warnings." : "Warnings:\n" + s.warnings.map { "- " + $0 }.joined(separator: "\n"))
+            + (s.shares.isEmpty ? "" : "\nPrinting time by kind of line, without travel: \(TimeShare.text(s.shares)).")
     }
 
     private func undo(_ a: Arguments) throws -> String {

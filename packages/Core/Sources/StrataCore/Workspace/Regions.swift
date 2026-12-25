@@ -120,6 +120,91 @@ extension Model {
         return (found.sorted(), best.closest)
     }
 
+    /// The closest point of the surface to one on the bed.
+    func closest(to point: SIMD3<Double>) -> SIMD3<Double>? {
+        var best: (SIMD3<Double>, Double)?
+        for t in 0..<mesh.triangleCount {
+            let (a, b, c) = onBed(t)
+            guard simd_length(simd_cross(b - a, c - a)) > 1e-9 else { continue }
+            let q = Self.closest(to: point, a, b, c), d = simd_distance_squared(q, point)
+            if d < best?.1 ?? .infinity { best = (q, d) }
+        }
+        return best?.0
+    }
+
+    /// The first of these points that's further than `most` mm from the surface. One pass for all of them, so a long line on a dense mesh is quick.
+    func firstOff(_ points: [SIMD3<Double>], by most: Double) -> SIMD3<Double>? {
+        var left = Array(points.enumerated())
+        for t in 0..<mesh.triangleCount where !left.isEmpty {
+            let (a, b, c) = onBed(t), low = simd_min(a, simd_min(b, c)) - most, high = simd_max(a, simd_max(b, c)) + most
+            var k = 0
+            while k < left.count {
+                let p = left[k].element
+                if p.x >= low.x, p.x <= high.x, p.y >= low.y, p.y <= high.y, p.z >= low.z, p.z <= high.z, simd_length(simd_cross(b - a, c - a)) > 1e-9,
+                   simd_distance(Self.closest(to: p, a, b, c), p) <= most { left.swapAt(k, left.count - 1); left.removeLast() } else { k += 1 }
+            }
+        }
+        return left.min { $0.offset < $1.offset }?.element
+    }
+
+    /// Whether the middle of a triangle is within `radius` mm of a line on the bed.
+    func near(_ line: [SIMD3<Double>], _ radius: Double) -> (Int) -> Bool {
+        let parts = line.count == 1 ? [(line[0], line[0])] : Array(zip(line, line.dropFirst())), r2 = radius * radius
+        return { t in
+            let (a, b, c) = onBed(t), mid = (a + b + c) / 3
+            return parts.contains { s, e in
+                let d = e - s, l = simd_length_squared(d)
+                return simd_distance_squared(mid, l > 0 ? s + d * min(1, max(0, simd_dot(mid - s, d) / l)) : s) <= r2
+            }
+        }
+    }
+
+    /// A flat part of the surface, on the bed.
+    public struct Face: Sendable {
+        /// Square millimeters.
+        public var area: Double, normal: SIMD3<Double>
+        /// On the face, away from its edges.
+        public var point: SIMD3<Double>
+        public var bounds: Box
+    }
+    /// The biggest flat faces, at least `least` mm² each, and how many there are. The same faces that `flatFace` finds.
+    public func flatFaces(most: Int = 12, least: Double = 1) -> (faces: [Face], count: Int) {
+        let n = mesh.triangleCount
+        var spots: [SIMD3<Float>: Int] = [:], edges: [SIMD2<Int>: [Int]] = [:], sides: [[SIMD2<Int>]] = [], corners: [(SIMD3<Double>, SIMD3<Double>, SIMD3<Double>)] = []
+        sides.reserveCapacity(n); corners.reserveCapacity(n)
+        for t in 0..<n {
+            let c = (0..<3).map { k -> Int in
+                let i = Int(mesh.indices[t * 3 + k]) * 3, p = SIMD3(mesh.vertices[i], mesh.vertices[i + 1], mesh.vertices[i + 2])
+                if let s = spots[p] { return s }
+                spots[p] = spots.count
+                return spots.count - 1
+            }
+            sides.append([(c[0], c[1]), (c[1], c[2]), (c[2], c[0])].map { SIMD2(min($0, $1), max($0, $1)) })
+            corners.append(onBed(t))
+            for e in sides[t] { edges[e, default: []].append(t) }
+        }
+        let normals = corners.map { a, b, c in simd_cross(b - a, c - a) }, sizes = normals.map { simd_length($0) }
+        var seen = [Bool](repeating: false, count: n), found: [Face] = []
+        // from the biggest triangle down, so a sliver never decides which way a face points
+        for t in (0..<n).sorted(by: { sizes[$0] > sizes[$1] }) where !seen[t] && sizes[t] > 1e-9 {
+            let normal = normals[t] / sizes[t], (a, b, c) = corners[t], depth = simd_dot(normal, a)
+            var face = Face(area: 0, normal: normal, point: (a + b + c) / 3, bounds: .empty), next = [t]
+            seen[t] = true
+            while let u = next.popLast() {
+                let (a, b, c) = corners[u]
+                face.area += sizes[u] / 2
+                for p in [a, b, c] { face.bounds.add(p) }
+                for e in sides[u] { for o in edges[e] ?? [] where !seen[o] {
+                    let (a, b, c) = corners[o]
+                    guard [a, b, c].allSatisfy({ abs(simd_dot(normal, $0) - depth) < 0.02 }), sizes[o] < 1e-9 || simd_dot(normals[o], normal) > sizes[o] * cos(.pi / 180) else { continue }
+                    seen[o] = true; next.append(o)
+                } }
+            }
+            if face.area >= least { found.append(face) }
+        }
+        return (Array(found.sorted { $0.area > $1.area }.prefix(most)), found.count)
+    }
+
     private static func closest(to p: SIMD3<Double>, _ a: SIMD3<Double>, _ b: SIMD3<Double>, _ c: SIMD3<Double>) -> SIMD3<Double> {
         let n = simd_cross(b - a, c - a), q = p - n * (simd_dot(p - a, n) / simd_length_squared(n))
         if [(a, b), (b, c), (c, a)].allSatisfy({ simd_dot(simd_cross($1 - $0, q - $0), n) >= 0 }) { return q }

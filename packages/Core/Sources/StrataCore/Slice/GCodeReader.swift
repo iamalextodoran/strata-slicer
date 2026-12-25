@@ -17,6 +17,8 @@ public struct ReadGCode: Sendable, Identifiable {
     public var heads: Set<Int>
     /// The slicer that made it, if it says so.
     public var maker: String?
+    /// What takes the time, the longest first.
+    public var shares: [TimeShare] { TimeShare.of(path, layers) }
 }
 
 extension ReadGCode {

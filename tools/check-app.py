@@ -341,10 +341,34 @@ def files():
     c.quit(); a.quit()
 
 
+def reach():
+    """What an AI needs to do as much as the buttons: see paint, find faces, draw a line, read G-code, rename."""
+    print('What AIs can reach')
+    a = App(theme='light', aiControl=True); a('size 1280 820', f'open {model}'); c = AI(a.home)
+    def look(name, **k):
+        r, t = c.tool('look', **k); im = [x for x in r.get('content', []) if x.get('type') == 'image']
+        if im and PICTURES: open(f'{PICTURES}/{name}.png', 'wb').write(base64.b64decode(im[0]['data']))
+        return bool(im), t
+    r, t = c.tool('analyze_models', faces=True); check('lists the flat faces with a point on each', 'flat faces' in t and 'faces up' in t and 'faces down' in t and 'A point on it' in t, t)
+    ok, t = look('ai-none', painted='seam'); check('says when nothing is painted', not ok and 'No seam is painted' in t, t)
+    r, t = c.tool('edit_models', action='paint', what='seam', mark='here', line=[dict(x=110, y=160, z=42), dict(x=110, y=160, z=68)], width_mm=4); check('draws a seam up the back', 'Painted the seam on' in t, t)
+    ok, t = look('ai-seam', painted='seam', view='back'); check('and sees it', ok and 'Blue is where the seam goes' in t, t)
+    down = next(l for l in c.tool('analyze_models', faces=True)[1].split('\n') if 'faces down' in l and 'z 40' in l); p = json.loads(re.search(r'(\{.*\})', down).group(1))
+    r, t = c.tool('edit_models', action='paint', what='supports', mark='here', point=p); check('paints supports on a face it found', 'Painted the supports on' in t, t); look('ai-supports', painted='supports', tilt_degrees=-30)
+    r, t = c.tool('slice'); check('says where the time goes', 'Printing time by kind of line' in t and 'infill' in t and 'support' in t, t)
+    g = TMP + '/ai.gcode'; a('sliced'); a(f'export {g}'); lines = open(g).read().split('\n'); a('wait 300')
+    r, t = c.tool('open_gcode', file=g); check('reads a G-code file', 'ai.gcode' in t and '350 layers' in t and "Nothing in it goes past" in t and a('file').startswith('ai.gcode'), t + a('file'))
+    ok, t = look('ai-gcode', gcode=True, layer=200); check('and looks inside it', ok and 'Up to layer 200 of 350' in t, t)
+    r, t = c.tool('open_gcode', close=True); check('and closes it', a('file') == 'none' and '1 model' in a.state, t)
+    r, t = c.tool('edit_models', action='rename', models=[1], name='Lid'); check('renames a model', '"Lid"' in a.state, a.state)
+    r, t = c.tool('manage_profiles', action='delete_filament', name='PLA'); check("can't delete a filament that comes with Strata", 'comes with Strata' in t, t)
+    c.quit(); a.quit()
+
+
 model = TMP + '/mushroom.stl'
 mushroom(model)
 try:
-    if ONLY: {'calibration': calibration, 'shaping': shaping, 'limits': limits, 'guidelines': guidelines, 'plates': plates, 'every_plate': every_plate, 'projects': projects, 'brushes': brushes, 'files': files}[ONLY](); print(f'{len(failed)} failed'); sys.exit(bool(failed))
+    if ONLY: {'calibration': calibration, 'shaping': shaping, 'limits': limits, 'guidelines': guidelines, 'plates': plates, 'every_plate': every_plate, 'projects': projects, 'brushes': brushes, 'files': files, 'reach': reach}[ONLY](); print(f'{len(failed)} failed'); sys.exit(bool(failed))
     calibration()
     shaping()
     limits()
@@ -354,6 +378,7 @@ try:
     projects()
     brushes()
     files()
+    reach()
 
     print('By hand')
     a = App(theme='light', showsSettings=False)
@@ -629,7 +654,7 @@ try:
     c.quit(); a.quit()
     a = App(theme='dark', aiControl=True); a('size 1280 820')
     for v in ['2024-11-05', '2025-03-26', '2025-06-18', '2025-11-25']:
-        c = AI(a.home, v); ok = c.hello['protocolVersion'] == v and len(c.ask('tools/list')['tools']) == 23 and 'bed is empty' in c.tool('get_workspace')[1]
+        c = AI(a.home, v); ok = c.hello['protocolVersion'] == v and len(c.ask('tools/list')['tools']) == 24 and 'bed is empty' in c.tool('get_workspace')[1]
         check(f'protocol {v}', ok and c.quit() == 0, c.hello)
     c = AI(a.home)
     r, t = c.tool('add_models', files=[model]); check('opens a model', '100 × 100 × 70' in t and 'mushroom' in a.state, t)

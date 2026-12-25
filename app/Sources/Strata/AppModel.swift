@@ -202,7 +202,7 @@ final class AppModel: AppSide {
 
     var bedBox: Box { Box(min: .zero, max: SIMD3(workspace.printer.width, workspace.printer.depth, 40)) }
 
-    func picture(forAI: Bool = false) -> Render.Picture {
+    func picture(forAI: Bool = false, painted: LookRequest.Painted? = nil) -> Render.Picture {
         let scene = workspace.scene, p = workspace.printer
         if !forAI, mode == .preview, let v = pathView { return picture(of: v) }
         var h: Handles?
@@ -210,13 +210,13 @@ final class AppModel: AppSide {
         // with several heads, every model shows its filament's color
         let colors = headColors, colored = colors.count > 1
         // while the seam or supports are painted, that's what shows
-        let marks: KeyPath<Model, [UInt8]?>? = forAI || tool != .paint ? nil : brushKind == .seam ? \.seam : brushKind == .supports ? \.supportPaint : nil
+        let marks: KeyPath<Model, [UInt8]?>? = forAI ? painted.map { $0 == .seam ? \.seam : \.supportPaint } : tool != .paint ? nil : brushKind == .seam ? \.seam : brushKind == .supports ? \.supportPaint : nil
         let r = Render.Picture(bed: SIMD3(p.width, p.depth, p.height), items: scene.models.map { m in
-            Render.Picture.Item(id: m.id, mesh: m.mesh, placement: m.placement, selected: scene.selection.contains(m.id), side: !forAI && hoverSide?.model == m.id ? hoverSide?.normal : nil,
+            Render.Picture.Item(id: m.id, mesh: m.mesh, placement: m.placement, selected: painted == nil && scene.selection.contains(m.id), side: !forAI && hoverSide?.model == m.id ? hoverSide?.normal : nil,
                                 color: colored && marks == nil ? colors[min(m.head, colors.count - 1)] : nil, paint: marks.map { m[keyPath: $0] } ?? (colored ? m.paint : nil))
         }, look: isDark ? .dark : .light, handles: h, showsSpace: scene.models.contains { let b = $0.bounds; return b.min.min() < -0.01 || b.max.x > p.width + 0.01 || b.max.y > p.depth + 0.01 || b.max.z > p.height + 0.01 })
         var picture = r
-        picture.palette = marks == nil ? colors : [RGBA(brushKind == .seam ? 0x3B82F6 : 0x30A46C), RGBA(0xE5484D)]
+        picture.palette = marks == nil ? colors : [RGBA(marks == \.seam ? 0x3B82F6 : 0x30A46C), RGBA(0xE5484D)]
         picture.boxes = scene.models.flatMap { m in
             SupportBox.allCases.flatMap { kind in
                 m.placed(kind).map { Render.Picture.Box3(placement: $0.placement, lit: tool == .block && boxKind == kind, color: kind == .blocker ? 0xE5484D : 0x30A46C) }
@@ -301,24 +301,23 @@ final class AppModel: AppSide {
         }
     }
     /// Shows a G-code file as it would print. Nothing on the bed changes.
-    func look(at file: URL) {
+    func look(at file: URL) { Task { do { _ = try await show(gcode: file) } catch { fail(error.localizedDescription) } } }
+    func show(gcode file: URL) async throws -> (file: ReadGCode, report: GCodeCheck.Report) {
         opening += 1
+        defer { opening -= 1 }
         let device = renderer.device, printer = workspace.printer
-        Task {
-            defer { opening -= 1 }
-            do {
-                let (g, d, t, r) = try await Task.detached(priority: .userInitiated) {
-                    let g = try ReadGCode.open(file)
-                    guard let d = PathDrawing(g.path, layers: g.layers, device: device) else { throw Refusal("\(g.name) has no printing in it.") }
-                    return (g, d, Timeline(path: g.path, layers: g.layers), try GCodeCheck.scan(file, printer))
-                }.value
-                stopPlaying()
-                viewing = g; viewingReport = r; drawn = nil; drawing = d; points = nil; timeline = t; layers = 0...d.layers.count - 1; hiddenKinds = []
-                if pathColor == .filament { pathColor = .type }
-                sawSeveral = nil
-                mode = .preview
-            } catch { fail(error.localizedDescription) }
-        }
+        let (g, d, t, r) = try await Task.detached(priority: .userInitiated) {
+            let g = try ReadGCode.open(file)
+            guard let d = PathDrawing(g.path, layers: g.layers, device: device) else { throw Refusal("\(g.name) has no printing in it.") }
+            return (g, d, Timeline(path: g.path, layers: g.layers), try GCodeCheck.scan(file, printer))
+        }.value
+        try Task.checkCancellation()
+        stopPlaying()
+        viewing = g; viewingReport = r; drawn = nil; drawing = d; points = nil; timeline = t; layers = 0...d.layers.count - 1; hiddenKinds = []
+        if pathColor == .filament { pathColor = .type }
+        sawSeveral = nil
+        mode = .preview
+        return (g, r)
     }
     /// Back to what's on the bed.
     func closeGCode() {
@@ -384,8 +383,11 @@ final class AppModel: AppSide {
             c = framed(c, r.models.isEmpty ? nil : r.models, aspect: Double(width) / Double(height))
             c.distance = max(5, c.distance / r.zoom)
         }
-        var what = picture(forAI: true)
-        if r.sliced {
+        var what = picture(forAI: true, painted: r.painted)
+        if r.gcode {
+            guard let g = viewing, let d = drawing else { throw Refusal("The preview isn't ready yet.") }
+            what = picture(of: PathView(drawing: d, layers: 0..<(r.layer ?? g.layers.count), color: r.color))
+        } else if r.sliced {
             guard let s = slicing.last, let d = drawing?.path === s.result.path ? drawing : PathDrawing(s.result.path, layers: s.layers, device: renderer.device) else { throw Refusal("The preview isn't ready yet.") }
             what = picture(of: PathView(drawing: d, layers: 0..<(r.layer ?? s.layers.count), color: r.color))
         }

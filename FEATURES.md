@@ -1,6 +1,6 @@
 # What Strata Slicer does
 
-Everything in version 0.16.0. **Not tried yet** marks what hasn't been used with a real printer or service.
+Everything in version 0.17.0. **Not tried yet** marks what hasn't been used with a real printer or service.
 
 Strata's G-code is checked by automated tests and by Strata itself, and one test print is recorded on a real printer: a 20 mm PLA cube on an Ender-3 V2, which came out well. Watch your first one.
 
@@ -66,8 +66,9 @@ Strata's G-code is checked by automated tests and by Strata itself, and one test
 
 ## AI
 
-- 23 tools for AI apps on this Mac that can use local MCP servers. Set up for Claude Code, the Claude app and Codex. Whole sessions with Claude Code and Codex are not tried yet.
+- 24 tools for AI apps on this Mac that can use local MCP servers. Set up for Claude Code, the Claude app and Codex. Whole sessions with Claude Code and Codex are not tried yet.
 - An AI can open and change models, suggest, compare, change settings, slice, look at the result, and save G-code or 3MF files.
+- It can find flat faces by their place and size, paint along a line or where several places meet, see painted seams and supports, open G-code to look at, and see which kinds of line take the time.
 - It has to ask you in Strata before it replaces a file, or changes or deletes a saved profile, printer or filament. No answer in a minute is a no.
 - It can't send anything to a printer, or save a slice that's out of date.
 - Off until you switch it on, with a Stop button. An orange frame shows while it changes things.

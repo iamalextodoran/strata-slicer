@@ -116,6 +116,7 @@ public final class AIControl {
         case "change_settings": return "Changing settings"
         case "manage_profiles": return "Working on profiles"
         case "manage_printers": return "Working on printers"
+        case "open_gcode": return "Looking at G-code"
         case "slice": return "Slicing"
         case "cancel_slice": return "Stopping the slice"
         case "save_gcode": return "Saving the G-code"
@@ -123,6 +124,7 @@ public final class AIControl {
         case "undo": return a["redo"] == .bool(true) ? "Redoing" : "Undoing"
         case "set_head_filament": return "Changing filaments"
         case "edit_models":
+            if a["action"] == "rename" { return "Renaming" }
             if a["action"] == "set_head" { return "Changing heads" }
             if a["action"] == "paint" || a["action"] == "clear_paint" { return "Painting" }
             if case .string(let s)? = a["action"], let k = Action.Kind(rawValue: s) {

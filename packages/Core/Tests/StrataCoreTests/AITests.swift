@@ -14,6 +14,9 @@ extension [ToolContent] { var text: String { compactMap { if case .text(let t) =
     func screenPicture(_ s: Sliced) -> Data? { Data([0xFF, 0xD8, 1, 2, 3]) }
     func ask(_ question: String, yes: String) async -> Bool { questions.append(question); return agrees }
     let prices = Prices()
+    var viewing: ReadGCode?
+    func show(gcode: URL) async throws -> (file: ReadGCode, report: GCodeCheck.Report) { let g = try ReadGCode.open(gcode); viewing = g; return (g, try GCodeCheck.scan(gcode, try Library.builtIn().printers[0])) }
+    func closeGCode() { viewing = nil }
     static let shared = Window()
 }
 @MainActor func runner(_ w: Workspace, engine: any SlicingEngine = FakeEngine(), window: Window = .shared, patience: Duration = .seconds(90)) -> ToolRunner {
@@ -56,7 +59,7 @@ struct ToolTests {
 
     @Test("Every tool has a simple schema")
     func schemas() throws {
-        #expect(ToolSpec.all.map(\.name) == ["get_workspace", "look", "add_models", "edit_models", "manage_plates", "analyze_models", "suggest_setups", "compare_setups", "apply_setup", "check_print", "layer_changes", "set_head_filament", "calibrate", "recent_files", "find_settings", "change_settings", "manage_profiles", "manage_printers", "slice", "cancel_slice", "save_gcode", "save_3mf", "undo"])
+        #expect(ToolSpec.all.map(\.name) == ["get_workspace", "look", "add_models", "edit_models", "manage_plates", "analyze_models", "open_gcode", "suggest_setups", "compare_setups", "apply_setup", "check_print", "layer_changes", "set_head_filament", "calibrate", "recent_files", "find_settings", "change_settings", "manage_profiles", "manage_printers", "slice", "cancel_slice", "save_gcode", "save_3mf", "undo"])
         for t in ToolSpec.all {
             guard case .object(let s) = t.schema, case .object(let p)? = s["properties"] else { Issue.record("no object"); return }
             #expect(s["type"] == "object" && p.count == t.inputs.count)

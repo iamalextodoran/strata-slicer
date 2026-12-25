@@ -23,6 +23,8 @@ public struct Sliced: Sendable, Identifiable {
     public let took: Double
     /// One for each head, up to the last one used. The first is `setup.material`.
     public var materials: [Material] = []
+    /// What takes the time, the longest first.
+    public internal(set) var shares: [TimeShare] = []
 
     /// Something was printed around the model on the first layer.
     var hasBrim: Bool {
@@ -135,6 +137,7 @@ public final class Slicing {
                 var done = Sliced(key: key, result: result, setup: setup, models: models, fileName: job.suggestedFileName, warnings: warnings,
                                   took: Double(took.components.seconds) + Double(took.components.attoseconds) / 1e18)
                 done.materials = job.materials
+                done.shares = await Task.detached { TimeShare.of(result.path, result.layers) }.value
                 if self.runs[plate]?.id == id { self.slices[plate] = done }
                 if self.supported == nil { self.supported = (try? await engine.capabilities())?.settings }
                 return done

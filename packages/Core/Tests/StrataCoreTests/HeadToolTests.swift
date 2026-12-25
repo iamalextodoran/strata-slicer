@@ -179,9 +179,9 @@ struct HeadToolTests {
         await refusal(r, "edit_models", ["action": "clear_paint", "models": [2]], "no painting to clear")
         await refusal(r, "edit_models", ["action": "clear_paint", "head": 2, "models": [1]], "doesn't use head")
         let one: [String: JSON] = ["action": "paint", "head": 2, "models": [1]]
-        await refusal(r, "edit_models", one, "exactly one of these")
-        await refusal(r, "edit_models", one.merging(["all": true, "from_mm": 1]) { $1 }, "exactly one of these")
-        await refusal(r, "edit_models", one.merging(["all": false]) { $1 }, "exactly one of these")
+        await refusal(r, "edit_models", one, "paint needs a place")
+        await refusal(r, "edit_models", one.merging(["all": true, "from_mm": 1]) { $1 }, "all paints the whole model")
+        await refusal(r, "edit_models", one.merging(["all": false]) { $1 }, "paint needs a place")
         await refusal(r, "edit_models", one.merging(["from_mm": 40, "to_mm": 50]) { $1 }, "It goes from 0 to 30 mm")
         await refusal(r, "edit_models", one.merging(["from_mm": 5, "to_mm": 5]) { $1 }, "top must be above the bottom")
         await refusal(r, "edit_models", one.merging(["to_mm": 5, "degrees": 5]) { $1 }, "only goes with facing")

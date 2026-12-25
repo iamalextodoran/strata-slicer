@@ -4,7 +4,7 @@ import Foundation
 /// A tool as an AI sees it.
 public struct ToolSpec: Sendable {
     public struct Input: Sendable {
-        public enum Kind: Sendable { case text, number, whole, yesNo, choice([String]), wholes, texts, boxes, point }
+        public enum Kind: Sendable { case text, number, whole, yesNo, choice([String]), wholes, texts, boxes, point, points }
         public var name: String, kind: Kind, required: Bool, help: String
         init(_ name: String, _ kind: Kind, required: Bool = false, _ help: String) { self.name = name; self.kind = kind; self.required = required; self.help = help }
 
@@ -23,9 +23,9 @@ public struct ToolSpec: Sendable {
                 s["type"] = "array"
                 s["items"] = .object(["type": "object", "properties": .object(Dictionary(uniqueKeysWithValues: keys.map { ($0, ["type": "number"] as JSON) })),
                                       "required": .array(keys.map { .string($0) }), "additionalProperties": false])
-            case .point:
-                s["type"] = "object"; s["properties"] = ["x": ["type": "number"], "y": ["type": "number"], "z": ["type": "number"]]
-                s["required"] = ["x", "y", "z"]; s["additionalProperties"] = false
+            case .point, .points:
+                let p: [String: JSON] = ["type": "object", "properties": ["x": ["type": "number"], "y": ["type": "number"], "z": ["type": "number"]], "required": ["x", "y", "z"], "additionalProperties": false]
+                if case .points = kind { s["type"] = "array"; s["items"] = .object(p) } else { s.merge(p) { $1 } }
             }
             return .object(s)
         }
@@ -34,7 +34,7 @@ public struct ToolSpec: Sendable {
     /// Only looks, changes nothing.
     public var readOnly: Bool
     /// Works on one plate. `plate` says which.
-    var takesPlate: Bool { !["get_workspace", "manage_plates", "manage_printers", "undo"].contains(name) }
+    var takesPlate: Bool { !["get_workspace", "manage_plates", "manage_printers", "open_gcode", "undo"].contains(name) }
 
     public var schema: JSON {
         var s: [String: JSON] = ["type": "object", "properties": .object(Dictionary(uniqueKeysWithValues: inputs.map { ($0.name, $0.schema) })), "additionalProperties": false]
@@ -73,6 +73,8 @@ public struct ToolSpec: Sendable {
             Input("zoom", .number, "1 fits everything in the picture. 2 is twice as close."),
             Input("sliced", .yesNo, "true shows the printed lines of the last slice instead of the models."),
             Input("layer", .whole, "With sliced: shows the print up to this layer, so you can look inside. 1 is the first."),
+            Input("painted", .choice(LookRequest.Painted.allCases.map(\.rawValue)), "Shows where the seam or supports were painted, instead of the models' own look."),
+            Input("gcode", .yesNo, "true shows the file from open_gcode, with layer and color_by like a slice."),
             Input("color_by", .choice(PathColor.allCases.map(\.rawValue)), "With sliced: what the colors mean. Standard: type, like walls, infill and supports."),
         ], readOnly: true),
         ToolSpec(name: "add_models", title: "Open model files", summary: "Opens STL, 3MF, OBJ or STEP files from this Mac and puts them on free spots on the bed, or adds a simple shape. The new models are selected. A 3MF saved by another slicer keeps the head of each part and its filament colors; Strata asks the user before replacing colors they set.", inputs: [
@@ -85,11 +87,12 @@ public struct ToolSpec: Sendable {
             move: x_mm, y_mm (the middle of the model) and/or z_mm (its lowest point; 0 is on the bed)
             move_by: x_mm, y_mm and/or z_mm
             turn: axis and degrees. Looking from the plus end of the axis, plus is counterclockwise
-            lay_flat: side, the side of the model that should lie on the bed
+            lay_flat: side or point, the flat part that should lie on the bed
             scale: percent of the size in the file, with axis to stretch one way only
             resize: x_mm, y_mm or z_mm. The other sides follow, unless keep_proportions is false
             mirror: axis
             duplicate: count
+            rename: name
             center, drop_to_bed, arrange, reset_rotation, reset_scale, remove, select: nothing else
             arrange without models spreads out everything on the bed.
             merge: 2 or more models become one, in place. split: one per separate solid part
@@ -99,15 +102,16 @@ public struct ToolSpec: Sendable {
             block_supports / enforce_supports: boxes where supports must not / must grow on one model; with supports off, enforcers are the only places. [] removes them
             model_settings: changes for these models only, like more walls on the part that takes load. name= goes back to the print's value, [] resets all
             set_head: head, the one they print with. What's painted stays painted
-            paint: head, and where on one model: from_mm and to_mm, point, facing, or all. Only one of these. The shape stays the same. Inside, a painted top is that color for as many layers as topLayers, an underside for bottomLayers, a bit narrower each layer, even past the end of a height range; deeper is the model's own head. A height range colors walls and infill right through. Painting with the model's own head takes painting away
-            paint can also place the seam or supports: what and mark instead of head. Paint a seam from bottom to top, like facing back
+            paint: head, and where on one model: heights (from_mm, to_mm), facing, point (a flat face), line (a stroke), or all. Several together paint only where they agree, like facing back from 10 to 40 mm. The shape stays the same. The model's own head takes painting away
+            paint can also place the seam or supports: what and mark instead of head. Paint a seam from bottom to top, like a line up the back edge
             clear_paint: what, if not the color
             """, inputs: [
-            Input("action", .choice(Action.Kind.allCases.map(\.rawValue) + ["select", "merge", "split", "cut", "replace", "simplify", "block_supports", "enforce_supports", "model_settings", "set_head", "paint", "clear_paint"]), required: true, "What to do."),
+            Input("action", .choice(Action.Kind.allCases.map(\.rawValue) + ["select", "rename", "merge", "split", "cut", "replace", "simplify", "block_supports", "enforce_supports", "model_settings", "set_head", "paint", "clear_paint"]), required: true, "What to do."),
             models,
             Input("x_mm", .number, "To the right, in mm."), Input("y_mm", .number, "To the back, in mm."), Input("z_mm", .number, "Up, in mm."),
             Input("axis", .choice(["x", "y", "z"]), "For turn, scale, mirror and cut."),
             Input("degrees", .number, "For turn. For paint with facing: how far a side may lean away from it and still count, 1 to 90. Standard: 30."),
+            Input("name", .text, "For rename: the new name, for one model."),
             Input("percent", .number, "For scale. 100 is the size in the file."),
             Input("keep_proportions", .yesNo, "For resize. Standard: true."),
             Input("side", .choice(["front", "back", "left", "right", "top", "bottom"]), "For lay_flat, as the model stands now."),
@@ -121,10 +125,12 @@ public struct ToolSpec: Sendable {
             Input("file", .text, "For replace: full path of the new STL, 3MF, OBJ or STEP file."),
             Input("triangles", .whole, "For simplify: how many to keep."),
             Input("boxes", .boxes, "For block_supports and enforce_supports: every box of that kind on the model, replacing the ones it has. x and y are the middle of a box, z its bottom, all on the bed like positions in get_workspace; width, depth and height in mm. A box must reach into the part that hangs. Blockers only count while supports are on."),
-            Input("head", .whole, "For set_head and paint: the head, from 1. get_workspace lists them."),
+            Input("head", .whole, "For set_head and paint: the head, from 1. get_workspace lists them. Inside, a painted top is that color for as many layers as topLayers, an underside for bottomLayers, a bit narrower each layer; deeper is the model's own head. A height range by itself colors walls and infill right through."),
             Input("from_mm", .number, "For paint: the bottom of the height range, in mm above the bed. Exact, even partway up a side. Leave out to start at the bottom."),
             Input("to_mm", .number, "For paint: the top of the height range. A flat top exactly at to_mm is painted, one exactly at from_mm isn't. Leave out to go up to the top."),
-            Input("point", .point, "For paint: a spot on a flat face, on the bed like positions in get_workspace. Paints that whole face, as far as it's flat and connected."),
+            Input("point", .point, "For paint and lay_flat: a spot on a flat face, on the bed like positions in get_workspace. Means that whole face, as far as it's flat and connected. analyze_models with faces gives a point on each."),
+            Input("line", .points, "For paint: a stroke along these points on the surface, straight from one to the next, so give more points on a curve. One point makes a dot. It goes through thin walls; add facing to keep it on one side."),
+            Input("width_mm", .number, "For paint with line: how wide the stroke is. Standard: 4."),
             Input("facing", .choice(Facing.allCases.map(\.rawValue)), "For paint: every side that faces this way."),
             Input("all", .yesNo, "For paint: true for the whole model. With color, it then prints with that head, and other painting is gone."),
             Input("what", .choice(["color", "seam", "supports"]), "For paint and clear_paint. Standard: color."),
@@ -154,7 +160,12 @@ public struct ToolSpec: Sendable {
         ], readOnly: false),
         ToolSpec(name: "analyze_models", title: "Measure models", summary: "For each model: its size and volume, and for the way it lies now and the best other ways: how much hangs in the air and would need supports, how much lies on the bed, whether it stands steady, and thin walls. Changes nothing.", inputs: [
             models,
+            Input("faces", .yesNo, "true lists the biggest flat faces instead: area, which way each faces, where it reaches, and a point on it for paint and lay_flat."),
         ], readOnly: true),
+        ToolSpec(name: "open_gcode", title: "Look at a G-code file", summary: "Opens a G-code file from any slicer to look at in Strata's window: its time, filament, layers, size, what takes the time, and what this printer wouldn't like in it. The bed stays as it is. Then use look with gcode. It can't be changed, saved or sent.", inputs: [
+            Input("file", .text, "The full path."),
+            Input("close", .yesNo, "true closes it and goes back to the bed."),
+        ], readOnly: false),
         ToolSpec(name: "suggest_setups", title: "Suggest setups", summary: "Ranks up to three complete ways to print what's on the bed for a goal: how each model lies, supports, adhesion and the settings that change, with the reasons and what could still go wrong. The user sees them as cards. Changes nothing until apply_setup.", inputs: [
             Input("goal", .choice(Goal.allCases.map(\.rawValue)), "What matters most. balanced: a good print with little fuss. strong: for parts that carry load. looks: smooth surfaces, few marks. fast: quick, for tests and parts without load. Standard: balanced."),
             models,
@@ -226,9 +237,10 @@ public struct ToolSpec: Sendable {
             delete: deletes the one called name, or puts a built-in one back to how it was. Strata asks the user first
             export: writes the one called name to a file, with its printer and filament, for another Mac
             import: adds the one in file. Nothing the user has is changed
+            delete_filament: deletes the user's own filament called name, or puts a changed one back to how it was. Strata asks the user first
             """, inputs: [
-            Input("action", .choice(["list", "use", "save_new", "save", "delete", "export", "import"]), required: true, "What to do."),
-            Input("name", .text, "The profile's name."),
+            Input("action", .choice(["list", "use", "save_new", "save", "delete", "export", "import", "delete_filament"]), required: true, "What to do."),
+            Input("name", .text, "The profile's name, or the filament's for delete_filament."),
             Input("file", .text, "For export and import: the full path. export leaves it in Downloads without one."),
         ], readOnly: false),
         ToolSpec(name: "manage_printers", title: "Switch or change printers", summary: """
@@ -379,6 +391,12 @@ struct Arguments {
             }
         }
         return SIMD3(try n("x"), try n("y"), try n("z"))
+    }
+    func points(_ name: String) throws -> [SIMD3<Double>]? {
+        guard let v = values[name] else { return nil }
+        let list = if case .array(let a) = v { a } else { [v] }
+        guard 1...200 ~= list.count else { throw Refusal("\(name) needs 1 to 200 points.") }
+        return try list.map { try Arguments(tool: tool, checked: [name: $0]).point(name)! }
     }
     func texts(_ name: String) throws -> [String]? {
         guard let v = values[name] else { return nil }
